@@ -8,9 +8,12 @@ pub struct Pose { pub root: m.V3, pub turn: [m.V3; 24] }
 
 pub const REST: Pose = Pose { root: m.ZERO, turn: [m.ZERO; 24] }
 
+/// Blends through the shortest rotation, so limbs never swing the long way round.
 pub fn Pose.mix(a: Pose, b: Pose, t: f32) -> Pose {
+    if t <= 0.0 { return a }
+    if t >= 1.0 { return b }
     let out = Pose { root: a.root.lerp(b.root, t), ..a }
-    for i: u64 in 0..BONES { out.turn[i] = a.turn[i].lerp(b.turn[i], t) }
+    for i: u64 in 0..BONES { out.turn[i] = turn_mix(a.turn[i], b.turn[i], t) }
     out
 }
 
@@ -21,9 +24,68 @@ pub struct Joint { pub parent: u64, pub at: m.V3 }
 pub fn Pose.bones(p: Pose, rig: [Joint], base: m.Xf) -> [m.Xf; 24] {
     let out: [m.Xf; 24] = [m.IDENT; 24]
     for i: u64 in 0..rig.len() {
-        let t = p.turn[i]
         let up = if i == 0 { base.moved(p.root) } else { out[rig[i].parent] }
-        out[i] = up.moved(rig[i].at).ry(t.y).rx(t.x).rz(t.z)
+        out[i] = up.moved(rig[i].at).mul(turn_xf(p.turn[i]))
     }
     out
+}
+
+pub fn turn_xf(t: m.V3) -> m.Xf { m.rot_y(t.y).rx(t.x).rz(t.z) }
+
+/// The joint turn that produces a rotation: the inverse of `turn_xf`.
+pub fn turn_of(r: m.Xf) -> m.V3 {
+    let sx = m.clamp(-r.z.y, -1.0, 1.0)
+    let x = std.f32.asin(sx)
+    if sx.abs() > 0.9999 { return m.v3(x, 0.0, std.f32.atan2(r.x.z * sx, r.x.x)) }
+    m.v3(x, std.f32.atan2(r.z.x, r.z.z), std.f32.atan2(r.x.y, r.y.y))
+}
+
+@derive(Copy)
+struct Quat { x: f32, y: f32, z: f32, w: f32 }
+
+fn quat_of(t: m.V3) -> Quat {
+    let (sx, cx) = std.f32.sin_cos(t.x * 0.5)
+    let (sy, cy) = std.f32.sin_cos(t.y * 0.5)
+    let (sz, cz) = std.f32.sin_cos(t.z * 0.5)
+    Quat {
+        x: cy * sx * cz + sy * cx * sz,
+        y: sy * cx * cz - cy * sx * sz,
+        z: cy * cx * sz - sy * sx * cz,
+        w: cy * cx * cz + sy * sx * sz,
+    }
+}
+
+fn turn_mix(a: m.V3, b: m.V3, t: f32) -> m.V3 {
+    let gap = b.sub(a)
+    if gap.dot(gap) < 0.04 { return a.lerp(b, t) }
+    let p = quat_of(a)
+    let q = quat_of(b)
+    let near = p.x * q.x + p.y * q.y + p.z * q.z + p.w * q.w
+    let kq = if near < 0.0 { -t } else { t }
+    let kp = 1.0 - t
+    let x = p.x * kp + q.x * kq
+    let y = p.y * kp + q.y * kq
+    let z = p.z * kp + q.z * kq
+    let w = p.w * kp + q.w * kq
+    let s = 2.0 / std.f32.max(x * x + y * y + z * z + w * w, 0.000001)
+    turn_of(m.Xf {
+        x: m.v3(1.0 - s * (y * y + z * z), s * (x * y + z * w), s * (x * z - y * w)),
+        y: m.v3(s * (x * y - z * w), 1.0 - s * (x * x + z * z), s * (y * z + x * w)),
+        z: m.v3(s * (x * z + y * w), s * (y * z - x * w), 1.0 - s * (x * x + y * y)),
+        p: m.ZERO,
+    })
+}
+
+test "turns survive the round trip and blends pass through the middle" {
+    let turns: [m.V3; 5] = [
+        m.v3(0.4, -1.2, 0.9), m.v3(-1.5, 0.3, 0.2), m.v3(1.5707963, 0.6, -0.4), m.v3(0.0, 3.0, 0.0), m.v3(-0.7, 0.1, -2.0),
+    ]
+    for t in turns {
+        let want = turn_xf(t)
+        let got = turn_xf(turn_of(want))
+        assert want.y.sub(got.y).len() + want.z.sub(got.z).len() < 0.01
+        let same = turn_xf(turn_mix(t, turn_mix(t, t.add(m.v3(0.0, 0.0, 1.0)), 0.5), 1.0))
+        let half = turn_xf(t.add(m.v3(0.0, 0.0, 0.5)))
+        assert same.x.sub(half.x).len() < 0.01
+    }
 }

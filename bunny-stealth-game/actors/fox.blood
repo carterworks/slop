@@ -1,27 +1,85 @@
 namespace cast
 
 @repr(C, u8) @derive(Copy, Eq)
-pub enum FoxMove { Idle, Walk, Run, Look, Aim, Shoot, Radio, Startle, Kicked, Asleep, Wake, Dragged }
+pub enum FoxMove { Idle, Walk, Run, Look, Ready, Swing, Radio, Startle, Doze, Asleep, Wake, Dragged }
 
-const FOX_RIG: [Joint; 1] = [Joint { parent: 0, at: m.V3 { x: 0.0, y: 0.9, z: 0.0 } }]
+pub const RIFLE: u64 = 23
+
+pub const FOX_RIG: [Joint; 24] = [
+    Joint { parent: 0, at: m.V3 { x: 0.0, y: 0.95, z: 0.0 } },
+    Joint { parent: 0, at: m.V3 { x: 0.0, y: 0.1, z: -0.005 } },
+    Joint { parent: 1, at: m.V3 { x: 0.0, y: 0.17, z: 0.0 } },
+    Joint { parent: 2, at: m.V3 { x: 0.0, y: 0.275, z: 0.015 } },
+    Joint { parent: 3, at: m.V3 { x: 0.066, y: 0.275, z: -0.01 } },
+    Joint { parent: 3, at: m.V3 { x: -0.066, y: 0.275, z: -0.01 } },
+    Joint { parent: 2, at: m.V3 { x: 0.178, y: 0.2, z: -0.005 } },
+    Joint { parent: 6, at: m.V3 { x: 0.0, y: -0.28, z: 0.0 } },
+    Joint { parent: 7, at: m.V3 { x: 0.0, y: -0.25, z: 0.0 } },
+    Joint { parent: 2, at: m.V3 { x: -0.178, y: 0.2, z: -0.005 } },
+    Joint { parent: 9, at: m.V3 { x: 0.0, y: -0.28, z: 0.0 } },
+    Joint { parent: 10, at: m.V3 { x: 0.0, y: -0.25, z: 0.0 } },
+    Joint { parent: 0, at: m.V3 { x: 0.088, y: -0.03, z: 0.0 } },
+    Joint { parent: 12, at: m.V3 { x: 0.0, y: -0.43, z: 0.0 } },
+    Joint { parent: 13, at: m.V3 { x: 0.0, y: -0.4, z: 0.0 } },
+    Joint { parent: 14, at: m.V3 { x: 0.0, y: -0.055, z: 0.12 } },
+    Joint { parent: 0, at: m.V3 { x: -0.088, y: -0.03, z: 0.0 } },
+    Joint { parent: 16, at: m.V3 { x: 0.0, y: -0.43, z: 0.0 } },
+    Joint { parent: 17, at: m.V3 { x: 0.0, y: -0.4, z: 0.0 } },
+    Joint { parent: 18, at: m.V3 { x: 0.0, y: -0.055, z: 0.12 } },
+    Joint { parent: 0, at: m.V3 { x: 0.0, y: 0.01, z: -0.09 } },
+    Joint { parent: 20, at: m.V3 { x: 0.0, y: -0.24, z: 0.0 } },
+    Joint { parent: 21, at: m.V3 { x: 0.0, y: -0.24, z: 0.0 } },
+    Joint { parent: 8, at: m.V3 { x: 0.0, y: -0.06, z: 0.01 } },
+]
+
+const QUARTER: f32 = 1.5707963
+const GRIP_TILT: f32 = -0.45
 
 pub fn fox_build(mut g: gfx.Gfx) -> gfx.Model {
-    let pen = g.pen()
-    pen.tint = 0xff3070c0
-    g.block(mut pen, m.v3(-0.25, -0.9, -0.15), m.v3(0.25, 0.9, 0.15), gfx.PLAIN)
-    pen.tint = 0xffffffff
-    g.block(mut pen, m.v3(-0.08, 0.6, 0.15), m.v3(0.08, 0.7, 0.4), gfx.PLAIN)
-    g.done(pen)
+    fox_paint(mut g)
+    fox_mesh(mut g)
 }
 
-pub fn fox_pose(move_: FoxMove, t: f32) -> Pose {
-    let p = REST
-    if move_ == .Walk || move_ == .Run { p.turn[0].z = std.f32.sin(t * std.f32.TAU) * 0.06 }
-    if move_ == .Asleep || move_ == .Dragged {
-        p.root.y = -0.75
-        p.turn[0].x = -1.57
+pub fn fox_bones(p: Pose, base: m.Xf) -> [m.Xf; 24] { p.bones(FOX_RIG, base) }
+
+pub fn fox_look(mut p: Pose, yaw: f32, pitch: f32) {
+    p.turn[HEAD].y += yaw * 0.7
+    p.turn[HEAD].x += pitch * 0.8
+    p.turn[CHEST].y += yaw * 0.3
+    p.turn[CHEST].x += pitch * 0.2
+}
+
+/// The end of the barrel, +z along the shot.
+pub fn fox_muzzle(bones: [m.Xf; 24]) -> m.Xf { bones[RIFLE].rx(QUARTER).moved(m.v3(0.0, 0.022, 0.6)) }
+
+/// The flashlight's lens, +z along the beam.
+pub fn fox_torch(bones: [m.Xf; 24]) -> m.Xf { bones[CHEST].mul(TORCH) }
+
+/// Poses the body, then brings the hands to the rifle where the stance asks for it.
+fn fox_solve(s: Stance) -> Pose {
+    let p = s.solve(FOX_RIG)
+    p.turn[TAIL + 1] = s.tips
+    p.turn[TAIL + 2] = s.tips.scale(1.3)
+    p.turn[RIFLE].x = m.mix(-0.75, GRIP_TILT, s.carry)
+    if s.carry <= 0.0 { return p }
+    let bones = p.bones(FOX_RIG, m.IDENT)
+    let chest = bones[CHEST]
+    let aim = chest.mul(turn_xf(s.gun.turn))
+    let gun = turn_xf(turn_mix(turn_of(aim), s.gun.turn, s.gun.ground))
+    gun.p = chest.point(s.gun.at).lerp(s.gun.at, s.gun.ground)
+    let palm = gun.rx(-QUARTER - GRIP_TILT)
+    p.hold_at(bones, ARM_R, palm, FOX_RIG[RIFLE].at, m.v3(0.9, -0.6, -0.4), s.carry)
+    if s.both > 0.0 {
+        let under = gun.moved(m.v3(0.0, -0.035, 0.25)).rx(-QUARTER - 0.35)
+        p.hold_at(bones, ARM_L, under, m.v3(0.0, -0.06, 0.02), m.v3(-0.5, -0.9, -0.1), s.both)
     }
     p
 }
 
-pub fn fox_bones(p: Pose, base: m.Xf) -> [m.Xf; 24] { p.bones(FOX_RIG, base) }
+/// Moves an arm so that `spot` on its hand meets `palm`, blended in by `k`.
+fn Pose.hold_at(mut p: Pose, bones: [m.Xf], first: u64, palm: m.Xf, spot: m.V3, fold: m.V3, k: f32) {
+    let q = p
+    let fore = q.reach(FOX_RIG, bones, first, palm.p.sub(palm.dir(spot)), bones[CHEST].dir(fold), -1.0)
+    q.turn[first + 2] = turn_within(fore, palm)
+    for i: u64 in first..first + 3 { p.turn[i] = turn_mix(p.turn[i], q.turn[i], k) }
+}

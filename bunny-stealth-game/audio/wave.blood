@@ -1,0 +1,89 @@
+namespace snd
+
+pub const SINE: u32 = 0
+pub const SAW: u32 = 1
+pub const PULSE: u32 = 2
+pub const AH: u32 = 3
+pub const OO: u32 = 4
+pub const BOWED: u32 = 5
+pub const BRASS: u32 = 6
+pub const ROUND: u32 = 7
+
+const WAVES: u32 = 8
+const ZONES: u32 = 6
+const TABLE: u32 = 1024
+const TABLE_MASK: u32 = 1023
+const LOWEST_ZONE_TOP: f32 = 110.0
+
+fn resonance(hz: f32, at: f32, width: f32) -> f32 {
+    let off = (hz - at) / width
+    1.0 / (1.0 + off * off)
+}
+
+fn partial(wave: u32, n: f32, hz: f32) -> f32 {
+    match wave {
+        0 => if n < 1.5 { 1.0 } else { 0.0 },
+        1 => 1.0 / n,
+        2 => std.f32.sin(std.f32.PI * n * 0.27) / n,
+        3 => (resonance(hz, 720.0, 110.0) + 0.6 * resonance(hz, 1180.0, 130.0)
+            + 0.22 * resonance(hz, 2750.0, 220.0) + 0.12 * resonance(hz, 3600.0, 300.0) + 0.05) / n.sqrt(),
+        4 => (resonance(hz, 340.0, 90.0) + 0.35 * resonance(hz, 780.0, 110.0)
+            + 0.05 * resonance(hz, 2500.0, 250.0) + 0.02) / n.sqrt(),
+        5 => (0.35 + resonance(hz, 290.0, 120.0) + 0.8 * resonance(hz, 640.0, 240.0)
+            + 0.5 * resonance(hz, 1500.0, 500.0) + 0.45 * resonance(hz, 2700.0, 700.0)) / n,
+        6 => (0.12 + resonance(hz, 850.0, 600.0) + 0.5 * resonance(hz, 1900.0, 900.0)) / std.f32.pow(n, 0.55),
+        _ => 1.0 / std.f32.pow(n, 1.7),
+    }
+}
+
+/// One loop per octave, each holding only the harmonics that fit under the top of hearing.
+pub fn bake_waves(mut tables: [f32]) {
+    for i in 0u32..TABLE {
+        tables[i.to_u64()] = std.f32.sin(std.f32.TAU * i.to_f32() / 1024.0)
+    }
+    for wave in 1u32..WAVES {
+        for zone in 0u32..ZONES {
+            let base = (wave * ZONES + zone) * TABLE
+            let top = LOWEST_ZONE_TOP * std.f32.exp2(zone.to_f32())
+            let harmonics = (16000.0 / top).to_u32()
+            for n in 1u32..=harmonics {
+                let level = partial(wave, n.to_f32(), n.to_f32() * top * 0.7)
+                let start = if wave < 3 { 0 } else { (n * n * 171) & TABLE_MASK }
+                for i in 0u32..TABLE {
+                    let sine = tables[((i * n + start) & TABLE_MASK).to_u64()]
+                    tables[(base + i).to_u64()] += level * sine
+                }
+            }
+            let power: f32 = 0.0
+            for i in 0u32..TABLE {
+                let x = tables[(base + i).to_u64()]
+                power += x * x
+            }
+            let scale = 0.5 / (power / 1024.0).sqrt()
+            for i in 0u32..TABLE { tables[(base + i).to_u64()] *= scale }
+        }
+    }
+}
+
+fn table_for(wave: u32, hz: f32) -> u32 {
+    if wave == SINE { return 0 }
+    let zone: u32 = 0
+    let top = LOWEST_ZONE_TOP
+    while hz > top && zone < ZONES - 1 {
+        zone += 1
+        top *= 2.0
+    }
+    (wave * ZONES + zone) * TABLE
+}
+
+/// `phase` must not be negative; whole turns are ignored.
+@inline fn look_up(tables: [f32], base: u32, phase: f32) -> f32 {
+    let at = phase * 1024.0
+    let i = at.to_u32()
+    let part = at - i.to_f32()
+    let a = tables[(base + (i & TABLE_MASK)).to_u64()]
+    let b = tables[(base + ((i + 1) & TABLE_MASK)).to_u64()]
+    a + (b - a) * part
+}
+
+pub fn note_hz(note: f32) -> f32 { 440.0 * std.f32.exp2((note - 69.0) / 12.0) }

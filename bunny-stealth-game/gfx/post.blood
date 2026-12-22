@@ -12,7 +12,7 @@ pub fn Gfx.finish(mut g: Gfx) {
     let inv_span = 256.0 / std.f32.max(look.fog_far - look.fog_near, 0.01)
     let fog_far = 1.0 / std.f32.max(look.fog_near, 0.01)
     let nv = (m.clamp01(look.night_vision) * 256.0).to_i32()
-    let red = (m.clamp01(look.red) * 256.0).to_i32()
+    let flash = (m.clamp01(look.flash) * 256.0).to_i32()
     let keep = all4(((1.0 - m.clamp01(look.fade)) * 256.0).to_i32())
     let low8 = all4(255)
     let none = std.simd.f32x4.splat(0.0)
@@ -49,10 +49,10 @@ pub fn Gfx.finish(mut g: Gfx) {
                 gr = gr + (((scan - gr) * all4(nv)) >> all4(8))
                 b = b + (((((scan * all4(72)) >> all4(8)) - b) * all4(nv)) >> all4(8))
             }
-            if red > 0 {
-                r = r + (((std.simd.i32x4.min(r + all4(40), low8) - r) * all4(red)) >> all4(8))
-                gr = gr - ((gr * all4(red)) >> all4(9))
-                b = b - ((b * all4(red)) >> all4(9))
+            if flash > 0 {
+                r = toward4(r, 230, all4(flash))
+                gr = toward4(gr, 235, all4(flash))
+                b = toward4(b, 240, all4(flash))
             }
             let out = to15x4((r * keep) >> all4(8), dither)
                 | (to15x4((gr * keep) >> all4(8), dither) << all4(8))

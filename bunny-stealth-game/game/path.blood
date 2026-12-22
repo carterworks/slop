@@ -1,0 +1,92 @@
+namespace sim
+
+const FAR: u16 = 65535
+const DIRS: [(i32, i32); 8] = [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1)]
+
+fn slot(x: i32, z: i32) -> u64 { (z * 64 + x).to_u64() }
+
+fn Game.walkable(g: Game, x: i32, z: i32) -> bool { g.tall(x, z, false) <= 0.0 }
+
+fn Game.straight(g: Game, a: m.V3, b: m.V3) -> bool {
+    let d = b.sub(a)
+    let len = a.flat_dist(b)
+    let steps = (len / 0.25).to_u64() + 1
+    let side = m.v3(d.z, 0.0, -d.x).norm().scale(0.32)
+    for i: u64 in 0..steps + 1 {
+        let p = a.lerp(b, i.to_f32() / steps.to_f32())
+        if g.tall_at(p.add(side)) > 0.0 || g.tall_at(p.sub(side)) > 0.0 { return false }
+    }
+    true
+}
+
+fn Game.nearest_floor(g: Game, p: m.V3) -> (i32, i32) {
+    let x = p.x.floor().to_i32()
+    let z = p.z.floor().to_i32()
+    for r: i32 in 0..5 {
+        for dz: i32 in -r..r + 1 {
+            for dx: i32 in -r..r + 1 {
+                if g.walkable(x + dx, z + dz) { return (x + dx, z + dz) }
+            }
+        }
+    }
+    (x, z)
+}
+
+/// Floods walking distances outward from `goal` until it reaches `from`.
+pub fn Game.flood(mut g: Game, goal: m.V3, from: m.V3) -> bool {
+    for i: u64 in 0..g.reach.len() { g.reach[i] = FAR }
+    let (gx, gz) = g.nearest_floor(goal)
+    let (fx, fz) = g.nearest_floor(from)
+    let head: u64 = 0
+    let tail: u64 = 1
+    g.queue[0] = slot(gx, gz).to_u16()
+    g.reach[slot(gx, gz)] = 0
+    while head < tail {
+        let at = g.queue[head].to_i32()
+        head += 1
+        let x = at % 64
+        let z = at / 64
+        if x == fx && z == fz { return true }
+        let next = g.reach[slot(x, z)] + 1
+        for i: u64 in 0..4 {
+            let (dx, dz) = DIRS[i]
+            let nx = x + dx
+            let nz = z + dz
+            if g.walkable(nx, nz) && g.reach[slot(nx, nz)] == FAR {
+                g.reach[slot(nx, nz)] = next
+                g.queue[tail] = slot(nx, nz).to_u16()
+                tail += 1
+            }
+        }
+    }
+    false
+}
+
+/// The furthest point toward `goal` that can be walked to in a straight line.
+pub fn Game.next_step(mut g: Game, from: m.V3, goal: m.V3) -> m.V3 {
+    if g.straight(from, goal) { return goal }
+    if !g.flood(goal, from) { return from }
+    let (x, z) = g.nearest_floor(from)
+    let best = m.v3(x.to_f32() + 0.5, 0.0, z.to_f32() + 0.5)
+    for _: u64 in 0..14 {
+        let here = g.reach[slot(x, z)]
+        let nx = x
+        let nz = z
+        for i: u64 in 0..8 {
+            let (dx, dz) = DIRS[i]
+            let open = g.walkable(x + dx, z + dz) && g.walkable(x + dx, z) && g.walkable(x, z + dz)
+            if open && g.reach[slot(x + dx, z + dz)] < here {
+                here = g.reach[slot(x + dx, z + dz)]
+                nx = x + dx
+                nz = z + dz
+            }
+        }
+        if nx == x && nz == z { return best }
+        x = nx
+        z = nz
+        let p = m.v3(x.to_f32() + 0.5, 0.0, z.to_f32() + 0.5)
+        if best.flat_dist(from) > 0.4 && !g.straight(from, p) { return best }
+        best = p
+    }
+    best
+}

@@ -1,0 +1,154 @@
+namespace sim
+
+pub const EYE_REACH: f32 = 10.0
+pub const EYE_HALF: f32 = 0.42
+
+pub const ALERT_HOLD: f32 = 7.0
+pub const EVADE_FOR: f32 = 18.0
+pub const CAUTION_FOR: f32 = 25.0
+
+pub fn Laser.on(z: Laser, time: f32) -> bool {
+    z.period <= 0.0 || std.f32.rem_euclid(time + z.offset, z.period) < z.period * 0.6
+}
+
+pub fn Eye.gaze(e: Eye) -> f32 { e.yaw + e.now }
+
+pub fn Game.step(mut g: Game, input: Input, real_dt: f32) {
+    let dt = if g.slow > 0.0 { real_dt * 0.12 } else { real_dt }
+    g.slow -= real_dt
+    g.time += dt
+    g.shake = m.damp(g.shake, 0.0, 7.0, real_dt)
+    if g.ending == .Playing {
+        g.tally.time += dt
+        g.step_bunny(input, dt)
+    } else {
+        g.ending_t += real_dt
+        g.bunny.act_t += dt
+        g.bunny.speed = 0.0
+        if !g.bunny.grounded { g.step_bunny(NO_INPUT, dt) }
+    }
+    g.any_sees = false
+    for i: u64 in 0..g.nfoxes.to_u64() { g.step_fox(i, dt) }
+    for i: u64 in 0..g.neyes.to_u64() { g.step_eye(i, dt) }
+    for i: u64 in 0..g.nlasers.to_u64() { g.step_laser(i, dt) }
+    g.step_shots(dt)
+    g.step_phase(dt)
+    for i: u64 in 0..g.bits.len() {
+        let b = g.bits[i]
+        if b.age < b.span {
+            g.bits[i].age += dt
+            if b.kind != .Ring {
+                g.bits[i].at = b.at.add(b.vel.scale(dt))
+                if g.bits[i].at.y < 0.03 { g.bits[i].at.y = 0.03 }
+                g.bits[i].vel.y -= (if b.kind == .Petal { 1.8 } else { 7.0 }) * dt
+            }
+        }
+    }
+    for i: u64 in 0..g.petals.len() { g.petals[i].age += dt }
+    g.step_camera(input, real_dt)
+}
+
+fn Game.step_phase(mut g: Game, dt: f32) {
+    g.phase_t += dt
+    match g.phase {
+        .Hidden => {}
+        .Alert => {
+            g.seen_t = if g.any_sees { 0.0 } else { g.seen_t + dt }
+            if g.seen_t > ALERT_HOLD { g.enter(.Evade) }
+        }
+        .Evade => if g.phase_t > EVADE_FOR { g.enter(.Caution) }
+        .Caution => if g.phase_t > CAUTION_FOR {
+            g.enter(.Hidden)
+            g.say(.AllClear, g.bunny.at, 0.8)
+        }
+    }
+}
+
+fn Game.step_eye(mut g: Game, i: u64, dt: f32) {
+    let e = g.eyes[i]
+    if e.blind > 0.0 {
+        e.blind -= dt
+        e.aware = 0.0
+        g.eyes[i] = e
+        return
+    }
+    let b = g.bunny
+    let d = e.at.flat_dist(b.at)
+    let off = m.wrap_angle(m.yaw_of(b.at.sub(e.at)) - e.gaze())
+    let seen = if d < EYE_REACH && off.abs() < EYE_HALF { g.exposure(e.at, d + 3.0) } else { 0.0f32 }
+    let was = e.aware
+    e.aware = m.clamp01(e.aware + (if seen > 0.03 { std.f32.max(seen, 0.25) * 1.7 } else { -0.5 }) * dt)
+    if e.aware > 0.15 && seen > 0.0 {
+        e.now = m.clamp(e.now + m.clamp(off, -dt, dt), -e.swing - 0.3, e.swing + 0.3)
+    } else {
+        e.t += dt
+        e.now = m.damp(e.now, std.f32.sin(e.t * 0.7) * e.swing, 2.0, dt)
+    }
+    if was <= 0.15 && e.aware > 0.15 { g.say(.CameraLock, e.at, 0.9) }
+    if was < 1.0 && e.aware >= 1.0 {
+        g.say(.Spotted, b.at, 1.0)
+        g.alarm()
+    }
+    if e.aware >= 1.0 && seen > 0.0 { g.any_sees = true }
+    g.eyes[i] = e
+}
+
+fn Game.step_laser(mut g: Game, i: u64, dt: f32) {
+    let z = g.lasers[i]
+    g.lasers[i].tripped = std.f32.max(z.tripped - dt, 0.0)
+    if z.tripped > 0.0 || !z.on(g.time) || g.ending != .Playing { return }
+    let b = g.bunny
+    let ab = z.b.sub(z.a)
+    let t = m.clamp01(b.at.sub(z.a).dot(m.v3(ab.x, 0.0, ab.z)) / std.f32.max(ab.dot(ab), 0.001))
+    let near = z.a.add(ab.scale(t))
+    if near.flat_dist(b.at) < 0.2 && near.y > b.at.y && near.y < b.at.y + b.height() {
+        g.lasers[i].tripped = 3.0
+        g.say(.LaserTrip, near, 1.0)
+        g.alarm()
+    }
+}
+
+fn Game.step_camera(mut g: Game, input: Input, dt: f32) {
+    let b = g.bunny
+    g.cam_yaw = m.wrap_angle(g.cam_yaw + input.look_x)
+    g.cam_pitch = m.clamp(g.cam_pitch + input.look_y, -0.35, 1.35)
+    g.cam_dist = m.clamp(g.cam_dist * (1.0 + input.zoom), 2.4, 9.0)
+    if g.ending != .Playing { g.cam_yaw = m.wrap_angle(g.cam_yaw + dt * 0.25) }
+    let close = b.aiming
+    let ahead = m.heading(g.cam_yaw)
+    let side = m.v3(ahead.z, 0.0, -ahead.x)
+    let tall = if b.low { 0.75f32 } else { 1.0 }
+    let focus = m.v3(b.at.x, b.at.y + tall, b.at.z).add(side.scale(if close { 0.42 } else { 0.0 }))
+    let want = if close { 2.2 } else { g.cam_dist }
+    let enough = std.f32.min(want, 2.6)
+    let lift: f32 = 0.0
+    let free = g.room_behind(focus, ahead, side, g.cam_pitch, want)
+    while free < enough && g.cam_pitch + lift < 1.2 && !close {
+        lift += 0.12
+        free = g.room_behind(focus, ahead, side, g.cam_pitch + lift, want)
+    }
+    g.cam_lift = m.damp(g.cam_lift, lift, 7.0, dt)
+    let pitch = m.clamp(g.cam_pitch + g.cam_lift, -0.35, 1.4)
+    let now = g.room_behind(focus, ahead, side, pitch, want)
+    g.cam_pull = if now < g.cam_pull { m.damp(g.cam_pull, now, 25.0, dt) } else { m.damp(g.cam_pull, now, 5.0, dt) }
+    let (s, c) = std.f32.sin_cos(pitch)
+    let back = m.v3(-ahead.x * c, s, -ahead.z * c)
+    let jolt = m.v3(g.rng.span(-1.0, 1.0), g.rng.span(-1.0, 1.0), g.rng.span(-1.0, 1.0)).scale(g.shake * 0.12)
+    let eye = focus.add(back.scale(g.cam_pull)).add(jolt)
+    g.cam = gfx.look_at(eye, focus.add(m.v3(0.0, 0.25, 0.0)), if close { 1.95 } else { 1.65 })
+}
+
+/// How far the camera can back away from `focus` before something is in the way.
+fn Game.room_behind(g: Game, focus: m.V3, ahead: m.V3, side: m.V3, pitch: f32, want: f32) -> f32 {
+    let (s, c) = std.f32.sin_cos(pitch)
+    let back = m.v3(-ahead.x * c, s, -ahead.z * c)
+    let edge = side.scale(0.14)
+    for i: u64 in 1..48 {
+        let r = i.to_f32() * 0.2
+        if r > want { break }
+        let p = focus.add(back.scale(r))
+        let top = std.f32.max(g.tall_at(p), std.f32.max(g.tall_at(p.add(edge)), g.tall_at(p.sub(edge))))
+        if p.y < 0.15 || top > p.y - 0.12 { return std.f32.max(r - 0.3, 0.4) }
+    }
+    want
+}

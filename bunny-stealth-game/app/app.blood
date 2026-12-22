@@ -6,6 +6,8 @@ pub struct App {
     pub kit: scene.Kit
     pub bunny: gfx.Model
     pub fox: gfx.Model
+    pub game: sim.Game
+    pub stage: Stage
 }
 
 @export("app_size") pub fn app_size() -> u32 { std.mem.size_of<App>().to_u32() }
@@ -16,4 +18,5 @@ pub struct App {
     a.bunny = cast.bunny_build(mut a.gfx)
     a.fox = cast.fox_build(mut a.gfx)
     a.kit.init(mut a.gfx)
+    app_mission(mut a, 0)
 }

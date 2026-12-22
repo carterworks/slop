@@ -1,0 +1,105 @@
+namespace sim
+
+const STEP: f32 = 1.0 / 60.0
+
+/// A long lit lawn with one fox at its west end, looking east at the bunny.
+priv fn lawn(gap: f32, lit: bool) -> Game {
+    let g = BLANK
+    g.level.set_cells("""
+        HHHHHHHHHHHHHHHHHHHHHHHH
+        H......................H
+        H......................H
+        H......................H
+        H......................H
+        HHHHHHHHHHHHHHHHHHHHHHHH
+        """)
+    g.fox([(2.0, 2.0)], EAST)
+    g.spawn(2.0 + gap, 2.0, WEST)
+    if lit { g.lamp(3.0 + gap, 3.0, .Post, SOUTH) }
+    g
+}
+
+priv fn Game.wait(mut g: Game, seconds: f32, held: u32) {
+    for _: u64 in 0..(seconds * 60.0).to_u64() {
+        g.nstings = 0
+        g.step(Input { held, ..NO_INPUT }, STEP)
+    }
+}
+
+priv fn Game.press(mut g: Game, hit: u32) { g.step(Input { held: hit, hit, ..NO_INPUT }, STEP) }
+
+test "light gives the bunny away and darkness keeps it" {
+    let bright = lawn(9.0, true)
+    bright.wait(6.0, 0)
+    assert bright.phase == .Alert
+    let dark = lawn(11.0, false)
+    dark.level.moon = m.ZERO
+    dark.wait(6.0, SNEAK)
+    assert dark.phase == .Hidden && dark.foxes[0].mind == .Patrol
+}
+
+test "a fox lulled before it finishes its radio call raises no alarm" {
+    let g = lawn(4.0, true)
+    while g.foxes[0].mind != .Radio { g.wait(STEP, 0) }
+    g.bunny.at = g.foxes[0].at.add(m.v3(1.0, 0.0, 0.0))
+    g.bunny.yaw = WEST
+    g.press(PUFF)
+    g.wait(0.3, 0)
+    assert g.foxes[0].mind == .Dozing
+    g.wait(8.0, SNEAK)
+    assert g.phase == .Hidden && g.tally.alerts == 0
+}
+
+test "a thump draws a fox over, and it goes back to its post" {
+    let g = lawn(7.0, false)
+    g.bunny.at = m.v3(8.0, 0.0, 4.5)
+    g.foxes[0].post_yaw = NORTH
+    g.foxes[0].yaw = NORTH
+    g.press(THUMP)
+    assert g.foxes[0].mind == .Curious
+    g.bunny.at = m.v3(21.5, 0.0, 4.5)
+    let near: f32 = 99.0
+    for _: u64 in 0..40 {
+        g.wait(0.5, SNEAK)
+        near = std.f32.min(near, g.foxes[0].at.flat_dist(m.v3(8.0, 0.0, 4.5)))
+    }
+    assert near < 1.0
+    assert g.foxes[0].mind == .Patrol && g.foxes[0].at.flat_dist(g.foxes[0].route[0]) < 0.6
+}
+
+test "a full charge clears a hedge-wide gap onto a planter, and a tap does not travel" {
+    let g = lawn(4.0, false)
+    g.nfoxes = 0
+    g.level.set_cells("""
+        ............
+        ............
+        ......h.....
+        ............
+        """)
+    g.bunny.at = m.v3(2.4, 0.0, 2.5)
+    g.bunny.yaw = EAST
+    g.wait(0.8, LEAP)
+    g.wait(0.75, 0)
+    assert g.bunny.grounded && g.bunny.at.y > 0.8
+    let x = g.bunny.at.x
+    g.press(LEAP)
+    g.press(LEAP)
+    g.wait(1.0, 0)
+    assert (g.bunny.at.x - x).abs() < 0.2
+}
+
+test "a sandwich left in a fox's way becomes a nap" {
+    let g = lawn(6.0, false)
+    g.bunny.yaw = WEST
+    g.press(GIVE)
+    g.bunny.at = m.v3(21.5, 0.0, 4.5)
+    g.wait(20.0, SNEAK)
+    assert g.foxes[0].mind == .Asleep && g.phase == .Hidden
+}
+
+test "a net wears the bunny down until it is caught" {
+    let g = lawn(3.0, true)
+    g.bunny.sandwiches = 0
+    g.wait(30.0, 0)
+    assert g.ending == .Caught && g.tally.nets == 3
+}

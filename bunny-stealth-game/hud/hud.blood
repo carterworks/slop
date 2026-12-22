@@ -1,0 +1,41 @@
+namespace hud
+
+const PALE: u32 = 0xffd0e8d8
+
+pub fn draw(mut g: gfx.Gfx, s: sim.Game) {
+    let b = s.bunny
+    g.label("PLUCK", 14, 12, 1, PALE)
+    g.rect(14, 22, 100, 6, 0xff101010, 0.7)
+    g.rect(14, 22, b.pluck.to_i32(), 6, 0xff60d080, 1.0)
+    let lit = m.smooth((b.light - 0.16) / 0.6)
+    g.rect(14, 32, 100, 3, 0xff101010, 0.7)
+    g.rect(14, 32, (lit * 100.0).to_i32(), 3, 0xff60e0f0, 1.0)
+    let word = match s.phase {
+        .Hidden => "",
+        .Caution => "CAUTION",
+        .Evade => "EVASION",
+        .Alert => "ALERT",
+    }
+    g.label(word, 400, 100, 1, 0xff4040ff)
+    for i: u64 in 0..s.nfoxes.to_u64() {
+        let f = s.foxes[i]
+        let p = s.cam.project(f.at.add(m.v3(0.0, 2.4, 0.0)))
+        if p.z > 0.3 {
+            let mark = match f.mind {
+                .Curious | .Investigate => "?",
+                .Startled | .Radio => "!",
+                _ => "",
+            }
+            g.label(mark, p.x.to_i32() - 5, p.y.to_i32(), 2, 0xff30d0ff)
+        }
+    }
+    let c = s.chance()
+    let word = match c.offer {
+        .Nothing => "",
+        .Pick => "E PICK",
+        .Place => "E ARRANGE",
+        .Drag => "E DRAG",
+        .LetGo => "E LET GO",
+    }
+    g.label(word, 240 - gfx.text_width(word, 1) / 2, 240, 1, PALE)
+}
