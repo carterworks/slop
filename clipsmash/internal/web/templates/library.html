@@ -1,0 +1,92 @@
+{{define "content"}}
+<section class="library">
+  <div class="library-head">
+    <h1>Library</h1>
+    <div class="actions">
+      <button type="button" data-scan>Rescan now</button>
+    </div>
+  </div>
+
+  <div class="cards">
+    <a class="card" href="/library?status=searchable"><strong>{{.Coverage.Searchable}}</strong><span>searchable</span></a>
+    <a class="card" href="/library?status=indexing"><strong>{{.Coverage.Indexing}}</strong><span>indexing</span></a>
+    <a class="card" href="/library?status=pending"><strong>{{.Coverage.Pending}}</strong><span>pending probe</span></a>
+    <a class="card" href="/library?status=image_only"><strong>{{.Coverage.ImageOnly}}</strong><span>image subs only</span></a>
+    <a class="card" href="/library?status=no_text"><strong>{{.Coverage.NoText}}</strong><span>no subtitles</span></a>
+    <a class="card" href="/library?status=text_unavailable"><strong>{{.Coverage.TextUnavailable}}</strong><span>no English text</span></a>
+    <a class="card" href="/library?status=no_dialogue"><strong>{{.Coverage.NoDialogue}}</strong><span>forced/partial only</span></a>
+    <a class="card" href="/library?status=failed"><strong>{{.Coverage.ProbeFailed}}</strong><span>failed</span></a>
+    <a class="card" href="/library?status=missing"><strong>{{.Coverage.Missing}}</strong><span>missing</span></a>
+    <a class="card" href="/library?status=all"><strong>{{.Coverage.Total}}</strong><span>total</span></a>
+  </div>
+
+  <div class="scaninfo">
+    {{if .LastScan}}
+      Last scan #{{.LastScan.ID}} ({{.LastScan.Trigger}}, {{.LastScan.State}}) started {{.LastScan.StartedAt.Format "2006-01-02 15:04"}} — seen {{.LastScan.FilesSeen}}, added {{.LastScan.FilesAdded}}, changed {{.LastScan.FilesChanged}}, missing {{.LastScan.FilesMissing}}, queued {{.LastScan.Enqueued}}
+      {{if .LastScan.Errors}}<details><summary>{{len .LastScan.Errors}} error(s)</summary><pre>{{.LastScan.Errors}}</pre></details>{{end}}
+    {{else}}
+      No scan has run yet.
+    {{end}}
+    <div class="roots">Roots: {{range .Roots}}<code>{{.}}</code> {{end}}</div>
+  </div>
+
+  {{if .Jobs}}
+  <details class="failed-jobs" open>
+    <summary>{{.FailedJobs}} failed job(s)</summary>
+    <ul>
+      {{range .Jobs}}<li><code>{{.Kind}}</code> {{.Key}} — {{.Error}}</li>{{end}}
+    </ul>
+  </details>
+  {{end}}
+
+  <form class="filters" method="get" action="/library">
+    <select name="status">
+      <option value="">all statuses</option>
+      <option value="searchable" {{if eq .Status "searchable"}}selected{{end}}>searchable</option>
+      <option value="indexing" {{if eq .Status "indexing"}}selected{{end}}>indexing</option>
+      <option value="pending" {{if eq .Status "pending"}}selected{{end}}>pending</option>
+      <option value="image_only" {{if eq .Status "image_only"}}selected{{end}}>image subs only</option>
+      <option value="no_text" {{if eq .Status "no_text"}}selected{{end}}>no subtitles</option>
+      <option value="text_unavailable" {{if eq .Status "text_unavailable"}}selected{{end}}>no English text</option>
+      <option value="no_dialogue" {{if eq .Status "no_dialogue"}}selected{{end}}>forced/partial only</option>
+      <option value="failed" {{if eq .Status "failed"}}selected{{end}}>failed</option>
+      <option value="missing" {{if eq .Status "missing"}}selected{{end}}>missing</option>
+    </select>
+    <select name="kind">
+      <option value="">all kinds</option>
+      <option value="movie" {{if eq .Kind "movie"}}selected{{end}}>movies</option>
+      <option value="tv" {{if eq .Kind "tv"}}selected{{end}}>TV</option>
+    </select>
+    <input type="search" name="q" value="{{.Query}}" placeholder="filter by title or path">
+    <button type="submit">Filter</button>
+  </form>
+
+  <p class="muted">{{.TotalFiles}} file(s)</p>
+  <table class="files">
+    <thead><tr><th>Title</th><th>Status</th><th>Selected source</th><th>Cues</th><th></th></tr></thead>
+    <tbody>
+    {{range .Files}}
+      <tr>
+        <td class="titlecell">
+          <a href="/file/{{.File.ID}}">{{if .File.ShowTitle}}{{.File.ShowTitle}}{{else}}{{.File.Title}}{{end}}</a>
+          {{if .Episode}}<span class="episode">{{.Episode}}</span>{{end}}
+          <div class="path">{{.File.RelPath}}</div>
+        </td>
+        <td><span class="badge {{.Status}}">{{.Status}}</span></td>
+        <td>{{if .SelectedSID}}#{{.SelectedSID}}{{else}}—{{end}}{{if .Language}} · {{langlabel .Language}}{{end}}</td>
+        <td>{{.Cues}}</td>
+        <td class="rowactions">
+          <a class="button secondary" href="/file/{{.File.ID}}">Details</a>
+          <button type="button" class="secondary" data-reprocess="{{.File.ID}}">Reprocess</button>
+        </td>
+      </tr>
+    {{end}}
+    </tbody>
+  </table>
+  <nav class="pager">
+    {{if .HasPrev}}<a href="{{.PrevURL}}">← Previous</a>{{end}}
+    <span class="spacer"></span>
+    {{if .HasNext}}<a href="{{.NextURL}}">Next →</a>{{end}}
+  </nav>
+</section>
+{{end}}

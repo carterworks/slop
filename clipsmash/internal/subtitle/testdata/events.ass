@@ -1,0 +1,16 @@
+[Script Info]
+Title: Parsing demo
+ScriptType: v4.00+
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour
+Style: Default,Arial,20,&H00FFFFFF
+
+[Events]
+Format: Start, End, Style, Layer, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 0:00:01.00,0:00:03.50,Default,0,Narrator,0,0,0,,Hello, there.
+Dialogue: 0:00:04.00,0:00:06.00,Default,0,Alice,0,0,0,,{\an8}Second line\Nwith a break.
+Comment: 0:00:07.00,0:00:08.00,Default,0,Bob,0,0,0,,This comment is skipped.
+Dialogue: 0:00:09.00,0:00:10.00,Default,0,Alice,0,0,0,,Comma, comma, comma.
+Dialogue: 0:00:11.00,0:00:12.00,Default,0,Alice,0,0,0,,
+Dialogue: 0:00:12.00,0:00:13.00,Default,0,Alice,0,0,0,,non\hbreaking space

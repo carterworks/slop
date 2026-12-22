@@ -1,0 +1,22 @@
+{
+  "addr": ":8737",
+  "data_dir": "./data",
+  "roots": [
+    {"path": "/mnt/truenas/media/movies", "kind": "movie"},
+    {"path": "/mnt/truenas/media/tvshows", "kind": "tv"}
+  ],
+  "scan_interval_minutes": 360,
+  "scan_concurrency": 3,
+  "near_span_tokens": 30,
+  "max_query_tokens": 30,
+  "passage_max_tokens": 60,
+  "max_gap_ms": 3000,
+  "extraction_timeout_seconds": 600,
+  "cache_max_bytes": 21474836480,
+  "ocr_enabled": false,
+  "ocr_python_path": "uv",
+  "ocr_python_args": ["run"],
+  "ocr_worker_path": "worker/ocr/worker.py",
+  "ocr_engine": "tesseract",
+  "ocr_timeout_seconds": 1800
+}

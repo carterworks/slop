@@ -1,0 +1,25 @@
+{{define "layout"}}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Title}} · clipsmash</title>
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="/">clipsmash</a>
+  <nav>
+    <a href="/">Search</a>
+    <a href="/library">Library</a>
+    <a href="/jobs">Jobs</a>
+  </nav>
+  <span class="spacer"></span>
+  {{if .PendingJobs}}<a class="pill" href="/jobs">{{.PendingJobs}} processing</a>{{end}}
+  {{if .FailedJobs}}<a class="pill bad" href="/jobs">{{.FailedJobs}} failed</a>{{end}}
+</header>
+<main>{{template "content" .}}</main>
+<footer class="footer">Personal dialogue search. Matches are subtitle wording, not verified audio transcription.</footer>
+<script src="/static/app.js" defer></script>
+</body>
+</html>{{end}}

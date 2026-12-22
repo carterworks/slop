@@ -1,0 +1,19 @@
+WEBVTT
+X-TIMESTAMP-MAP=MPEGTS:900000,LOCAL:00:00:00.000
+
+NOTE This is a comment
+with multiple lines
+
+STYLE
+::cue { color: yellow }
+
+REGION
+id:speaker
+
+intro
+00:00:01.000 --> 00:00:03.000 align:start position:10%
+<v Speaker>Hello <b>there</b>.
+
+00:02.000 --> 00:04.000
+Second cue
+with two lines

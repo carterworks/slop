@@ -1,0 +1,77 @@
+{{define "content"}}
+<section class="filedetail">
+  <h1>{{if .File.ShowTitle}}{{.File.ShowTitle}}{{else}}{{.File.Title}}{{end}}{{if .Episode}}<span class="episode">{{.Episode}}</span>{{end}}</h1>
+  <div class="actions">
+    <button type="button" data-reprocess="{{.File.ID}}">Reprocess</button>
+    <a class="button secondary" href="/watch?file={{.File.ID}}&t=0">Open player</a>
+  </div>
+
+  <dl class="facts">
+    <dt>Path</dt><dd class="path">{{.File.Path}}</dd>
+    <dt>Kind</dt><dd>{{.File.Kind}}</dd>
+    <dt>Duration</dt><dd>{{duration .File.DurationMS}}</dd>
+    <dt>Container</dt><dd>{{.File.Container}}</dd>
+    <dt>Availability</dt><dd>{{.File.Availability}}</dd>
+    <dt>Probe</dt><dd>{{.File.ProbeState}}{{if .File.ProbeError}} — <span class="error">{{.File.ProbeError}}</span>{{end}}</dd>
+    <dt>Selection</dt><dd>{{.Selection.Mode}}{{if .Selection.Reason}} · {{.Selection.Reason}}{{end}}</dd>
+    <dt>Playback (Chromium)</dt><dd>{{.PlanChromium.Mode}}{{if .PlanChromium.Reason}} — {{.PlanChromium.Reason}}{{end}}</dd>
+    <dt>Playback (Safari/iOS)</dt><dd>{{.PlanSafari.Mode}}{{if .PlanSafari.Reason}} — {{.PlanSafari.Reason}}{{end}}</dd>
+  </dl>
+
+  <h2>Subtitle sources</h2>
+  <form data-selection>
+    <input type="hidden" name="file_id" value="{{.File.ID}}">
+    <table class="sources">
+      <thead><tr><th></th><th>Source</th><th>Language</th><th>Flags</th><th>Status</th><th>Cues</th><th>Error</th></tr></thead>
+      <tbody>
+      {{range .Sources}}
+        <tr>
+          <td><input type="radio" name="source_id" value="{{.Source.ID}}" {{if .Selected}}checked{{end}}></td>
+          <td>{{.Description}}<div class="path">{{if .Source.Path}}{{.Source.Path}}{{else}}{{.Source.Title}}{{end}}</div></td>
+          <td>{{.Language}}</td>
+          <td>{{if .Source.IsDefault}}default {{end}}{{if .Source.IsForced}}forced {{end}}{{if .Source.IsSDH}}SDH {{end}}{{if .Source.IsCommentary}}commentary {{end}}{{if not .Source.Candidate}}not indexed{{end}}</td>
+          <td><span class="badge {{.Source.Status}}">{{.Source.Status}}</span></td>
+          <td>{{.Source.CueCount}}</td>
+          <td class="error">{{.Source.Error}}</td>
+        </tr>
+      {{end}}
+      </tbody>
+    </table>
+    <div class="actions">
+      <button type="submit">Use selected source</button>
+      <button type="button" data-selection-auto>Automatic selection</button>
+    </div>
+  </form>
+
+  <h2>Streams</h2>
+  <table class="streams">
+    <thead><tr><th>#</th><th>Type</th><th>Codec</th><th>Language</th><th>Title</th><th>Flags</th></tr></thead>
+    <tbody>
+    {{range .Streams}}
+      <tr><td>{{.Index}}</td><td>{{.CodecType}}</td><td>{{.CodecName}}</td><td>{{.Language}}</td><td>{{.Title}}</td>
+      <td>{{if .IsDefault}}default {{end}}{{if .IsForced}}forced {{end}}{{if .IsCommentary}}commentary {{end}}</td></tr>
+    {{end}}
+    </tbody>
+  </table>
+
+  {{if .Artifacts}}
+  <h2>Playback artifacts</h2>
+  <table class="streams">
+    <thead><tr><th>ID</th><th>Profile</th><th>State</th><th>Progress</th><th>Bytes</th><th>Error</th></tr></thead>
+    <tbody>
+    {{range .Artifacts}}<tr><td>{{.ID}}</td><td>{{.Profile}}</td><td>{{.State}}</td><td>{{pct .Progress}}</td><td>{{.Bytes}}</td><td class="error">{{.Error}}</td></tr>{{end}}
+    </tbody>
+  </table>
+  {{end}}
+
+  {{if .Jobs}}
+  <h2>Jobs for this file</h2>
+  <table class="streams">
+    <thead><tr><th>Kind</th><th>State</th><th>Attempts</th><th>Updated</th><th>Detail</th><th>Error</th></tr></thead>
+    <tbody>
+    {{range .Jobs}}<tr><td>{{.Kind}}</td><td>{{.State}}</td><td>{{.Attempts}}</td><td>{{.Updated}}</td><td>{{.Detail}}</td><td class="error">{{.Error}}</td></tr>{{end}}
+    </tbody>
+  </table>
+  {{end}}
+</section>
+{{end}}

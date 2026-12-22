@@ -1,0 +1,40 @@
+{{define "content"}}
+<section class="watch">
+  <div class="watch-main">
+    <h1>{{.DisplayTitle}}{{if .EpisodeLabel}}<span class="episode">{{.EpisodeLabel}}</span>{{end}}</h1>
+    <div class="player" data-player data-file="{{.File.ID}}" data-profile="{{.Profile}}" data-start-ms="{{.StartMS}}" data-lead-ms="{{.LeadMS}}">
+      <video controls playsinline preload="metadata"></video>
+      <div id="player-status" class="player-status">Loading…</div>
+    </div>
+    <div class="player-actions">
+      <button type="button" data-jump>Jump to match ({{timestamp .StartMS}})</button>
+      <a class="button secondary" href="/file/{{.File.ID}}">File &amp; subtitle settings</a>
+    </div>
+    {{if .Plan.Steps}}
+    <details class="delivery">
+      <summary>Delivery: {{.Plan.Mode}}</summary>
+      <ul>{{range .Plan.Steps}}<li>{{.}}</li>{{end}}</ul>
+      {{if .Plan.Reason}}<p>{{.Plan.Reason}}</p>{{end}}
+    </details>
+    {{end}}
+  </div>
+  <aside class="watch-side">
+    <h2>Passage</h2>
+    {{if .Matched}}
+    <div class="passage-panel">
+      {{range .Before}}<p class="cue context"><span class="ts">{{.Timestamp}}</span>{{.Text}}</p>{{end}}
+      {{range .Matched}}<p class="cue matched"><span class="ts">{{.Timestamp}}</span>{{.Text}}</p>{{end}}
+      {{range .After}}<p class="cue context"><span class="ts">{{.Timestamp}}</span>{{.Text}}</p>{{end}}
+    </div>
+    {{else}}
+    <p class="muted">No passage context loaded for this timestamp.</p>
+    {{end}}
+    <dl class="facts">
+      <dt>Subtitles</dt><dd>{{.SubLanguage}}{{if .SourceDesc}} · {{.SourceDesc}}{{end}}</dd>
+      <dt>Audio</dt><dd>{{if .AudioLabel}}{{.AudioLabel}}{{else}}unknown{{end}}</dd>
+      <dt>Selection</dt><dd>{{.SelectionMode}}{{if .SelectionReason}} · {{.SelectionReason}}{{end}}</dd>
+      <dt>Media</dt><dd class="path">{{.File.Path}}</dd>
+    </dl>
+  </aside>
+</section>
+{{end}}

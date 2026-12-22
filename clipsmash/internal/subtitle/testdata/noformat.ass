@@ -1,0 +1,8 @@
+[Script Info]
+Title: Default field order
+
+[events]
+Dialogue: 0,0:00:01.00,0:00:02.50,Default,Speaker,0,0,0,,Default order works.
+
+[Events]
+Dialogue: 1,0:00:03.00,0:00:04.00,Default,Speaker,0,0,0,,Second default cue.

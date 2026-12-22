@@ -1,0 +1,43 @@
+{{define "content"}}
+<section class="hero">
+  <form action="/search" method="get" class="searchform">
+    <input type="search" name="q" value="{{.Query}}" placeholder='Search dialogue… try "bad feeling" or nearby words' autofocus>
+    <button type="submit">Search</button>
+  </form>
+  <p class="hint">Unquoted words match near one another in any order. "Quoted words" match as an exact phrase across subtitle lines.</p>
+</section>
+
+{{if .Query}}
+  {{if eq .Count -1}}
+    <p class="error">Search failed: {{.Title}}</p>
+  {{else if not .Results}}
+    <p class="muted">No matches.</p>
+  {{else}}
+  <ol class="results">
+    {{range .Results}}
+    <li class="result">
+      <div class="result-head">
+        <a class="result-title" href="{{.WatchURL}}">{{.Title}}{{if .EpisodeLabel}}<span class="episode">{{.EpisodeLabel}}</span>{{end}}</a>
+        {{if .VersionLabel}}<span class="version" title="file/edition">{{.VersionLabel}}</span>{{end}}
+        <span class="timestamp">{{.Timestamp}}</span>
+      </div>
+      {{if .BeforeHTML}}<div class="context">{{.BeforeHTML}}</div>{{end}}
+      <div class="passage">{{.MatchedHTML}}</div>
+      {{if .AfterHTML}}<div class="context">{{.AfterHTML}}</div>{{end}}
+      <div class="meta">
+        <span>Subtitles: {{.SubLanguage}}</span>
+        <span>{{.SourceDesc}}</span>
+        {{if .AudioLabel}}<span>Audio: {{.AudioLabel}}</span>{{end}}
+        {{if .PlaybackLabel}}<span class="status{{if .Unplayable}} warn{{end}}">{{.PlaybackLabel}}</span>{{end}}
+      </div>
+    </li>
+    {{end}}
+  </ol>
+  <nav class="pager">
+    {{if .HasPrev}}<a href="{{.PrevURL}}">← Newer</a>{{end}}
+    <span class="spacer"></span>
+    {{if .HasNext}}<a href="{{.NextURL}}">Older →</a>{{end}}
+  </nav>
+  {{end}}
+{{end}}
+{{end}}
