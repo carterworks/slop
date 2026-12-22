@@ -171,18 +171,24 @@ fn draw_falling_water(mut g: gfx.Gfx, l: lv.Level, time: f32) {
     }
 }
 
+/// Where the first water lies. Glitter keeps to pools at that height.
+fn water_top(l: lv.Level) -> f32 {
+    for i: u64 in 0..4096 { if l.cells[i] == .Water { return l.rise[i].to_f32() * STEP + WATER_LEVEL } }
+    -100.0
+}
+
 /// Broken moonlight on the water, where the mirrored moon would stand.
-fn moon_glitter(mut g: gfx.Gfx, l: lv.Level, time: f32) {
+fn moon_glitter(mut g: gfx.Gfx, l: lv.Level, top: f32, time: f32) {
     let d = moon_dir()
     let eye = g.cam.eye
     let along = m.v3(d.x, 0.0, d.z).norm()
     let across = m.v3(along.z, 0.0, -along.x)
-    let far = (eye.y - WATER_LEVEL) * m.v3(d.x, 0.0, d.z).len() / d.y
+    let far = (eye.y - top) * m.v3(d.x, 0.0, d.z).len() / d.y
     for i: i32 in 0..64 {
         let spread = m.hash2(i, 1, 200) - 0.5
         let depth = far * (0.35 + m.hash2(i, 2, 200) * 2.6)
-        let p = m.v3(eye.x, WATER_LEVEL + 0.02, eye.z).add(along.scale(depth)).add(across.scale(spread * depth * 0.3))
-        if l.cell_at(p) != .Water { continue }
+        let p = m.v3(eye.x, top + 0.02, eye.z).add(along.scale(depth)).add(across.scale(spread * depth * 0.3))
+        if l.cell_at(p) != .Water || l.ground_at(p) > top || l.ground_at(p) < top - STEP { continue }
         let wink = std.f32.sin(time * (2.0 + m.hash2(i, 3, 200) * 3.0) + i.to_f32() * 1.9)
         if wink < 0.0 { continue }
         let k = wink * (1.0 - spread.abs() * 1.2)

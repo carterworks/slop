@@ -24,6 +24,9 @@ const LANTERN_DEAD: Sheet = sheet(5, 192, 128, 32, 32)
 const FLOOD_FACE: Sheet = sheet(5, 224, 128, 32, 32)
 const TOPIARY: Sheet = sheet(5, 0, 160, 64, 64)
 const GILT: Sheet = sheet(5, 64, 160, 32, 32)
+const COPING: Sheet = sheet(5, 96, 160, 32, 32)
+const TERRACE: Sheet = sheet(5, 128, 160, 128, 64)
+const PLINTH: Sheet = sheet(5, 64, 192, 64, 64)
 
 fn paint_props(mut g: gfx.Gfx) {
     paint_growth(mut g)
@@ -35,6 +38,7 @@ fn paint_props(mut g: gfx.Gfx) {
     paint_gnome(mut g)
     paint_sandwich(mut g)
     paint_lamps(mut g)
+    paint_terraces(mut g)
 }
 
 fn disc(mut g: gfx.Gfx, s: Sheet, cx: f32, cy: f32, rx: f32, ry: f32, c: u32) {

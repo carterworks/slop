@@ -74,7 +74,7 @@ fn half_lit(l: lv.Level, x: i32, z: i32, to: m.V3, far: bool) -> u32 {
     let lit: u32 = 0
     for i in SAMPLES {
         if i == SAMPLES[9] && (lit == 0 || lit == COARSE_SAMPLES) { return 0 }
-        let p = m.v3(x.to_f32() + 0.03 + (i % 5).to_f32() * 0.235, 0.05, z.to_f32() + 0.03 + (i / 5).to_f32() * 0.235)
+        let p = m.v3(x.to_f32() + 0.03 + (i % 5).to_f32() * 0.235, l.ground(x, z) + 0.05, z.to_f32() + 0.03 + (i / 5).to_f32() * 0.235)
         if l.clear(p, if far { p.add(to) } else { to }) { lit |= 1u32 << i.to_u32() }
     }
     let partly: u32 = 0
@@ -145,7 +145,7 @@ fn carpet_lay(l: lv.Level, x: i32, z: i32, qx: i32, qz: i32) -> Lay {
 }
 
 /// Floor corners on a quarter-metre lattice across one chunk, shared by every quad that meets there.
-struct Lattice { at: [u16; 1089], x0: i32, z0: i32 }
+struct Lattice { at: [u16; 1089], y: [f32; 1089], x0: i32, z0: i32 }
 
 /// Coarser faces over the same vertices, for chunks a long way off.
 @repr(C) @derive(Copy)
@@ -160,55 +160,61 @@ fn Distant.add(mut d: Distant, f: gfx.Face) {
 
 const UNSET: u16 = 0xffff
 
-fn Lattice.corner(mut t: Lattice, mut g: gfx.Gfx, mut pen: gfx.Pen, l: lv.Level, x: i32, z: i32) -> u16 {
+fn Lattice.corner(mut t: Lattice, mut g: gfx.Gfx, mut pen: gfx.Pen, l: lv.Level, x: i32, y: f32, z: i32) -> u16 {
     let i = ((z - t.z0 * 4) * 33 + x - t.x0 * 4).to_u64()
-    if t.at[i] != UNSET { return t.at[i] }
-    let p = m.v3(x.to_f32() * 0.25, 0.0, z.to_f32() * 0.25)
-    let near = false
+    if t.at[i] != UNSET && t.y[i] == y { return t.at[i] }
+    let p = m.v3(x.to_f32() * 0.25, y, z.to_f32() * 0.25)
+    let near = 0.0f32
     for side in SIDES {
         let (dx, dz) = side
         let ox = p.x + (dx + dz).to_f32() * 0.02
         let oz = p.z + (dz - dx).to_f32() * 0.02
-        near = near || is_solid(l.cell_at(m.v3(ox, 0.0, oz)))
+        let (cx, cz) = (ox.floor().to_i32(), oz.floor().to_i32())
+        let c = l.cell(cx, cz)
+        near = std.f32.max(near, l.ground(cx, cz) + (if is_solid(c) { c.height() } else { 0.0 }) - y)
     }
-    pen.tint = weathered(p, if near { 0.6 } else { 1.0 })
+    pen.tint = weathered(p, if near > 0.5 { 0.6 } else if near > 0.15 { 0.78 } else { 1.0 })
     let v = g.vert(mut pen, p, m.UP)
     t.at[i] = v
+    t.y[i] = y
     v
 }
 
 fn Kit.lay_floor(mut k: Kit, mut g: gfx.Gfx, mut pen: gfx.Pen, l: lv.Level, x0: i32, z0: i32) {
-    let t = Lattice { at: [UNSET; 1089], x0, z0 }
+    let t = Lattice { at: [UNSET; 1089], y: [0.0; 1089], x0, z0 }
     for z: i32 in z0..z0 + CHUNK {
         for x: i32 in x0..x0 + CHUNK {
             let c = ground_of(l, x, z)
             if c == .Void { continue }
-            let s = ground_sheet(c)
+            let stair = downhill(l, x, z) is .Some(_)
+            let s = if stair && !indoors(c) { SLAB } else { ground_sheet(c) }
+            let y = l.ground(x, z)
             let dense: i32 = if s.page == CARPET.page && s.u == CARPET.u && s.v == CARPET.v { 64 } else { 32 }
             let (bx, bz) = (x * 4, z * 4)
-            if k.thrift == 3 && c != .Carpet {
-                k.floor_quad(mut g, mut pen, mut t, l, bx, bz, 4, plain_lay(s, x * dense, z * dense), dense)
+            if k.thrift == 3 && c != .Carpet && !stair {
+                k.floor_quad(mut g, mut pen, mut t, l, bx, y, bz, 4, plain_lay(s, x * dense, z * dense), dense)
             } else {
                 for q: i32 in 0..4 {
                     let (qx, qz) = (q % 2, q / 2)
                     let lay = if c == .Carpet { carpet_lay(l, x, z, qx, qz) } else { plain_lay(s, x * dense + qx * dense / 2, z * dense + qz * dense / 2) }
                     let (ax, az) = (bx + qx * 2, bz + qz * 2)
+                    let y = floor_y(l, x * 2 + qx, z * 2 + qz)
                     if !k.is_fine(x * 2 + qx, z * 2 + qz) {
-                        k.floor_quad(mut g, mut pen, mut t, l, ax, az, 2, lay, dense / 2)
+                        k.floor_quad(mut g, mut pen, mut t, l, ax, y, az, 2, lay, dense / 2)
                         continue
                     }
                     for e: i32 in 0..4 {
                         let (i, j) = (e % 2, e / 2)
-                        k.floor_quad(mut g, mut pen, mut t, l, ax + i, az + j, 1, quarter(lay, i, j, dense / 4), dense / 4)
+                        k.floor_quad(mut g, mut pen, mut t, l, ax + i, y, az + j, 1, quarter(lay, i, j, dense / 4), dense / 4)
                     }
                 }
             }
-            if c != .Carpet {
+            if c != .Carpet && !stair {
                 let lay = plain_lay(s, x * dense, z * dense)
                 let (ax, az) = (x * 4, z * 4)
                 let corners = [
-                    t.corner(mut g, mut pen, l, ax, az + 4), t.corner(mut g, mut pen, l, ax + 4, az + 4),
-                    t.corner(mut g, mut pen, l, ax + 4, az), t.corner(mut g, mut pen, l, ax, az),
+                    t.corner(mut g, mut pen, l, ax, y, az + 4), t.corner(mut g, mut pen, l, ax + 4, y, az + 4),
+                    t.corner(mut g, mut pen, l, ax + 4, y, az), t.corner(mut g, mut pen, l, ax, y, az),
                 ]
                 k.distant.add(gfx.Face {
                     a: corners[0], b: corners[1], c: corners[2], d: corners[3],
@@ -218,12 +224,14 @@ fn Kit.lay_floor(mut k: Kit, mut g: gfx.Gfx, mut pen: gfx.Pen, l: lv.Level, x0: 
             } else {
                 for q: i32 in 0..4 {
                     let (i, j) = (q % 2, q / 2)
-                    let lay = carpet_lay(l, x, z, i, j)
+                    let lay = if c == .Carpet { carpet_lay(l, x, z, i, j) } else { plain_lay(s, x * 32 + i * 16, z * 32 + j * 16) }
+                    let span: i32 = if c == .Carpet { 32 } else { 16 }
+                    let y = floor_y(l, x * 2 + i, z * 2 + j)
                     let (ax, az) = (x * 4 + i * 2, z * 4 + j * 2)
                     k.distant.add(gfx.Face {
-                        a: t.corner(mut g, mut pen, l, ax, az + 2), b: t.corner(mut g, mut pen, l, ax + 2, az + 2),
-                        c: t.corner(mut g, mut pen, l, ax + 2, az), d: t.corner(mut g, mut pen, l, ax, az),
-                        ab: lay.uv(0.0, 1.0, 32) | (lay.uv(1.0, 1.0, 32) << 16), cd: lay.uv(1.0, 0.0, 32) | (lay.uv(0.0, 0.0, 32) << 16),
+                        a: t.corner(mut g, mut pen, l, ax, y, az + 2), b: t.corner(mut g, mut pen, l, ax + 2, y, az + 2),
+                        c: t.corner(mut g, mut pen, l, ax + 2, y, az), d: t.corner(mut g, mut pen, l, ax, y, az),
+                        ab: lay.uv(0.0, 1.0, span) | (lay.uv(1.0, 1.0, span) << 16), cd: lay.uv(1.0, 0.0, span) | (lay.uv(0.0, 0.0, span) << 16),
                         mat: lay.s.page,
                     })
                 }
@@ -247,7 +255,7 @@ fn Kit.is_fine(k: Kit, x: i32, z: i32) -> bool {
 /// Where a coarse quad borders a fine cell it takes the fine cell's extra corner, or pixels would
 /// leak through the seam once corners snap to the screen grid.
 fn Kit.floor_quad(
-    k: Kit, mut g: gfx.Gfx, mut pen: gfx.Pen, mut t: Lattice, l: lv.Level, x: i32, z: i32, step: i32, lay: Lay, size: i32,
+    k: Kit, mut g: gfx.Gfx, mut pen: gfx.Pen, mut t: Lattice, l: lv.Level, x: i32, y: f32, z: i32, step: i32, lay: Lay, size: i32,
 ) {
     let around: [(i32, i32); 8] = [(0, 2), (1, 2), (2, 2), (2, 1), (2, 0), (1, 0), (0, 0), (0, 1)]
     let xs: [i32; 8] = [0; 8]
@@ -274,7 +282,7 @@ fn Kit.floor_quad(
     for i: u64 in 0..n {
         let j = (start + i) % n
         let (a, b) = (xs[j], zs[j])
-        ids[i] = t.corner(mut g, mut pen, l, x + a * step / 2, z + b * step / 2)
+        ids[i] = t.corner(mut g, mut pen, l, x + a * step / 2, y, z + b * step / 2)
         uvs[i] = lay.uv(a.to_f32() * 0.5, b.to_f32() * 0.5, size)
     }
     let i: u64 = 1
@@ -294,30 +302,25 @@ fn mass_of(l: lv.Level, x: i32, z: i32) -> lv.Cell {
     if (a == .Wall || b == .Wall) && a != .Hedge && b != .Hedge { .Wall } else { .Hedge }
 }
 
-/// Whether the side of cell `c` toward `n` can be seen.
-fn shows_side(c: lv.Cell, n: lv.Cell) -> bool {
-    if c == n || n == .Void { return false }
-    !(is_solid(n) && n != .Crate && n.height() >= c.height())
-}
-
-fn turn_of(l: lv.Level, c: lv.Cell, x: i32, z: i32, ox: i32, oz: i32) -> f32 {
-    if c == mass_of(l, x + ox, z + oz) { return -1.0 }
-    if c == mass_of(l, x, z) { 0.0 } else { 1.0 }
+fn turn_of(l: lv.Level, c: lv.Cell, high: f32, x: i32, z: i32, ox: i32, oz: i32) -> f32 {
+    if c == mass_of(l, x + ox, z + oz) && l.ground(x + ox, z + oz) >= high { return -1.0 }
+    if c == mass_of(l, x, z) && l.ground(x, z) >= high { 0.0 } else { 1.0 }
 }
 
 fn side_of(l: lv.Level, x: i32, z: i32, d: u64) -> Side {
     let (ox, oz) = SIDES[d]
     let (rx, rz) = (0 - oz, ox)
     let c = mass_of(l, x, z)
-    let mid = m.v3(x.to_f32() + 0.5, 0.0, z.to_f32() + 0.5)
+    let y = l.ground(x, z)
+    let mid = m.v3(x.to_f32() + 0.5, y, z.to_f32() + 0.5)
     let out = m.v3(ox.to_f32(), 0.0, oz.to_f32())
     let right = m.v3(rx.to_f32(), 0.0, rz.to_f32())
     Side {
         left: mid.add(out.scale(0.5)).sub(right.scale(0.5)),
         right,
         out,
-        turn_l: turn_of(l, c, x - rx, z - rz, ox, oz),
-        turn_r: turn_of(l, c, x + rx, z + rz, ox, oz),
+        turn_l: turn_of(l, c, y, x - rx, z - rz, ox, oz),
+        turn_r: turn_of(l, c, y, x + rx, z + rz, ox, oz),
         along: x * rx + z * rz,
         cols: 2,
     }
@@ -341,19 +344,22 @@ fn sweep(mut g: gfx.Gfx, mut pen: gfx.Pen, mut far: Distant, s: Side, ribs: [Rib
             continue
         }
         last = pen.model.nv
-        for r in ribs {
+        for i: u64 in 0..ribs.len() {
+            let r = ribs[i]
+            let (under, over) = (ribs[if i > 0 { i - 1 } else { 0 }], ribs[std.num.min(i + 1, ribs.len() - 1)])
             let p = s.point(col.to_f32() / s.cols.to_f32(), r.out, r.y)
             let bump = (m.hash2((p.x * 4.0).round().to_i32() + (p.y * 9.0).to_i32(), (p.z * 4.0).round().to_i32(), 17) - 0.5) * rough
             let end = if col == 0 { s.turn_l } else if col == s.cols { s.turn_r } else { 0.0 }
             pen.tint = weathered(p, if end < 0.0 { r.k * 0.72 } else { r.k })
-            let slope = m.v3(0.0, if rough > 0.0 { 0.25 } else { 0.0 }, 0.0)
-            let _ = g.vert(mut pen, if end == 0.0 { p.add(s.out.scale(bump)) } else { p }, s.out.add(slope))
+            let lean = s.out.scale(over.y - under.y).add(m.v3(0.0, under.out - over.out, 0.0)).norm()
+            let _ = g.vert(mut pen, if end == 0.0 { p.add(s.out.scale(bump)) } else { p }, lean.add(m.v3(0.0, if rough > 0.0 { 0.2 } else { 0.0 }, 0.0)))
         }
         if col == 0 { continue }
         let left = if col == 1 { first } else { last - n }
         let u = t.u + wrap(s.along * 32, t.w) + (col - 1) * wide
         for r: u32 in 0..n - 1 {
             let (low, high) = (ribs[r.to_u64()], ribs[(r + 1).to_u64()])
+            if low.y == high.y && low.out == high.out { continue }
             let v0 = (t.v + high.v).to_u32() << 8
             let v1 = (t.v + std.num.max(low.v - 1, high.v)).to_u32() << 8
             let (u0, u1) = (u.to_u32(), (u + wide - 1).to_u32())
@@ -367,6 +373,10 @@ fn sweep(mut g: gfx.Gfx, mut pen: gfx.Pen, mut far: Distant, s: Side, ribs: [Rib
     }
     let r: u32 = 0
     while r + 1 < n {
+        if ribs[r.to_u64()].y == ribs[(r + 1).to_u64()].y && ribs[r.to_u64()].out == ribs[(r + 1).to_u64()].out {
+            r += 1
+            continue
+        }
         let up = std.num.min(r + 2, n - 1)
         let u = (t.u + wrap(s.along * 32, t.w)).to_u32()
         let v0 = (t.v + ribs[up.to_u64()].v).to_u32() << 8
@@ -432,37 +442,43 @@ fn build_masses(mut g: gfx.Gfx, mut pen: gfx.Pen, mut far: Distant, l: lv.Level,
             let join: Option<u32> = .None
             let was: lv.Cell = .Void
             let was_in = false
+            let was_at = (0.0f32, 0.0f32)
             for step: i32 in 0..CHUNK {
                 let i = if rx + rz > 0 { step } else { CHUNK - 1 - step }
                 let (x, z) = if rx != 0 { (x0 + i, z0 + line) } else { (x0 + line, z0 + i) }
                 let c = mass_of(l, x, z)
-                let n = mass_of(l, x + ox, z + oz)
                 let mouth = l.cell(x, z) == .Burrow && burrow_runs_z(l, x, z) == (ox == 0)
                 let built = c == .Wall || c == .Hedge || c == .Planter || c == .Water
-                if !built || !shows_side(c, n) {
-                    join = .None
-                    was = .Void
-                    continue
-                }
+                let from = if built { shown_from(l, x, z, ox, oz) ?? -1.0 } else { -1.0 }
+                let kept = join
+                let before = was
+                join = .None
+                was = .Void
+                if from < 0.0 { continue }
                 let s = Side { cols, ..side_of(l, x, z, d) }
-                let room = indoors(n)
+                let room = indoors(mass_of(l, x + ox, z + oz))
                 if mouth {
-                    join = .None
-                    was = .Void
                     burrow_mouth(mut g, mut pen, mut far, s, c, room)
                     continue
                 }
-                let link = if was == c && s.turn_l == 0.0 && (c != .Wall || was_in == room) { join } else { Option<u32>.None }
+                let link = if before == c && s.turn_l == 0.0 && was_at.0 == s.left.y && was_at.1 == from && (c != .Wall || was_in == room) { kept } else { Option<u32>.None }
                 was = c
                 was_in = room
-                join = .Some(match c {
-                    .Wall => if room { sweep(mut g, mut pen, mut far, s, ROOM_RIBS, PANELLING, 0.0, link) } else {
-                        sweep(mut g, mut pen, mut far, s, FACADE_RIBS, FACADE, 0.0, link)
-                    },
-                    .Hedge => sweep(mut g, mut pen, mut far, s, HEDGE_RIBS, HEDGE, 0.09, link),
-                    .Planter => sweep(mut g, mut pen, mut far, s, TROUGH_RIBS, TROUGH, 0.0, link),
-                    _ => sweep(mut g, mut pen, mut far, s, BASIN_RIBS, SLAB, 0.0, link),
-                })
+                was_at = (s.left.y, from)
+                let profile: [Rib] = match c {
+                    .Wall => if room { ROOM_RIBS } else { FACADE_RIBS },
+                    .Hedge => HEDGE_RIBS,
+                    .Planter => TROUGH_RIBS,
+                    _ => BASIN_RIBS,
+                }
+                let sheet = match c {
+                    .Wall => if room { PANELLING } else { FACADE },
+                    .Hedge => HEDGE,
+                    .Planter => TROUGH,
+                    _ => SLAB,
+                }
+                let (ribs, n) = cut_ribs(profile, from)
+                join = .Some(sweep(mut g, mut pen, mut far, s, ribs[0..n], sheet, if c == .Hedge { 0.09 } else { 0.0 }, link))
             }
         }
     }
@@ -477,14 +493,15 @@ fn build_trim(mut g: gfx.Gfx, mut pen: gfx.Pen, l: lv.Level, x0: i32, z0: i32, t
             for d: u64 in 0..4 {
                 let (ox, oz) = SIDES[d]
                 let n = mass_of(l, x + ox, z + oz)
-                if !shows_side(c, n) { continue }
+                let from = shown_from(l, x, z, ox, oz) ?? -1.0
+                if from < 0.0 { continue }
                 let s = side_of(l, x, z, d)
                 if c == .Hedge && thrift < 3 { fringe(mut g, mut pen, s) }
                 if l.cell(x, z) == .Burrow {
                     if burrow_runs_z(l, x, z) == (ox == 0) { collar(mut g, mut pen, s, c == .Hedge) }
-                } else if c == .Wall && s.turn_l == 0.0 && s.turn_r == 0.0 {
+                } else if c == .Wall && s.turn_l == 0.0 && s.turn_r == 0.0 && from < 0.8 {
                     window(mut g, mut pen, l, x, z, s, indoors(n), thrift < 2)
-                    if !indoors(n) && !has_window(l, x, z) { ivy(mut g, mut pen, s) }
+                    if !indoors(n) && !has_window(l, x, z) && from == 0.0 { ivy(mut g, mut pen, s, 2.3) }
                 }
             }
         }
@@ -494,7 +511,7 @@ fn build_trim(mut g: gfx.Gfx, mut pen: gfx.Pen, l: lv.Level, x0: i32, z0: i32, t
 /// Loose sprigs along the clipped top edge.
 fn fringe(mut g: gfx.Gfx, mut pen: gfx.Pen, s: Side) {
     let pick = (m.hash2(s.left.x.to_i32(), s.left.z.to_i32(), s.along.to_u32() & 7) * 4.0).to_i32()
-    let at = [s.point(0.0, -0.06, 2.62), s.point(1.0, -0.06, 2.62), s.point(1.0, -0.02, 2.22), s.point(0.0, -0.02, 2.22)]
+    let at = [s.point(0.0, -0.06, 2.54), s.point(1.0, -0.06, 2.54), s.point(1.0, -0.02, 2.22), s.point(0.0, -0.02, 2.22)]
     soft_quad(mut g, mut pen, at, FRINGE.patch(pick * 32, 0, 32, 16), 1.15, 0.95, 0)
 }
 
@@ -512,9 +529,9 @@ fn soft_quad(mut g: gfx.Gfx, mut pen: gfx.Pen, at: [m.V3; 4], t: gfx.Area, top: 
 }
 
 /// Ivy climbs the outside walls in patches a few metres wide.
-fn ivy(mut g: gfx.Gfx, mut pen: gfx.Pen, s: Side) {
+fn ivy(mut g: gfx.Gfx, mut pen: gfx.Pen, s: Side, tall: f32) {
     if mottle(s.left.x * 0.4 + 9.0, s.left.z * 0.4) < 0.58 { return }
-    let at = [s.point(0.0, 0.05, 2.3), s.point(1.0, 0.05, 2.3), s.point(1.0, 0.1, 0.0), s.point(0.0, 0.1, 0.0)]
+    let at = [s.point(0.0, 0.05, tall), s.point(1.0, 0.05, tall), s.point(1.0, 0.1, 0.0), s.point(0.0, 0.1, 0.0)]
     soft_quad(mut g, mut pen, at, IVY.patch(wrap(s.along * 32, 128), 0, 32, 64), 1.2, 0.9, 0)
 }
 
@@ -555,11 +572,10 @@ fn beam_on(mut g: gfx.Gfx, mut pen: gfx.Pen, s: Side, a: f32, b: f32, y0: f32, y
 
 /// A level lid over the cell, pulled in from its open sides.
 fn cap(mut g: gfx.Gfx, mut pen: gfx.Pen, l: lv.Level, x: i32, z: i32, y: f32, inset: f32, t: gfx.Area, k: f32) {
-    let c = mass_of(l, x, z)
+    let y = l.ground(x, z) + y
     let pull: [f32; 4] = [0.0; 4]
     for d: u64 in 0..4 {
-        let n = mass_of(l, x + SIDES[d].0, z + SIDES[d].1)
-        pull[d] = if shows_side(c, n) { inset } else { 0.0 }
+        pull[d] = if shown_from(l, x, z, SIDES[d].0, SIDES[d].1) is .Some(_) { inset } else { 0.0 }
     }
     let (x0, x1) = (x.to_f32() + pull[3], x.to_f32() + 1.0 - pull[1])
     let (z0, z1) = (z.to_f32() + pull[2], z.to_f32() + 1.0 - pull[0])
@@ -584,9 +600,9 @@ fn build_cells(mut g: gfx.Gfx, mut pen: gfx.Pen, l: lv.Level, x0: i32, z0: i32) 
                 .Hedge => cap(mut g, mut pen, l, x, z, 2.4, 0.1, HEDGE_TOP.patch(u, v, 32, 32), 1.2),
                 .Planter => {
                     cap(mut g, mut pen, l, x, z, 0.82, 0.12, SOIL.patch(u, v, 32, 32), 0.9)
-                    bedding(mut g, mut pen, x, z)
+                    bedding(mut g, mut pen, l, x, z)
                 }
-                .Crate => crate_at(mut g, mut pen, x, z),
+                .Crate => crate_at(mut g, mut pen, l, x, z),
                 .Fence => railings(mut g, mut pen, l, x, z),
                 .Glass => glazing(mut g, mut pen, l, x, z),
                 _ => {}
@@ -595,19 +611,19 @@ fn build_cells(mut g: gfx.Gfx, mut pen: gfx.Pen, l: lv.Level, x0: i32, z0: i32) 
     }
 }
 
-fn centre_of(x: i32, z: i32) -> m.V3 { m.v3(x.to_f32() + 0.5, 0.0, z.to_f32() + 0.5) }
+fn centre_of(l: lv.Level, x: i32, z: i32) -> m.V3 { m.v3(x.to_f32() + 0.5, l.ground(x, z), z.to_f32() + 0.5) }
 
-fn crate_at(mut g: gfx.Gfx, mut pen: gfx.Pen, x: i32, z: i32) {
+fn crate_at(mut g: gfx.Gfx, mut pen: gfx.Pen, l: lv.Level, x: i32, z: i32) {
     let keep = pen.xf
-    pen.xf = m.move_to(centre_of(x, z)).ry((m.hash2(x, z, 51) - 0.5) * 0.1)
+    pen.xf = m.move_to(centre_of(l, x, z)).ry((m.hash2(x, z, 51) - 0.5) * 0.1)
     pen.tint = gfx.shade(GREY, 0.85 + m.hash2(x, z, 52) * 0.3)
     let side = CRATE_SIDE.whole()
     g.crate(mut pen, m.v3(-0.47, 0.0, -0.47), m.v3(0.47, 0.9, 0.47), side, side, side, CRATE_LID.whole())
     pen.xf = keep
 }
 
-fn bedding(mut g: gfx.Gfx, mut pen: gfx.Pen, x: i32, z: i32) {
-    let mid = centre_of(x, z)
+fn bedding(mut g: gfx.Gfx, mut pen: gfx.Pen, l: lv.Level, x: i32, z: i32) {
+    let mid = centre_of(l, x, z)
     for i: i32 in 0..3 {
         let turn = i.to_f32() * 1.05 + m.hash2(x, z, 60) * 0.6
         let (sn, cs) = std.f32.sin_cos(turn)
@@ -638,8 +654,8 @@ fn panel_arms(l: lv.Level, x: i32, z: i32) -> [bool; 4] {
 fn arm_dir(d: u64) -> m.V3 { m.v3(SIDES[d].0.to_f32(), 0.0, SIDES[d].1.to_f32()) }
 
 /// One half-metre panel arm, in stages so lamplight can fall across it.
-fn panel(mut g: gfx.Gfx, mut pen: gfx.Pen, x: i32, z: i32, d: u64, y0: f32, y1: f32, s: Sheet, k: f32, stages: i32, bits: u32) {
-    let mid = centre_of(x, z)
+fn panel(mut g: gfx.Gfx, mut pen: gfx.Pen, l: lv.Level, x: i32, z: i32, d: u64, y0: f32, y1: f32, s: Sheet, k: f32, stages: i32, bits: u32) {
+    let mid = centre_of(l, x, z)
     let dir = arm_dir(d)
     let (a, b) = if d < 2 { (mid, mid.add(dir.scale(0.5))) } else { (mid.add(dir.scale(0.5)), mid) }
     let u: i32 = if d < 2 { 32 } else { 0 }
@@ -654,16 +670,16 @@ fn panel(mut g: gfx.Gfx, mut pen: gfx.Pen, x: i32, z: i32, d: u64, y0: f32, y1: 
 }
 
 /// The stone sill both kinds of panel stand on, one block for a straight run.
-fn sills(mut g: gfx.Gfx, mut pen: gfx.Pen, x: i32, z: i32, arms: [bool; 4], half: f32, y: f32) {
+fn sills(mut g: gfx.Gfx, mut pen: gfx.Pen, l: lv.Level, x: i32, z: i32, arms: [bool; 4], half: f32, y: f32) {
     let straight = is_straight(arms)
     for d: u64 in 0..4 {
-        if arms[d] && !(straight && d > 1) { sill(mut g, mut pen, x, z, d, half, y, if straight { 0.5 } else { half }) }
+        if arms[d] && !(straight && d > 1) { sill(mut g, mut pen, l, x, z, d, half, y, if straight { 0.5 } else { half }) }
     }
 }
 
-fn sill(mut g: gfx.Gfx, mut pen: gfx.Pen, x: i32, z: i32, d: u64, half: f32, y: f32, back: f32) {
+fn sill(mut g: gfx.Gfx, mut pen: gfx.Pen, l: lv.Level, x: i32, z: i32, d: u64, half: f32, y: f32, back: f32) {
     let keep = pen.xf
-    pen.xf = m.move_to(centre_of(x, z)).ry(m.yaw_of(arm_dir(d)))
+    pen.xf = m.move_to(centre_of(l, x, z)).ry(m.yaw_of(arm_dir(d)))
     pen.tint = 0xffa0a0a0
     let side = SLAB.patch(2, 2, 16, 10)
     let top = SLAB.patch(2, 2, 10, 16)
@@ -671,8 +687,8 @@ fn sill(mut g: gfx.Gfx, mut pen: gfx.Pen, x: i32, z: i32, d: u64, half: f32, y: 
     pen.xf = keep
 }
 
-fn iron_post(mut g: gfx.Gfx, mut pen: gfx.Pen, x: i32, z: i32, half: f32, y: f32) {
-    let mid = centre_of(x, z)
+fn iron_post(mut g: gfx.Gfx, mut pen: gfx.Pen, l: lv.Level, x: i32, z: i32, half: f32, y: f32) {
+    let mid = centre_of(l, x, z)
     pen.tint = 0xff48403c
     g.block(mut pen, mid.add(m.v3(-half, 0.0, -half)), mid.add(m.v3(half, y, half)), gfx.PLAIN)
 }
@@ -681,13 +697,13 @@ fn is_straight(arms: [bool; 4]) -> bool { (arms[0] && arms[2] && !arms[1] && !ar
 
 fn railings(mut g: gfx.Gfx, mut pen: gfx.Pen, l: lv.Level, x: i32, z: i32) {
     let arms = panel_arms(l, x, z)
-    sills(mut g, mut pen, x, z, arms, 0.16, 0.16)
+    sills(mut g, mut pen, l, x, z, arms, 0.16, 0.16)
     for d: u64 in 0..4 {
-        if arms[d] { panel(mut g, mut pen, x, z, d, 0.14, 3.0, RAILINGS, 1.1, 2, 0) }
+        if arms[d] { panel(mut g, mut pen, l, x, z, d, 0.14, 3.0, RAILINGS, 1.1, 2, 0) }
     }
     if !is_straight(arms) || wrap(x + z, 4) == 0 {
-        iron_post(mut g, mut pen, x, z, 0.06, 3.0)
-        let top = centre_of(x, z).add(m.v3(0.0, 3.0, 0.0))
+        iron_post(mut g, mut pen, l, x, z, 0.06, 3.0)
+        let top = centre_of(l, x, z).add(m.v3(0.0, 3.0, 0.0))
         let keep = pen.xf
         pen.xf = m.move_to(top)
         g.loft(mut pen, [gfx.ring(0.24, 0.01, 0.01, 0.0), gfx.ring(0.12, 0.09, 0.09, 0.5), gfx.ring(0.0, 0.04, 0.04, 1.0)], 5, gfx.PLAIN)
@@ -697,11 +713,12 @@ fn railings(mut g: gfx.Gfx, mut pen: gfx.Pen, l: lv.Level, x: i32, z: i32) {
 
 fn glazing(mut g: gfx.Gfx, mut pen: gfx.Pen, l: lv.Level, x: i32, z: i32) {
     let arms = panel_arms(l, x, z)
-    sills(mut g, mut pen, x, z, arms, 0.14, 0.34)
+    sills(mut g, mut pen, l, x, z, arms, 0.14, 0.34)
     for d: u64 in 0..4 {
-        if arms[d] { panel(mut g, mut pen, x, z, d, 0.32, 3.0, GLAZING, 1.35, 2, 0) }
+        if arms[d] { panel(mut g, mut pen, l, x, z, d, 0.32, 3.0, GLAZING, 1.35, 2, 0) }
     }
-    if !is_straight(arms) { iron_post(mut g, mut pen, x, z, 0.05, 3.06) }
+    if !is_straight(arms) { iron_post(mut g, mut pen, l, x, z, 0.05, 3.0) }
+    gutter(mut g, mut pen, l, x, z)
 }
 
 /// Which way the rabbit runs through: true for along z.
@@ -817,7 +834,7 @@ fn build_water(mut g: gfx.Gfx, mut pen: gfx.Pen, l: lv.Level, x0: i32, z0: i32) 
             if l.cell(x, z) != .Water { continue }
             for q: i32 in 0..4 {
                 let (i, j) = (q % 2, q / 2)
-                let lo = m.v3(x.to_f32() + i.to_f32() * 0.5, WATER_LEVEL, z.to_f32() + j.to_f32() * 0.5)
+                let lo = m.v3(x.to_f32() + i.to_f32() * 0.5, l.ground(x, z) + WATER_LEVEL, z.to_f32() + j.to_f32() * 0.5)
                 let first = pen.model.nv
                 for p in [m.v3(0.0, 0.0, 0.5), m.v3(0.5, 0.0, 0.5), m.v3(0.5, 0.0, 0.0), m.ZERO] {
                     pen.tint = 0xffa0a0a0
@@ -845,7 +862,7 @@ fn build_meadow(mut g: gfx.Gfx, mut pen: gfx.Pen, l: lv.Level, x0: i32, z0: i32)
                 if l.cell(x, z) != .Tall { continue }
                 let r = m.Rng { s: (x * 977 + z * 131 + i * 17 + 1).to_u32() }
                 let _ = r.next()
-                let mid = m.v3(x.to_f32() + r.span(0.3, 0.7), 0.0, z.to_f32() + r.span(0.3, 0.7))
+                let mid = m.v3(x.to_f32() + r.span(0.3, 0.7), l.ground(x, z), z.to_f32() + r.span(0.3, 0.7))
                 let (sn, cs) = std.f32.sin_cos(i.to_f32() * 0.63 + r.span(-0.2, 0.2))
                 let arm = m.v3(cs, 0.0, sn).scale(if r.unit() < 0.5 { 0.55 } else { -0.55 })
                 let up = m.v3(0.0, r.span(0.72, 0.98), 0.0)
@@ -861,7 +878,7 @@ fn build_panes(mut g: gfx.Gfx, mut pen: gfx.Pen, l: lv.Level, x0: i32, z0: i32) 
             if l.cell(x, z) != .Glass { continue }
             let arms = panel_arms(l, x, z)
             for d: u64 in 0..4 {
-                if arms[d] { panel(mut g, mut pen, x, z, d, 0.32, 3.0, PANE, 1.0, 1, gfx.ADD) }
+                if arms[d] { panel(mut g, mut pen, l, x, z, d, 0.32, 3.0, PANE, 1.0, 1, gfx.ADD) }
             }
         }
     }

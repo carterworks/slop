@@ -1,0 +1,48 @@
+namespace scene
+
+fn paint_terraces(mut g: gfx.Gfx) {
+    let r = m.Rng { s: 207 }
+    let y: i32 = 0
+    for tall: i32 in [11i32, 10, 11, 11, 10, 11] {
+        let x: i32 = 0
+        while x < 128 {
+            let w = std.num.min(10 + (r.next() % 13).to_i32(), 128 - x)
+            if 128 - x - w < 7 { w = 128 - x }
+            let c = any_of([0x8e8c80, 0x9a9484, 0x7c7f78, 0x88806c, 0x94988c], mut r)
+            ashlar(mut g, TERRACE, x, y, w, tall, ink(c), (y * 3).to_u32() + 700)
+            x += w
+        }
+        y += tall
+    }
+    for y: i32 in 0..64 {
+        for x: i32 in 0..128 {
+            let damp = cloudy(TERRACE, x, y, 16, 710) * 0.8 + cloudy(TERRACE, x, y, 4, 711) * 0.5 - 0.62
+            let moss = ramp([0x2c3c20, 0x40522a, 0x5c6c36, 0x7a8646], cloudy(TERRACE, x, y, 4, 712) + grit(x, y, 713) * 0.3, x, y)
+            rub(mut g, TERRACE, x, y, moss, m.clamp01(damp * 3.0) * 0.85)
+        }
+    }
+    for y: i32 in 0..32 {
+        for x: i32 in 0..32 {
+            let k = 0.88 + cloudy(COPING, x, y, 8, 720) * 0.16 + grit(x, y, 721) * 0.1
+            if x == 0 { k *= 0.6 } else if x == 1 { k *= 1.12 }
+            if y < 3 { k *= 1.08 }
+            put(mut g, COPING, x, y, gfx.shade(ink(0xb4ae9e), k))
+        }
+    }
+    for y: i32 in 0..64 {
+        for x: i32 in 0..64 {
+            let (px, py) = (x % 32, y % 32)
+            let edge = std.num.min(std.num.min(px, 31 - px), std.num.min(py, 31 - py))
+            let bend = cloudy(PLINTH, x, y, 16, 730) * 12.0
+            let vein = std.f32.sin((x.to_f32() * 0.7 + y.to_f32() * 0.5 + bend) * 0.5).abs()
+            let c = if edge > 6 {
+                ramp([0x5a7a68, 0x2c4c40, 0x203a32, 0x1a302a], vein * 1.9, x, y)
+            } else {
+                ramp([0x8e887c, 0xaca594, 0xbcb5a4, 0xc6c0ae], vein * 1.4, x, y)
+            }
+            let from_low = py > 31 - py || px > 31 - px
+            let k = if edge == 0 { 0.7f32 } else if edge == 5 { if from_low { 1.2 } else { 0.7 } } else if edge == 6 { 0.55 } else { 0.95 }
+            put(mut g, PLINTH, x, y, gfx.shade(c, k))
+        }
+    }
+}
