@@ -18,7 +18,7 @@ One program, the hub, runs on the gaming PC. It reads each game's state from dis
 With Nix:
 
 ```sh
-nix run github:carterworks/gbsp
+nix run 'github:carterworks/slop?dir=gbsp'
 ```
 
 Or from a clone, with Go, Node and pnpm:

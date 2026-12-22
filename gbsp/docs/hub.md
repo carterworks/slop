@@ -62,14 +62,14 @@ If you do not want a mod in a game, set `"tier": "saves"` for it under `games` i
 The flake builds the hub with every client and adapter embedded. To try it:
 
 ```sh
-nix run github:carterworks/gbsp -- -port 8787
+nix run 'github:carterworks/slop?dir=gbsp' -- -port 8787
 nix build .#default
 ```
 
 Add the flake as an input, then enable the service in either module. It runs as a systemd user service (as you, so it can read your Steam library and write `~/.cache/gbsp`) and starts with your session.
 
 ```nix
-inputs.gbsp.url = "github:carterworks/gbsp";
+inputs.gbsp.url = "github:carterworks/slop?dir=gbsp";
 ```
 
 Home Manager (`imports = [ gbsp.homeManagerModules.default ];`):
