@@ -223,6 +223,7 @@ fn App.draw_foxes(mut a: App, dt: f32) {
         let cyclic = f.act == .Walk || f.act == .Run || f.act == .Dragged
         let goal = cast.fox_pose(f.act, if cyclic { f.cycle } else { f.act_t })
         a.stage.foxes[i] = a.stage.foxes[i].mix(goal, 1.0 - std.f32.exp(-16.0 * dt))
+        if f.up() && f.at.flat_dist(a.game.cam.eye) < 0.9 { continue }
         let bones = cast.fox_bones(a.stage.foxes[i], m.move_to(f.at).ry(f.yaw))
         let light = a.light_on(f.at.add(m.v3(0.0, 1.0, 0.0)))
         a.gfx.draw(a.fox, bones, light)
