@@ -41,7 +41,7 @@ unpacks a writable copy to `$KOREADER_DIR`
 and `node` on `PATH`. Nothing needs to be installed by hand; `/tmp/kohome` is the
 harness home.
 
-No git remote is configured; work happens on `main` in this checkout. There is no
+This is a folder of the `slop` repo; work happens on `main` in this checkout. There is no
 CI — the e2e scripts are the test suite.
 
 ## Loops
