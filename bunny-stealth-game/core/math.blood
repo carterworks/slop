@@ -1,0 +1,147 @@
+namespace m
+
+@repr(C) @derive(Copy)
+pub struct V3 { pub x: f32, pub y: f32, pub z: f32 }
+
+pub const ZERO: V3 = V3 { x: 0.0, y: 0.0, z: 0.0 }
+pub const UP: V3 = V3 { x: 0.0, y: 1.0, z: 0.0 }
+
+@inline pub fn v3(x: f32, y: f32, z: f32) -> V3 { V3 { x, y, z } }
+
+@inline pub fn V3.add(a: V3, b: V3) -> V3 { v3(a.x + b.x, a.y + b.y, a.z + b.z) }
+@inline pub fn V3.sub(a: V3, b: V3) -> V3 { v3(a.x - b.x, a.y - b.y, a.z - b.z) }
+@inline pub fn V3.scale(a: V3, k: f32) -> V3 { v3(a.x * k, a.y * k, a.z * k) }
+@inline pub fn V3.times(a: V3, b: V3) -> V3 { v3(a.x * b.x, a.y * b.y, a.z * b.z) }
+@inline pub fn V3.dot(a: V3, b: V3) -> f32 { a.x * b.x + a.y * b.y + a.z * b.z }
+@inline pub fn V3.len(a: V3) -> f32 { a.dot(a).sqrt() }
+@inline pub fn V3.lerp(a: V3, b: V3, t: f32) -> V3 { a.add(b.sub(a).scale(t)) }
+
+pub fn V3.cross(a: V3, b: V3) -> V3 {
+    v3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x)
+}
+
+pub fn V3.norm(a: V3) -> V3 {
+    let l = a.len()
+    if l < 0.000001 { ZERO } else { a.scale(1.0 / l) }
+}
+
+pub fn V3.flat_dist(a: V3, b: V3) -> f32 {
+    let dx = a.x - b.x
+    let dz = a.z - b.z
+    (dx * dx + dz * dz).sqrt()
+}
+
+@repr(C) @derive(Copy)
+pub struct Xf { pub x: V3, pub y: V3, pub z: V3, pub p: V3 }
+
+pub const IDENT: Xf = Xf {
+    x: V3 { x: 1.0, y: 0.0, z: 0.0 },
+    y: V3 { x: 0.0, y: 1.0, z: 0.0 },
+    z: V3 { x: 0.0, y: 0.0, z: 1.0 },
+    p: V3 { x: 0.0, y: 0.0, z: 0.0 },
+}
+
+@inline pub fn Xf.dir(t: Xf, v: V3) -> V3 {
+    v3(
+        t.x.x * v.x + t.y.x * v.y + t.z.x * v.z,
+        t.x.y * v.x + t.y.y * v.y + t.z.y * v.z,
+        t.x.z * v.x + t.y.z * v.y + t.z.z * v.z,
+    )
+}
+@inline pub fn Xf.point(t: Xf, v: V3) -> V3 { t.dir(v).add(t.p) }
+
+pub fn Xf.mul(a: Xf, b: Xf) -> Xf {
+    Xf { x: a.dir(b.x), y: a.dir(b.y), z: a.dir(b.z), p: a.point(b.p) }
+}
+
+pub fn move_to(p: V3) -> Xf { Xf { p, ..IDENT } }
+
+pub fn rot_x(a: f32) -> Xf {
+    let (s, c) = std.f32.sin_cos(a)
+    Xf { y: v3(0.0, c, s), z: v3(0.0, -s, c), ..IDENT }
+}
+
+pub fn rot_y(a: f32) -> Xf {
+    let (s, c) = std.f32.sin_cos(a)
+    Xf { x: v3(c, 0.0, -s), z: v3(s, 0.0, c), ..IDENT }
+}
+
+pub fn rot_z(a: f32) -> Xf {
+    let (s, c) = std.f32.sin_cos(a)
+    Xf { x: v3(c, s, 0.0), y: v3(-s, c, 0.0), ..IDENT }
+}
+
+pub fn Xf.moved(t: Xf, p: V3) -> Xf { Xf { p: t.point(p), ..t } }
+pub fn Xf.rx(t: Xf, a: f32) -> Xf { t.mul(rot_x(a)) }
+pub fn Xf.ry(t: Xf, a: f32) -> Xf { t.mul(rot_y(a)) }
+pub fn Xf.rz(t: Xf, a: f32) -> Xf { t.mul(rot_z(a)) }
+pub fn Xf.scaled(t: Xf, k: V3) -> Xf {
+    Xf { x: t.x.scale(k.x), y: t.y.scale(k.y), z: t.z.scale(k.z), p: t.p }
+}
+
+@inline pub fn clamp(x: f32, lo: f32, hi: f32) -> f32 { std.f32.min(std.f32.max(x, lo), hi) }
+@inline pub fn clamp01(x: f32) -> f32 { clamp(x, 0.0, 1.0) }
+@inline pub fn mix(a: f32, b: f32, t: f32) -> f32 { a + (b - a) * t }
+
+pub fn smooth(x: f32) -> f32 {
+    let t = clamp01(x)
+    t * t * (3.0 - 2.0 * t)
+}
+
+pub fn damp(from: f32, to: f32, rate: f32, dt: f32) -> f32 {
+    mix(to, from, std.f32.exp(-rate * dt))
+}
+
+pub fn toward(from: f32, to: f32, step: f32) -> f32 {
+    if from < to { std.f32.min(from + step, to) } else { std.f32.max(from - step, to) }
+}
+
+pub fn wrap_angle(a: f32) -> f32 {
+    std.f32.rem_euclid(a + std.f32.PI, std.f32.TAU) - std.f32.PI
+}
+
+pub fn damp_angle(from: f32, to: f32, rate: f32, dt: f32) -> f32 {
+    wrap_angle(from + wrap_angle(to - from) * (1.0 - std.f32.exp(-rate * dt)))
+}
+
+/// Yaw 0 faces +z and grows toward +x.
+pub fn heading(yaw: f32) -> V3 {
+    let (s, c) = std.f32.sin_cos(yaw)
+    v3(s, 0.0, c)
+}
+
+pub fn yaw_of(d: V3) -> f32 { std.f32.atan2(d.x, d.z) }
+
+@repr(C) @derive(Copy)
+pub struct Rng { pub s: u32 }
+
+pub fn Rng.next(mut r: Rng) -> u32 {
+    let x = if r.s == 0 { 0x9e3779b9 } else { r.s }
+    x ^= x << 13
+    x ^= x >> 17
+    x ^= x << 5
+    r.s = x
+    x
+}
+
+pub fn Rng.unit(mut r: Rng) -> f32 { (r.next() >> 8).to_f32() / 16777216.0 }
+pub fn Rng.span(mut r: Rng, lo: f32, hi: f32) -> f32 { mix(lo, hi, r.unit()) }
+
+@overflow(wrap)
+pub fn hash2(x: i32, y: i32, seed: u32) -> f32 {
+    let h = x.to_u32() * 374761393 + y.to_u32() * 668265263 + seed * 2246822519
+    h = (h ^ (h >> 13)) * 1274126177
+    ((h ^ (h >> 16)) >> 8).to_f32() / 16777216.0
+}
+
+test "yaw and heading agree, and transforms compose" {
+    for i: u64 in 0..8 {
+        let yaw = i.to_f32() * 0.7 - 2.5
+        assert (wrap_angle(yaw_of(heading(yaw)) - yaw)).abs() < 0.001
+        assert rot_y(yaw).dir(v3(0.0, 0.0, 1.0)).sub(heading(yaw)).len() < 0.001
+    }
+    let a = move_to(v3(1.0, 2.0, 3.0)).ry(0.4)
+    let b = move_to(v3(-1.0, 0.5, 0.0)).rx(1.1)
+    let p = v3(0.3, 0.2, 0.9)
+    assert a.mul(b).point(p).sub(a.point(b.point(p))).len() < 0.0001
+}

@@ -1,0 +1,28 @@
+namespace cast
+
+@repr(C, u8) @derive(Copy, Eq)
+pub enum BunnyMove { Idle, Walk, Run, Crouch, Sneak, Leap, Land, Kick, Thump, Throw, Pick, Arrange, Drag, Eat, Hurt, Down }
+
+const BUNNY_RIG: [Joint; 1] = [Joint { parent: 0, at: m.V3 { x: 0.0, y: 0.5, z: 0.0 } }]
+
+pub fn bunny_build(mut g: gfx.Gfx) -> gfx.Model {
+    let pen = g.pen()
+    pen.tint = 0xffb0a090
+    g.loft(mut pen, [
+        gfx.ring(0.35, 0.02, 0.02, 0.0),
+        gfx.ring(0.25, 0.2, 0.18, 0.2),
+        gfx.ring(0.0, 0.25, 0.22, 0.5),
+        gfx.ring(-0.5, 0.2, 0.2, 1.0),
+    ], 8, gfx.PLAIN)
+    pen.tint = 0xff2040c0
+    g.block(mut pen, m.v3(-0.1, 0.05, 0.15), m.v3(0.1, 0.15, 0.3), gfx.PLAIN)
+    g.done(pen)
+}
+
+pub fn bunny_pose(move_: BunnyMove, t: f32) -> Pose {
+    let p = REST
+    if move_ == .Walk { p.turn[0].z = std.f32.sin(t * std.f32.TAU) * 0.1 }
+    p
+}
+
+pub fn bunny_bones(p: Pose, base: m.Xf) -> [m.Xf; 24] { p.bones(BUNNY_RIG, base) }

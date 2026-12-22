@@ -1,0 +1,29 @@
+namespace cast
+
+pub const BONES: u64 = 24
+
+/// Joint turns are applied yaw (y), then pitch (x), then roll (z), in radians.
+@repr(C) @derive(Copy)
+pub struct Pose { pub root: m.V3, pub turn: [m.V3; 24] }
+
+pub const REST: Pose = Pose { root: m.ZERO, turn: [m.ZERO; 24] }
+
+pub fn Pose.mix(a: Pose, b: Pose, t: f32) -> Pose {
+    let out = Pose { root: a.root.lerp(b.root, t), ..a }
+    for i: u64 in 0..BONES { out.turn[i] = a.turn[i].lerp(b.turn[i], t) }
+    out
+}
+
+/// Where a bone hangs in its parent's rest space. Parents come before children; bone 0 is the root.
+@derive(Copy)
+pub struct Joint { pub parent: u64, pub at: m.V3 }
+
+pub fn Pose.bones(p: Pose, rig: [Joint], base: m.Xf) -> [m.Xf; 24] {
+    let out: [m.Xf; 24] = [m.IDENT; 24]
+    for i: u64 in 0..rig.len() {
+        let t = p.turn[i]
+        let up = if i == 0 { base.moved(p.root) } else { out[rig[i].parent] }
+        out[i] = up.moved(rig[i].at).ry(t.y).rx(t.x).rz(t.z)
+    }
+    out
+}

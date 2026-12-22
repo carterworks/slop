@@ -1,0 +1,23 @@
+namespace app
+
+/// Lives in the audio worklet's own copy of the module, apart from `App`.
+@repr(C) @derive(Copy)
+pub struct Sound { pub rate: f32, pub clock: u64 }
+
+@export("snd_size") pub fn snd_size() -> u32 { std.mem.size_of<Sound>().to_u32() }
+
+@export("snd_init") pub fn snd_init(mut s: Sound, rate: f32) { s.rate = rate }
+
+/// `cue` is the `snd.Cue` tag. `pan` runs from -1 to 1.
+@export("snd_cue") pub fn snd_cue(mut s: Sound, cue: u32, gain: f32, pan: f32, pitch: f32) {}
+
+/// `mood` is the `snd.Mood` tag. `tension` from 0 to 1 colours it.
+@export("snd_mood") pub fn snd_mood(mut s: Sound, mood: u32, tension: f32) {}
+
+@export("snd_render") pub fn snd_render(mut s: Sound, mut left: [f32], mut right: [f32]) {
+    for i: u64 in 0..left.len() {
+        left[i] = 0.0
+        right[i] = 0.0
+    }
+    s.clock += left.len()
+}

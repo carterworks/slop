@@ -1,0 +1,73 @@
+import { readFileSync, writeFileSync } from "node:fs"
+import { deflateSync, crc32 } from "node:zlib"
+import { boot, W, H } from "../web/blood.js"
+
+const usage = `node tools/shot.mjs view MODEL ANIM OUT.png [t=0.3] [yaw=0.6] [pitch=0.2] [dist=4] [height=0.6] [flags=0]
+node tools/shot.mjs turn MODEL ANIM OUT.png [...]     eight angles
+node tools/shot.mjs strip MODEL ANIM OUT.png [span=1] eight moments`
+
+export const wasm = new URL("../web/bunny.wasm", import.meta.url)
+
+export function open() {
+  return boot(new WebAssembly.Instance(new WebAssembly.Module(readFileSync(wasm)), {}).exports)
+}
+
+export function png(path, tiles, columns = 1) {
+  const rows = Math.ceil(tiles.length / columns)
+  const w = W * columns
+  const raw = Buffer.alloc((w * 3 + 1) * H * rows)
+  tiles.forEach((tile, i) => {
+    const left = (i % columns) * W
+    const top = Math.floor(i / columns) * H
+    for (let y = 0; y < H; y++)
+      for (let x = 0; x < W; x++) {
+        const from = (y * W + x) * 4
+        const to = (top + y) * (w * 3 + 1) + 1 + (left + x) * 3
+        raw[to] = tile[from]
+        raw[to + 1] = tile[from + 1]
+        raw[to + 2] = tile[from + 2]
+      }
+  })
+  const chunk = (type, data) => {
+    const body = Buffer.concat([Buffer.from(type), data])
+    const out = Buffer.alloc(body.length + 8)
+    out.writeUInt32BE(data.length)
+    body.copy(out, 4)
+    out.writeUInt32BE(crc32(body), body.length + 4)
+    return out
+  }
+  const head = Buffer.alloc(13)
+  head.writeUInt32BE(w)
+  head.writeUInt32BE(H * rows, 4)
+  head.set([8, 2], 8)
+  writeFileSync(path, Buffer.concat([
+    Buffer.from("\x89PNG\r\n\x1a\n", "latin1"),
+    chunk("IHDR", head), chunk("IDAT", deflateSync(raw)), chunk("IEND", Buffer.alloc(0)),
+  ]))
+}
+
+if (import.meta.main) {
+  const [mode, model, anim = "0", out, ...rest] = process.argv.slice(2)
+  const game = open()
+  const items = game.shelf()
+  const item = items.findIndex((i) => i.name === model)
+  if (!["view", "turn", "strip"].includes(mode) || item < 0 || !out) {
+    console.error(`${usage}\nmodels: ${items.map((i) => i.name).join(" ")}`)
+    process.exit(2)
+  }
+  const named = items[item].anims.indexOf(anim)
+  const move = named >= 0 ? named : Number(anim)
+  const o = { t: 0.3, yaw: 0.6, pitch: 0.2, dist: 4, height: 0.6, flags: 0, span: 1 }
+  for (const pair of rest) {
+    const [key, value] = pair.split("=")
+    o[key] = Number(value)
+  }
+  const shot = (t, yaw) => {
+    game.blood.app_view(game.app, item, move, t, yaw, o.pitch, o.dist, o.height, o.flags)
+    return game.pixels().slice()
+  }
+  const eight = [0, 1, 2, 3, 4, 5, 6, 7]
+  if (mode === "view") png(out, [shot(o.t, o.yaw)])
+  if (mode === "turn") png(out, eight.map((i) => shot(o.t, (i * Math.PI) / 4)), 4)
+  if (mode === "strip") png(out, eight.map((i) => shot((i / 8) * o.span, o.yaw)), 4)
+}

@@ -1,0 +1,219 @@
+namespace lv
+
+pub const SIDE: u64 = 64
+
+@repr(C, u8) @derive(Copy, Eq)
+pub enum Cell { Void, Grass, Gravel, Tile, Carpet, Water, Tall, Wall, Hedge, Planter, Crate, Glass, Fence, Burrow }
+
+pub fn Cell.of(c: u8) -> Cell {
+    match c {
+        '.' => .Grass,
+        ',' => .Gravel,
+        ':' => .Tile,
+        '-' => .Carpet,
+        '~' => .Water,
+        '"' => .Tall,
+        '#' => .Wall,
+        'H' => .Hedge,
+        'h' => .Planter,
+        'c' => .Crate,
+        'G' => .Glass,
+        'F' => .Fence,
+        'o' => .Burrow,
+        _ => .Void,
+    }
+}
+
+/// How high the cell blocks a body, in metres.
+pub fn Cell.height(c: Cell) -> f32 {
+    match c {
+        .Void => 6.0,
+        .Wall | .Glass | .Fence => 3.0,
+        .Hedge | .Burrow => 2.4,
+        .Planter | .Crate => 0.9,
+        _ => 0.0,
+    }
+}
+
+/// How high the cell blocks sight and light.
+pub fn Cell.shade_height(c: Cell) -> f32 {
+    match c {
+        .Glass | .Fence => 0.0,
+        _ => c.height(),
+    }
+}
+
+/// How loud a running step is, against 1.0 on gravel.
+pub fn Cell.loudness(c: Cell) -> f32 {
+    match c {
+        .Gravel | .Water => 1.0,
+        .Tile | .Crate => 0.7,
+        .Carpet => 0.15,
+        .Tall => 0.45,
+        _ => 0.35,
+    }
+}
+
+@repr(C, u8) @derive(Copy, Eq)
+pub enum LampKind { Post, Wall, Hanging, Flood }
+
+@repr(C) @derive(Copy)
+pub struct Lamp {
+    pub at: m.V3
+    pub color: m.V3
+    pub reach: f32
+    pub on: bool
+    pub kind: LampKind
+    pub yaw: f32
+}
+
+pub const NO_LAMP: Lamp = Lamp { at: m.ZERO, color: m.ZERO, reach: 0.0, on: false, kind: .Post, yaw: 0.0 }
+
+@repr(C, u8) @derive(Copy, Eq)
+pub enum PropKind { Tree, Topiary, Statue, Fountain, Bench, Barrow, Urn, Gnome, Painting, Column }
+
+@repr(C) @derive(Copy)
+pub struct Prop { pub kind: PropKind, pub at: m.V3, pub yaw: f32 }
+
+pub const NO_PROP: Prop = Prop { kind: .Tree, at: m.ZERO, yaw: 0.0 }
+
+/// Cell (x, z) covers x..x+1 and z..z+1 in metres.
+@repr(C) @derive(Copy)
+pub struct Level {
+    pub w: u32
+    pub h: u32
+    pub cells: [Cell; 4096]
+    pub lamps: [Lamp; 24]
+    pub nlamps: u32
+    pub props: [Prop; 96]
+    pub nprops: u32
+    pub ambient: m.V3
+    pub moon: m.V3
+    pub to_moon: m.V3
+}
+
+pub const EMPTY: Level = Level {
+    w: 0,
+    h: 0,
+    cells: [Cell.Void; 4096],
+    lamps: [NO_LAMP; 24],
+    nlamps: 0,
+    props: [NO_PROP; 96],
+    nprops: 0,
+    ambient: m.V3 { x: 0.13, y: 0.16, z: 0.27 },
+    moon: m.V3 { x: 0.17, y: 0.23, z: 0.38 },
+    to_moon: m.V3 { x: 0.48, y: 0.74, z: -0.47 },
+}
+
+pub fn Level.set_cells(mut l: Level, map: str) {
+    let b: [u8] = map
+    let x: u64 = 0
+    let z: u64 = 0
+    l.w = 0
+    for c in b {
+        if c == '\n' {
+            if x > 0 { z += 1 }
+            x = 0
+        } else {
+            l.cells[z * SIDE + x] = Cell.of(c)
+            x += 1
+            l.w = std.num.max(l.w, x.to_u32())
+        }
+    }
+    l.h = (if x > 0 { z + 1 } else { z }).to_u32()
+}
+
+@inline pub fn Level.cell(l: Level, x: i32, z: i32) -> Cell {
+    if x < 0 || z < 0 || x >= 64 || z >= 64 { return .Void }
+    l.cells[(z * 64 + x).to_u64()]
+}
+
+@inline pub fn Level.cell_at(l: Level, p: m.V3) -> Cell { l.cell(p.x.floor().to_i32(), p.z.floor().to_i32()) }
+
+pub fn Level.add_lamp(mut l: Level, lamp: Lamp) {
+    l.lamps[l.nlamps.to_u64()] = lamp
+    l.nlamps += 1
+}
+
+pub fn Level.add_prop(mut l: Level, kind: PropKind, at: m.V3, yaw: f32) {
+    l.props[l.nprops.to_u64()] = Prop { kind, at, yaw }
+    l.nprops += 1
+}
+
+/// Whether light and sight pass from `a` to `b`. The cells holding the two ends never block.
+pub fn Level.clear(l: Level, a: m.V3, b: m.V3) -> bool {
+    let x = a.x.floor().to_i32()
+    let z = a.z.floor().to_i32()
+    let ex = b.x.floor().to_i32()
+    let ez = b.z.floor().to_i32()
+    let dx = b.x - a.x
+    let dz = b.z - a.z
+    let sx: i32 = if dx > 0.0 { 1 } else { -1 }
+    let sz: i32 = if dz > 0.0 { 1 } else { -1 }
+    let step_x = if dx == 0.0 { 1000000.0f32 } else { (1.0 / dx).abs() }
+    let step_z = if dz == 0.0 { 1000000.0f32 } else { (1.0 / dz).abs() }
+    let next_x = (if dx > 0.0 { x.to_f32() + 1.0 - a.x } else { a.x - x.to_f32() }) * step_x
+    let next_z = (if dz > 0.0 { z.to_f32() + 1.0 - a.z } else { a.z - z.to_f32() }) * step_z
+    let left: i32 = (ex - x).abs() + (ez - z).abs()
+    while left > 1 {
+        let enter = std.f32.min(next_x, next_z)
+        if next_x < next_z {
+            x += sx
+            next_x += step_x
+        } else {
+            z += sz
+            next_z += step_z
+        }
+        left -= 1
+        let leave = std.f32.min(std.f32.min(next_x, next_z), 1.0)
+        let low = std.f32.min(m.mix(a.y, b.y, enter), m.mix(a.y, b.y, leave))
+        if low < l.cell(x, z).shade_height() { return false }
+    }
+    true
+}
+
+/// Light arriving at a surface point, where 1.0 is full brightness. Pass a zero normal for a body
+/// that catches light from every side.
+pub fn Level.light_at(l: Level, p: m.V3, n: m.V3) -> m.V3 {
+    let sum = l.ambient
+    let round = n.dot(n) < 0.01
+    let moon_facing = if round { 0.7f32 } else { m.clamp01(n.dot(l.to_moon)) }
+    if moon_facing > 0.0 && l.clear(p, p.add(l.to_moon.scale(8.0))) { sum = sum.add(l.moon.scale(moon_facing)) }
+    for i: u64 in 0..l.nlamps.to_u64() {
+        let lamp = l.lamps[i]
+        let d = lamp.at.sub(p)
+        let dist2 = d.dot(d)
+        if lamp.on && dist2 < lamp.reach * lamp.reach {
+            let dist = dist2.sqrt() + 0.001
+            let facing = if round { 0.8f32 } else { m.clamp01(d.dot(n) / dist * 0.85 + 0.15) }
+            let fall = 1.0 - dist / lamp.reach
+            if facing > 0.0 && l.clear(p, lamp.at) { sum = sum.add(lamp.color.scale(facing * fall * fall)) }
+        }
+    }
+    sum
+}
+
+pub fn luma(c: m.V3) -> f32 { c.x * 0.35 + c.y * 0.5 + c.z * 0.15 }
+
+test "walls block sight, low planters only when you are down, glass never" {
+    let l = EMPTY
+    l.set_cells("........\n...#....\n...h....\n...G....\n........")
+    assert l.w == 8 && l.h == 5
+    for z in [1.5f32, 2.5, 3.5] {
+        let low = l.clear(m.v3(1.5, 0.5, z), m.v3(6.5, 0.5, z))
+        let high = l.clear(m.v3(6.5, 1.5, z), m.v3(1.5, 1.5, z))
+        assert low == (z == 3.5)
+        assert high == (z != 1.5)
+    }
+    assert l.clear(m.v3(1.2, 0.5, 0.3), m.v3(6.8, 0.5, 4.6)) == false
+    assert l.clear(m.v3(0.5, 0.5, 0.5), m.v3(7.5, 0.5, 0.5))
+}
+
+test "a lamp lights what it can see" {
+    let l = EMPTY
+    l.set_cells("........\n...#....\n........")
+    l.add_lamp(Lamp { at: m.v3(1.5, 1.8, 1.5), color: m.v3(2.0, 1.6, 1.0), reach: 8.0, on: true, ..NO_LAMP })
+    let near = luma(l.light_at(m.v3(2.5, 0.5, 1.5), m.ZERO))
+    let hidden = luma(l.light_at(m.v3(5.0, 0.5, 1.5), m.ZERO))
+    assert near > hidden * 2.5
+}

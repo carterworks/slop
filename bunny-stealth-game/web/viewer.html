@@ -1,0 +1,66 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Model viewer</title>
+<style>
+  body { margin: 0; background: #111; color: #bbb; font: 13px ui-monospace, monospace; display: grid; grid-template-columns: 180px 1fr; height: 100vh; }
+  nav { overflow: auto; padding: 8px; }
+  button { display: block; width: 100%; text-align: left; background: none; border: 0; color: inherit; font: inherit; padding: 3px 6px; cursor: pointer; }
+  button[aria-pressed="true"] { background: #2c5; color: #000; }
+  hr { border: 0; border-top: 1px solid #333; }
+  canvas { width: 100%; height: 100%; object-fit: contain; image-rendering: pixelated; cursor: grab; touch-action: none; }
+  output { display: block; padding: 6px; white-space: pre; }
+</style>
+<nav><div id="items"></div><hr><div id="anims"></div><hr><div id="flags"></div><output></output></nav>
+<canvas></canvas>
+<script type="module">
+  import { load, screen } from "./blood.js"
+
+  const { blood, app, pixels, shelf } = await load()
+  const canvas = document.querySelector("canvas")
+  const show = screen(canvas)
+  const items = shelf()
+  const at = new URLSearchParams(location.hash.slice(1))
+  const state = {
+    item: Math.max(0, items.findIndex((i) => i.name === at.get("model"))),
+    anim: Number(at.get("anim") ?? 0),
+    yaw: 0.6, pitch: 0.2, dist: 5, height: 0.6, flags: 0, t: 0, speed: 1,
+  }
+
+  const row = (box, labels, on, pick) =>
+    document.getElementById(box).replaceChildren(...labels.map((label, i) => {
+      const b = document.createElement("button")
+      b.textContent = label
+      b.ariaPressed = on(i)
+      b.onclick = () => { pick(i); draw() }
+      return b
+    }))
+
+  function draw() {
+    row("items", items.map((i) => i.name), (i) => i === state.item, (i) => { state.item = i; state.anim = 0; state.t = 0 })
+    row("anims", items[state.item].anims, (i) => i === state.anim, (i) => { state.anim = i; state.t = 0 })
+    row("flags", ["night vision", "wireframe", "dark"], (i) => !!(state.flags & (1 << i)), (i) => { state.flags ^= 1 << i })
+    row("speed", ["paused", "slow", "normal"], (i) => state.speed === [0, 0.2, 1][i], (i) => { state.speed = [0, 0.2, 1][i] })
+    history.replaceState(null, "", `#model=${items[state.item].name}&anim=${state.anim}`)
+  }
+  document.getElementById("flags").after(Object.assign(document.createElement("div"), { id: "speed" }))
+  draw()
+
+  canvas.onpointermove = (e) => {
+    if (!e.buttons) return
+    if (e.shiftKey || e.buttons === 2) state.height += e.movementY * 0.005
+    else { state.yaw -= e.movementX * 0.01; state.pitch = Math.max(-1.5, Math.min(1.5, state.pitch + e.movementY * 0.01)) }
+  }
+  canvas.onpointerdown = (e) => canvas.setPointerCapture(e.pointerId)
+  canvas.oncontextmenu = (e) => e.preventDefault()
+  canvas.onwheel = (e) => { state.dist = Math.max(0.6, Math.min(30, state.dist * (1 + e.deltaY * 0.001))) }
+
+  let last = performance.now()
+  requestAnimationFrame(function tick(now) {
+    state.t += ((now - last) / 1000) * state.speed
+    last = now
+    const tris = blood.app_view(app, state.item, state.anim, state.t, state.yaw, state.pitch, state.dist, state.height, state.flags)
+    show(pixels())
+    document.querySelector("output").textContent = `${tris} tris`
+    requestAnimationFrame(tick)
+  })
+</script>

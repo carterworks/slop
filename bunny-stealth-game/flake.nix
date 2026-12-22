@@ -61,6 +61,7 @@
               (bloodFor pkgs archive)
               clang
               pkgs.lld
+              pkgs.nodejs
             ];
             # Left alone, Blood calls the bare `clang` and `ld.lld`, which can't find glibc on NixOS.
             BLOOD_CC = "${clang}/bin/clang";

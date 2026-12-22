@@ -1,0 +1,94 @@
+namespace scene
+
+/// Loose objects the game places and moves. `state` in `Kit.show` means what each comment says.
+@repr(C, u8) @derive(Copy, Eq)
+pub enum Thing {
+    /// state: flower colour 0..5
+    Flower
+    /// state: 0 empty, else flower colour + 1
+    Vase
+    Sandwich
+    /// state: 0 off, 1 calm, 2 suspicious, 3 alarmed; pitched and turned by the transform
+    SpyCam
+    /// a post that carries one end of a laser fence
+    Emitter
+    Pebble
+    /// state: 0 closed, 1 open
+    Exit
+}
+
+pub const FLOWERS: [u32; 5] = [0xff3030e0, 0xff30d0f0, 0xfff07040, 0xfff0f0f0, 0xffd050c0]
+
+@repr(C) @derive(Copy)
+pub struct Kit {
+    pub things: [gfx.Model; 16]
+    pub props: [gfx.Model; 16]
+    pub chunks: [gfx.Model; 64]
+    pub nchunks: u32
+    pub base_verts: u32
+    pub base_faces: u32
+}
+
+/// Paints the scenery textures and builds every prop and thing. Runs once.
+pub fn Kit.init(mut k: Kit, mut g: gfx.Gfx) {
+    let pen = g.pen()
+    g.block(mut pen, m.v3(-0.15, 0.0, -0.15), m.v3(0.15, 0.5, 0.15), gfx.PLAIN)
+    let cube = g.done(pen)
+    for i: u64 in 0..16 {
+        k.things[i] = cube
+        k.props[i] = cube
+    }
+    k.base_verts = g.nverts
+    k.base_faces = g.nfaces
+}
+
+/// Replaces the previous level's geometry with this one's, lit.
+pub fn Kit.load(mut k: Kit, mut g: gfx.Gfx, l: lv.Level) {
+    g.nverts = k.base_verts
+    g.nfaces = k.base_faces
+    let pen = g.pen()
+    for z: i32 in 0..l.h.to_i32() {
+        for x: i32 in 0..l.w.to_i32() {
+            let c = l.cell(x, z)
+            let h = c.height()
+            pen.tint = if h > 0.0 { 0xff406040 } else { 0xff405040 }
+            let lo = m.v3(x.to_f32(), 0.0, z.to_f32())
+            let hi = m.v3(lo.x + 1.0, h, lo.z + 1.0)
+            if c != .Void && h > 0.0 {
+                g.block(mut pen, lo, hi, gfx.PLAIN)
+            } else if c != .Void {
+                g.quad(mut pen, m.v3(lo.x, 0.0, hi.z), hi, m.v3(hi.x, 0.0, lo.z), lo, gfx.PLAIN)
+            }
+        }
+    }
+    k.chunks[0] = g.done(pen)
+    k.nchunks = 1
+    k.relight(mut g, l)
+}
+
+/// Bakes lamp and moon light into the loaded geometry again, after a lamp changes.
+pub fn Kit.relight(k: Kit, mut g: gfx.Gfx, l: lv.Level) {
+    for i: u64 in k.base_verts.to_u64()..g.nverts.to_u64() {
+        let v = g.verts[i]
+        let c = l.light_at(v.p.add(v.n.scale(0.05)), v.n)
+        g.verts[i].lit = gfx.pack(c.x * 128.0, c.y * 128.0, c.z * 128.0)
+    }
+}
+
+/// Sky, level geometry, props, lamps and lamp glow, nearest chunks only.
+pub fn Kit.draw(k: Kit, mut g: gfx.Gfx, l: lv.Level, time: f32) {
+    for i: u64 in 0..k.nchunks.to_u64() { g.draw_baked(k.chunks[i]) }
+}
+
+pub fn Kit.show(k: Kit, mut g: gfx.Gfx, thing: Thing, at: m.Xf, state: u32, light: gfx.Light) {
+    let i: u64 = match thing {
+        .Flower => 0,
+        .Vase => 1,
+        .Sandwich => 2,
+        .SpyCam => 3,
+        .Emitter => 4,
+        .Pebble => 5,
+        .Exit => 6,
+    }
+    g.draw(k.things[i], [at], light)
+}

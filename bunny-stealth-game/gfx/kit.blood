@@ -1,0 +1,153 @@
+namespace gfx
+
+/// Texture area for one surface, in texels on a page. Corners map u to u + w and v to v + h.
+@derive(Copy)
+pub struct Area { pub mat: u32, pub u: u8, pub v: u8, pub w: u8, pub h: u8 }
+
+/// Page 7 keeps a white texel here for untextured faces.
+pub const PLAIN: Area = Area { mat: 7, u: 254, v: 254, w: 0, h: 0 }
+
+pub fn area(mat: u32, u: u8, v: u8, w: u8, h: u8) -> Area { Area { mat, u, v, w, h } }
+
+@inline fn uv(u: u8, v: u8) -> u32 { u.to_u32() | (v.to_u32() << 8) }
+
+/// A slice of a lofted limb: an ellipse `rx` by `rz` around `at`, `v` texels down the skin.
+@derive(Copy)
+pub struct Ring { pub at: m.V3, pub rx: f32, pub rz: f32, pub v: f32, pub tint: u32 }
+
+pub fn ring(y: f32, rx: f32, rz: f32, v: f32) -> Ring {
+    Ring { at: m.v3(0.0, y, 0.0), rx, rz, v, tint: 0xff808080 }
+}
+
+pub fn Ring.shift(r: Ring, x: f32, z: f32) -> Ring { Ring { at: m.v3(x, r.at.y, z), ..r } }
+pub fn Ring.tinted(r: Ring, tint: u32) -> Ring { Ring { tint, ..r } }
+
+/// Where new geometry lands. `xf` places it within the bone's space.
+@derive(Copy)
+pub struct Pen { pub model: Model, pub bone: u32, pub tint: u32, pub xf: m.Xf }
+
+pub fn Gfx.pen(g: Gfx) -> Pen {
+    Pen {
+        model: Model { v0: g.nverts, f0: g.nfaces, bones: 1, ..NO_MODEL },
+        bone: 0,
+        tint: 0xff808080,
+        xf: m.IDENT,
+    }
+}
+
+pub fn Gfx.vert(mut g: Gfx, mut pen: Pen, p: m.V3, n: m.V3) -> u16 {
+    let i = pen.model.nv
+    g.verts[(pen.model.v0 + i).to_u64()] = Vert {
+        p: pen.xf.point(p),
+        n: pen.xf.dir(n).norm(),
+        tint: pen.tint,
+        lit: 0xff808080,
+        bone: pen.bone,
+    }
+    pen.model.nv += 1
+    pen.model.bones = std.num.max(pen.model.bones, pen.bone + 1)
+    g.nverts = pen.model.v0 + pen.model.nv
+    i.to_u16()
+}
+
+/// Corner order is clockwise seen from the front. Pass `c` twice for a triangle.
+pub fn Gfx.face(mut g: Gfx, mut pen: Pen, a: u16, b: u16, c: u16, d: u16, ab: u32, cd: u32, mat: u32) {
+    g.faces[(pen.model.f0 + pen.model.nf).to_u64()] = Face { a, b, c, d, ab, cd, mat }
+    pen.model.nf += 1
+    g.nfaces = pen.model.f0 + pen.model.nf
+}
+
+/// A flat quad: top left, top right, bottom right, bottom left, seen from the front.
+pub fn Gfx.quad(mut g: Gfx, mut pen: Pen, a: m.V3, b: m.V3, c: m.V3, d: m.V3, t: Area) {
+    let n = b.sub(a).cross(c.sub(a)).norm()
+    let n = if n.dot(n) < 0.5 { c.sub(a).cross(d.sub(a)).norm() } else { n }
+    let i = g.vert(mut pen, a, n)
+    let j = g.vert(mut pen, b, n)
+    let k = g.vert(mut pen, c, n)
+    let l = g.vert(mut pen, d, n)
+    let (u1, v1) = (t.u + t.w, t.v + t.h)
+    g.face(mut pen, i, j, k, l, uv(t.u, t.v) | (uv(u1, t.v) << 16), uv(u1, v1) | (uv(t.u, v1) << 16), t.mat)
+}
+
+pub fn Gfx.tri3(mut g: Gfx, mut pen: Pen, a: m.V3, b: m.V3, c: m.V3, t: Area) {
+    let n = b.sub(a).cross(c.sub(a)).norm()
+    let i = g.vert(mut pen, a, n)
+    let j = g.vert(mut pen, b, n)
+    let k = g.vert(mut pen, c, n)
+    let v1 = t.v + t.h
+    g.face(mut pen, i, j, k, k, uv(t.u + t.w / 2, t.v) | (uv(t.u + t.w, v1) << 16), uv(t.u, v1), t.mat)
+}
+
+/// A box with separate areas for the front (+z), back, sides, and top and bottom.
+pub fn Gfx.crate(mut g: Gfx, mut pen: Pen, lo: m.V3, hi: m.V3, front: Area, back: Area, side: Area, cap: Area) {
+    let a = m.v3(lo.x, hi.y, lo.z)
+    let b = m.v3(hi.x, hi.y, lo.z)
+    let c = m.v3(hi.x, hi.y, hi.z)
+    let d = m.v3(lo.x, hi.y, hi.z)
+    let e = m.v3(lo.x, lo.y, lo.z)
+    let f = m.v3(hi.x, lo.y, lo.z)
+    let h = m.v3(hi.x, lo.y, hi.z)
+    let i = m.v3(lo.x, lo.y, hi.z)
+    g.quad(mut pen, c, d, i, h, front)
+    g.quad(mut pen, a, b, f, e, back)
+    g.quad(mut pen, b, c, h, f, side)
+    g.quad(mut pen, d, a, e, i, side)
+    g.quad(mut pen, d, c, b, a, cap)
+    g.quad(mut pen, e, f, h, i, cap)
+}
+
+pub fn Gfx.block(mut g: Gfx, mut pen: Pen, lo: m.V3, hi: m.V3, t: Area) { g.crate(mut pen, lo, hi, t, t, t, t) }
+
+/// A smooth-shaded skin through the rings, first ring on top, `sides` around. The texture's left
+/// edge starts at the back (-z) and its middle faces the front.
+pub fn Gfx.loft(mut g: Gfx, mut pen: Pen, rings: [Ring], sides: u64, t: Area) {
+    let first = pen.model.nv
+    let keep = pen.tint
+    let count = rings.len()
+    for i: u64 in 0..count {
+        let r = rings[i]
+        let above = rings[if i == 0 { 0 } else { i - 1 }]
+        let below = rings[if i + 1 == count { i } else { i + 1 }]
+        let axis = above.at.sub(below.at)
+        let drop = std.f32.max(axis.len(), 0.0001)
+        let flare = ((below.rx + below.rz) - (above.rx + above.rz)) * 0.5 / drop
+        if r.tint != 0xff808080 { pen.tint = r.tint } else { pen.tint = keep }
+        for s: u64 in 0..sides {
+            let (sn, cs) = std.f32.sin_cos((s.to_f32() / sides.to_f32()) * std.f32.TAU)
+            let n = m.v3(sn * r.rz, 0.0, -cs * r.rx).norm()
+            let _ = g.vert(mut pen, r.at.add(m.v3(sn * r.rx, 0.0, -cs * r.rz)), n.add(m.v3(0.0, flare, 0.0)))
+        }
+    }
+    pen.tint = keep
+    let n = sides.to_u32()
+    for i: u64 in 1..count {
+        let top = first + (i.to_u32() - 1) * n
+        let bottom = top + n
+        let v0 = t.v + (rings[i - 1].v * t.h.to_f32()).to_u8()
+        let v1 = t.v + (rings[i].v * t.h.to_f32()).to_u8()
+        for s: u32 in 0..n {
+            let next = (s + 1) % n
+            let u0 = t.u + (s * t.w.to_u32() / n).to_u8()
+            let u1 = t.u + ((s + 1) * t.w.to_u32() / n).to_u8()
+            g.face(
+                mut pen,
+                (top + s).to_u16(), (top + next).to_u16(), (bottom + next).to_u16(), (bottom + s).to_u16(),
+                uv(u0, v0) | (uv(u1, v0) << 16), uv(u1, v1) | (uv(u0, v1) << 16),
+                t.mat,
+            )
+        }
+    }
+}
+
+/// Measures the finished model in its rest pose.
+pub fn Gfx.done(g: Gfx, pen: Pen) -> Model {
+    let lo = m.v3(1000.0, 1000.0, 1000.0)
+    let hi = m.v3(-1000.0, -1000.0, -1000.0)
+    let v0 = pen.model.v0.to_u64()
+    for i: u64 in 0..pen.model.nv.to_u64() {
+        let p = g.verts[v0 + i].p
+        lo = m.v3(std.f32.min(lo.x, p.x), std.f32.min(lo.y, p.y), std.f32.min(lo.z, p.z))
+        hi = m.v3(std.f32.max(hi.x, p.x), std.f32.max(hi.y, p.y), std.f32.max(hi.z, p.z))
+    }
+    Model { lo, hi, ..pen.model }
+}

@@ -1,0 +1,27 @@
+namespace cast
+
+@repr(C, u8) @derive(Copy, Eq)
+pub enum FoxMove { Idle, Walk, Run, Look, Aim, Shoot, Radio, Startle, Kicked, Asleep, Wake, Dragged }
+
+const FOX_RIG: [Joint; 1] = [Joint { parent: 0, at: m.V3 { x: 0.0, y: 0.9, z: 0.0 } }]
+
+pub fn fox_build(mut g: gfx.Gfx) -> gfx.Model {
+    let pen = g.pen()
+    pen.tint = 0xff3070c0
+    g.block(mut pen, m.v3(-0.25, -0.9, -0.15), m.v3(0.25, 0.9, 0.15), gfx.PLAIN)
+    pen.tint = 0xffffffff
+    g.block(mut pen, m.v3(-0.08, 0.6, 0.15), m.v3(0.08, 0.7, 0.4), gfx.PLAIN)
+    g.done(pen)
+}
+
+pub fn fox_pose(move_: FoxMove, t: f32) -> Pose {
+    let p = REST
+    if move_ == .Walk || move_ == .Run { p.turn[0].z = std.f32.sin(t * std.f32.TAU) * 0.06 }
+    if move_ == .Asleep || move_ == .Dragged {
+        p.root.y = -0.75
+        p.turn[0].x = -1.57
+    }
+    p
+}
+
+pub fn fox_bones(p: Pose, base: m.Xf) -> [m.Xf; 24] { p.bones(FOX_RIG, base) }

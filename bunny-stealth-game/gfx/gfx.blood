@@ -1,0 +1,503 @@
+namespace gfx
+
+pub const W: u64 = 480
+pub const H: u64 = 270
+pub const PIXELS: u64 = 129600
+pub const PAGES: u64 = 8
+pub const TEXELS: u64 = 524288
+pub const MAX_VERTS: u64 = 65536
+pub const MAX_FACES: u64 = 49152
+pub const MAX_MODEL_VERTS: u64 = 8192
+pub const NEAR: f32 = 0.12
+
+/// Colours are 0xAABBGGRR, the canvas's byte order. A texel with alpha 0 is a hole.
+@inline pub fn rgb(r: u32, g: u32, b: u32) -> u32 { 0xff000000 | (b << 16) | (g << 8) | r }
+
+pub enum Blend { Opaque, Add, Average, Subtract }
+
+/// Face material bits. The low three pick the texture page.
+pub const ADD: u32 = 8
+pub const AVERAGE: u32 = 16
+pub const SUBTRACT: u32 = 24
+pub const TWO_SIDED: u32 = 32
+pub const UNLIT: u32 = 64
+
+@repr(C) @derive(Copy)
+pub struct Vert {
+    pub p: m.V3
+    pub n: m.V3
+    pub tint: u32
+    pub lit: u32
+    pub bone: u32
+}
+
+/// A triangle when `d == c`. `ab` and `cd` hold u and v for two corners each, one byte apiece.
+@repr(C) @derive(Copy)
+pub struct Face {
+    pub a: u16
+    pub b: u16
+    pub c: u16
+    pub d: u16
+    pub ab: u32
+    pub cd: u32
+    pub mat: u32
+}
+
+/// `v0` and `f0` index the shared pools; face corners count from `v0`.
+@repr(C) @derive(Copy)
+pub struct Model {
+    pub v0: u32
+    pub nv: u32
+    pub f0: u32
+    pub nf: u32
+    pub bones: u32
+    pub lo: m.V3
+    pub hi: m.V3
+}
+
+pub const NO_MODEL: Model = Model { v0: 0, nv: 0, f0: 0, nf: 0, bones: 0, lo: m.ZERO, hi: m.ZERO }
+
+@repr(C) @derive(Copy)
+pub struct Cam {
+    pub eye: m.V3
+    pub right: m.V3
+    pub up: m.V3
+    pub fwd: m.V3
+    pub zoom: f32
+}
+
+/// Ambient plus one directional light, in units where 1.0 leaves a texel unchanged.
+@repr(C) @derive(Copy)
+pub struct Light { pub ambient: m.V3, pub key: m.V3, pub to_key: m.V3 }
+
+pub const FULL_LIGHT: Light = Light {
+    ambient: m.V3 { x: 1.0, y: 1.0, z: 1.0 },
+    key: m.ZERO,
+    to_key: m.UP,
+}
+
+/// A dynamic light on baked geometry. `cone` is the cosine of the half angle; -1 makes a point light.
+@repr(C) @derive(Copy)
+pub struct Spot { pub at: m.V3, pub dir: m.V3, pub color: m.V3, pub reach: f32, pub cone: f32 }
+
+pub const NO_SPOT: Spot = Spot { at: m.ZERO, dir: m.UP, color: m.ZERO, reach: 0.0, cone: -1.0 }
+
+@repr(C) @derive(Copy)
+pub struct Look {
+    pub fog: u32
+    pub fog_near: f32
+    pub fog_far: f32
+    pub night_vision: f32
+    pub red: f32
+    pub fade: f32
+    pub grain: u32
+}
+
+pub const PLAIN_LOOK: Look = Look {
+    fog: 0xff000000,
+    fog_near: 500.0,
+    fog_far: 1000.0,
+    night_vision: 0.0,
+    red: 0.0,
+    fade: 0.0,
+    grain: 1,
+}
+
+/// A vertex in view space. `r`, `g`, `b` are 0..255 with 128 neutral.
+@repr(C) @derive(Copy)
+pub struct Vv { pub x: f32, pub y: f32, pub z: f32, pub u: f32, pub v: f32, pub r: f32, pub g: f32, pub b: f32 }
+
+pub const VV0: Vv = Vv { x: 0.0, y: 0.0, z: 0.0, u: 0.0, v: 0.0, r: 0.0, g: 0.0, b: 0.0 }
+
+@repr(C) @derive(Copy)
+pub struct Gfx {
+    pub fb: [u32; 129600]
+    pub cam: Cam
+    pub look: Look
+    pub spots: [Spot; 8]
+    pub nspots: u32
+    pub nverts: u32
+    pub nfaces: u32
+    pub tris_drawn: u32
+    pub depth: [f32; 129600]
+    pub tex: [u32; 524288]
+    pub verts: [Vert; 65536]
+    pub faces: [Face; 49152]
+    pub seen: [Vv; 8192]
+}
+
+pub const CAM0: Cam = Cam {
+    eye: m.ZERO,
+    right: m.V3 { x: 1.0, y: 0.0, z: 0.0 },
+    up: m.UP,
+    fwd: m.V3 { x: 0.0, y: 0.0, z: 1.0 },
+    zoom: 1.0,
+}
+
+/// `zoom` is the focal length over half the screen height.
+pub fn look_at(eye: m.V3, target: m.V3, zoom: f32) -> Cam {
+    let fwd = target.sub(eye).norm()
+    let right = m.UP.cross(fwd).norm()
+    Cam { eye, right, up: fwd.cross(right), fwd, zoom }
+}
+
+pub fn Cam.view(c: Cam, p: m.V3) -> m.V3 {
+    let d = p.sub(c.eye)
+    m.v3(d.dot(c.right), d.dot(c.up), d.dot(c.fwd))
+}
+
+/// Screen x and y, and the view depth, which is not positive behind the camera.
+pub fn Cam.project(c: Cam, p: m.V3) -> m.V3 {
+    let v = c.view(p)
+    let k = c.zoom * 135.0 / std.f32.max(v.z, 0.01)
+    m.v3(240.0 + v.x * k, 135.0 - v.y * k, v.z)
+}
+
+pub fn Cam.sees(c: Cam, lo: m.V3, hi: m.V3, far: f32) -> bool {
+    let mid = c.view(lo.lerp(hi, 0.5))
+    let r = hi.sub(lo).len() * 0.5
+    let slope_x = 240.0 / 135.0 / c.zoom
+    let slope_y = 1.0 / c.zoom
+    let nx = (1.0 + slope_x * slope_x).sqrt()
+    let ny = (1.0 + slope_y * slope_y).sqrt()
+    mid.z > -r && mid.z < far + r && mid.x.abs() - mid.z * slope_x < r * nx && mid.y.abs() - mid.z * slope_y < r * ny
+}
+
+/// The host hands over zeroed memory; this fills in what must not be zero.
+pub fn Gfx.init(mut g: Gfx) {
+    g.cam = CAM0
+    g.look = PLAIN_LOOK
+    g.nverts = 0
+    g.nfaces = 0
+    g.nspots = 0
+}
+
+pub fn Gfx.clear(mut g: Gfx, color: u32) {
+    for i: u64 in 0..PIXELS {
+        g.fb[i] = color
+        g.depth[i] = 0.0
+    }
+    g.tris_drawn = 0
+}
+
+pub fn Gfx.spot(mut g: Gfx, s: Spot) {
+    if g.nspots < 8 {
+        g.spots[g.nspots.to_u64()] = s
+        g.nspots += 1
+    }
+}
+
+@inline fn chan(c: u32, shift: u32) -> f32 { ((c >> shift) & 255).to_f32() }
+
+pub fn pack(r: f32, g: f32, b: f32) -> u32 {
+    rgb(m.clamp(r, 0.0, 255.0).to_u32(), m.clamp(g, 0.0, 255.0).to_u32(), m.clamp(b, 0.0, 255.0).to_u32())
+}
+
+pub fn shade(c: u32, k: f32) -> u32 { pack(chan(c, 0) * k, chan(c, 8) * k, chan(c, 16) * k) }
+
+pub fn blend(a: u32, b: u32, t: f32) -> u32 {
+    pack(m.mix(chan(a, 0), chan(b, 0), t), m.mix(chan(a, 8), chan(b, 8), t), m.mix(chan(a, 16), chan(b, 16), t))
+}
+
+fn spot_light(spots: [Spot], p: m.V3, n: m.V3) -> m.V3 {
+    let sum = m.ZERO
+    for s in spots {
+        let d = p.sub(s.at)
+        let dist2 = d.dot(d)
+        if dist2 < s.reach * s.reach {
+            let dist = dist2.sqrt() + 0.0001
+            let away = d.scale(1.0 / dist)
+            let facing = m.clamp01(0.25 - away.dot(n))
+            let edge = if s.cone < -0.99 { 1.0f32 } else { m.smooth((away.dot(s.dir) - s.cone) / (1.0 - s.cone) * 3.0) }
+            let fall = 1.0 - dist / s.reach
+            sum = sum.add(s.color.scale(facing * edge * fall))
+        }
+    }
+    sum
+}
+
+/// Draws with per-vertex light from `light`, posing each vertex by its bone.
+pub fn Gfx.draw(mut g: Gfx, model: Model, bones: [m.Xf], light: Light) {
+    let v0 = model.v0.to_u64()
+    for i: u64 in 0..model.nv.to_u64() {
+        let s = g.verts[v0 + i]
+        let t = bones[s.bone.to_u64()]
+        let q = g.cam.view(t.point(s.p))
+        let nl = m.clamp01(t.dir(s.n).norm().dot(light.to_key))
+        let l = light.ambient.add(light.key.scale(nl))
+        g.seen[i] = Vv {
+            x: q.x, y: q.y, z: q.z, u: 0.0, v: 0.0,
+            r: chan(s.tint, 0) * l.x,
+            g: chan(s.tint, 8) * l.y,
+            b: chan(s.tint, 16) * l.z,
+        }
+    }
+    g.faces_of(model)
+}
+
+/// Draws world geometry with its baked vertex light plus the dynamic spots.
+pub fn Gfx.draw_baked(mut g: Gfx, model: Model) {
+    let v0 = model.v0.to_u64()
+    let ns = g.nspots.to_u64()
+    for i: u64 in 0..model.nv.to_u64() {
+        let s = g.verts[v0 + i]
+        let q = g.cam.view(s.p)
+        let l = spot_light(g.spots[0..ns], s.p, s.n)
+        g.seen[i] = Vv {
+            x: q.x, y: q.y, z: q.z, u: 0.0, v: 0.0,
+            r: chan(s.tint, 0) * (chan(s.lit, 0) / 128.0 + l.x),
+            g: chan(s.tint, 8) * (chan(s.lit, 8) / 128.0 + l.y),
+            b: chan(s.tint, 16) * (chan(s.lit, 16) / 128.0 + l.z),
+        }
+    }
+    g.faces_of(model)
+}
+
+fn Gfx.faces_of(mut g: Gfx, model: Model) {
+    let f0 = model.f0.to_u64()
+    let v0 = model.v0.to_u64()
+    for i: u64 in 0..model.nf.to_u64() {
+        let f = g.faces[f0 + i]
+        let a = corner(g.seen[f.a.to_u64()], f.ab)
+        let b = corner(g.seen[f.b.to_u64()], f.ab >> 16)
+        let c = corner(g.seen[f.c.to_u64()], f.cd)
+        if f.mat & UNLIT != 0 {
+            tint_as(mut a, g.verts[v0 + f.a.to_u64()].tint)
+            tint_as(mut b, g.verts[v0 + f.b.to_u64()].tint)
+            tint_as(mut c, g.verts[v0 + f.c.to_u64()].tint)
+        }
+        g.tri(a, b, c, f.mat)
+        if f.d != f.c {
+            let d = corner(g.seen[f.d.to_u64()], f.cd >> 16)
+            if f.mat & UNLIT != 0 { tint_as(mut d, g.verts[v0 + f.d.to_u64()].tint) }
+            g.tri(a, c, d, f.mat)
+        }
+    }
+}
+
+@inline fn corner(s: Vv, uv: u32) -> Vv { Vv { u: chan(uv, 0) + 0.5, v: chan(uv, 8) + 0.5, ..s } }
+
+fn tint_as(mut v: Vv, c: u32) {
+    v.r = chan(c, 0)
+    v.g = chan(c, 8)
+    v.b = chan(c, 16)
+}
+
+/// A world-space vertex for loose effect triangles.
+pub fn Gfx.at(g: Gfx, p: m.V3, u: f32, v: f32, c: u32) -> Vv {
+    let q = g.cam.view(p)
+    Vv { x: q.x, y: q.y, z: q.z, u, v, r: chan(c, 0), g: chan(c, 8), b: chan(c, 16) }
+}
+
+fn cut(a: Vv, b: Vv) -> Vv {
+    let t = (NEAR - a.z) / (b.z - a.z)
+    Vv {
+        x: m.mix(a.x, b.x, t), y: m.mix(a.y, b.y, t), z: NEAR,
+        u: m.mix(a.u, b.u, t), v: m.mix(a.v, b.v, t),
+        r: m.mix(a.r, b.r, t), g: m.mix(a.g, b.g, t), b: m.mix(a.b, b.b, t),
+    }
+}
+
+/// Front faces are clockwise on screen.
+pub fn Gfx.tri(mut g: Gfx, a: Vv, b: Vv, c: Vv, mat: u32) {
+    let ia = a.z >= NEAR
+    let ib = b.z >= NEAR
+    let ic = c.z >= NEAR
+    if ia && ib && ic {
+        g.fill(a, b, c, mat)
+        return
+    }
+    if !ia && !ib && !ic { return }
+    let poly: [Vv; 4] = [VV0; 4]
+    let n: u64 = 0
+    let ring: [Vv; 3] = [a, b, c]
+    for i: u64 in 0..3 {
+        let p = ring[i]
+        let q = ring[(i + 1) % 3]
+        if p.z >= NEAR {
+            poly[n] = p
+            n += 1
+        }
+        if (p.z >= NEAR) != (q.z >= NEAR) {
+            poly[n] = cut(p, q)
+            n += 1
+        }
+    }
+    g.fill(poly[0], poly[1], poly[2], mat)
+    if n == 4 { g.fill(poly[0], poly[2], poly[3], mat) }
+}
+
+/// Whole-pixel corners, like the PlayStation's geometry unit: this is where the wobble comes from.
+fn Cam.snap(c: Cam, v: Vv) -> Vv {
+    let k = c.zoom * 135.0 / v.z
+    Vv { x: (240.0 + v.x * k).floor(), y: (135.0 - v.y * k).floor(), z: 1.0 / v.z, ..v }
+}
+
+fn Gfx.fill(mut g: Gfx, a: Vv, b: Vv, c: Vv, mat: u32) {
+    let pa = g.cam.snap(a)
+    let pb = g.cam.snap(b)
+    let pc = g.cam.snap(c)
+    let area = (pb.x - pa.x) * (pc.y - pa.y) - (pc.x - pa.x) * (pb.y - pa.y)
+    if area == 0.0 { return }
+    if area < 0.0 && mat & TWO_SIDED == 0 { return }
+    let min_x = std.f32.min(pa.x, std.f32.min(pb.x, pc.x))
+    let max_x = std.f32.max(pa.x, std.f32.max(pb.x, pc.x))
+    let min_y = std.f32.min(pa.y, std.f32.min(pb.y, pc.y))
+    let max_y = std.f32.max(pa.y, std.f32.max(pb.y, pc.y))
+    if max_x < 0.0 || min_x >= 480.0 || max_y < 0.0 || min_y >= 270.0 { return }
+    g.tris_drawn += 1
+    let inv = 1.0 / area
+    let e1x = pb.x - pa.x
+    let e1y = pb.y - pa.y
+    let e2x = pc.x - pa.x
+    let e2y = pc.y - pa.y
+    let slope: Slopes = Slopes { e1x: e1x * inv, e1y: e1y * inv, e2x: e2x * inv, e2y: e2y * inv }
+    let z = slope.plane(pa.z, pb.z, pc.z)
+    let u = slope.fixed(pa.u, pb.u, pc.u)
+    let v = slope.fixed(pa.v, pb.v, pc.v)
+    let r = slope.fixed(pa.r, pb.r, pc.r)
+    let gr = slope.fixed(pa.g, pb.g, pc.g)
+    let bl = slope.fixed(pa.b, pb.b, pc.b)
+    let y0 = std.f32.max(min_y, 0.0).to_u64()
+    let y1 = std.f32.min(max_y, 270.0).to_u64()
+    let page: u64 = (mat & 7).to_u64() << 16
+    for y: u64 in y0..y1 {
+        let fy = y.to_f32() + 0.5
+        let left: f32 = 480.0
+        let right: f32 = 0.0
+        edge(pa, pb, fy, mut left, mut right)
+        edge(pb, pc, fy, mut left, mut right)
+        edge(pc, pa, fy, mut left, mut right)
+        let x0 = std.f32.max((left - 0.5).ceil(), 0.0).to_u64()
+        let x1 = std.f32.min((right - 0.5).ceil(), 480.0)
+        if x1 > x0.to_f32() {
+            let n = x1.to_u64() - x0
+            let at = y * W + x0
+            let dx = x0.to_f32() + 0.5 - pa.x
+            let dy = fy - pa.y
+            let span = Span {
+                z: pa.z + z.dx * dx + z.dy * dy,
+                dz: z.dx,
+                u: start(pa.u, u, dx, dy), du: u.dx.to_i32(),
+                v: start(pa.v, v, dx, dy), dv: v.dx.to_i32(),
+                r: start(pa.r, r, dx, dy), dr: r.dx.to_i32(),
+                g: start(pa.g, gr, dx, dy), dg: gr.dx.to_i32(),
+                b: start(pa.b, bl, dx, dy), db: bl.dx.to_i32(),
+            }
+            let texels = g.tex[page..page + 65536]
+            if mat & SUBTRACT == 0 {
+                span.opaque(mut g.fb[at..at + n], mut g.depth[at..at + n], texels)
+            } else {
+                span.mixed(mut g.fb[at..at + n], g.depth[at..at + n], texels, mat & SUBTRACT)
+            }
+        }
+    }
+}
+
+@derive(Copy)
+struct Slopes { e1x: f32, e1y: f32, e2x: f32, e2y: f32 }
+
+@derive(Copy)
+struct Plane { dx: f32, dy: f32 }
+
+@inline fn Slopes.plane(s: Slopes, a: f32, b: f32, c: f32) -> Plane {
+    let ab = b - a
+    let ac = c - a
+    Plane { dx: ab * s.e2y - ac * s.e1y, dy: ac * s.e1x - ab * s.e2x }
+}
+
+@inline fn Slopes.fixed(s: Slopes, a: f32, b: f32, c: f32) -> Plane {
+    s.plane(a * 65536.0, b * 65536.0, c * 65536.0)
+}
+
+@inline fn start(a: f32, p: Plane, dx: f32, dy: f32) -> i32 { (a * 65536.0 + p.dx * dx + p.dy * dy).to_i32() }
+
+@inline fn edge(p: Vv, q: Vv, y: f32, mut left: f32, mut right: f32) {
+    if (p.y <= y) != (q.y <= y) {
+        let x = p.x + (y - p.y) * (q.x - p.x) / (q.y - p.y)
+        left = std.f32.min(left, x)
+        right = std.f32.max(right, x)
+    }
+}
+
+@derive(Copy)
+struct Span {
+    z: f32
+    dz: f32
+    u: i32
+    du: i32
+    v: i32
+    dv: i32
+    r: i32
+    dr: i32
+    g: i32
+    dg: i32
+    b: i32
+    db: i32
+}
+
+@inline @overflow(wrap)
+fn Span.texel(s: Span, texels: [u32]) -> u32 {
+    texels[(((s.v >> 8) & 0xff00) | ((s.u >> 16) & 0xff)).to_u64()]
+}
+
+@inline @overflow(wrap)
+fn Span.advance(mut s: Span) {
+    s.z += s.dz
+    s.u += s.du
+    s.v += s.dv
+    s.r += s.dr
+    s.g += s.dg
+    s.b += s.db
+}
+
+/// Interpolating past a corner by half a pixel can leave 0..255, hence the clamps.
+@inline @overflow(wrap)
+fn lit(texel: u32, light: i32) -> u32 {
+    let l = std.num.clamp(light >> 16, 0, 255).to_u32()
+    std.num.min((texel & 255) * l >> 7, 255)
+}
+
+@overflow(wrap)
+fn Span.opaque(move s: Span, mut fb: [u32], mut depth: [f32], texels: [u32]) {
+    for i: u64 in 0..fb.len() {
+        if s.z > depth[i] {
+            let t = s.texel(texels)
+            if t >> 24 != 0 {
+                depth[i] = s.z
+                fb[i] = 0xff000000 | (lit(t >> 16, s.b) << 16) | (lit(t >> 8, s.g) << 8) | lit(t, s.r)
+            }
+        }
+        s.advance()
+    }
+}
+
+@overflow(wrap)
+fn Span.mixed(move s: Span, mut fb: [u32], depth: [f32], texels: [u32], how: u32) {
+    for i: u64 in 0..fb.len() {
+        if s.z > depth[i] {
+            let t = s.texel(texels)
+            if t >> 24 != 0 {
+                let r = lit(t, s.r)
+                let g = lit(t >> 8, s.g)
+                let b = lit(t >> 16, s.b)
+                fb[i] = mix_pixel(fb[i], r, g, b, how)
+            }
+        }
+        s.advance()
+    }
+}
+
+@inline @overflow(wrap)
+fn mix_pixel(under: u32, r: u32, g: u32, b: u32, how: u32) -> u32 {
+    let ur = under & 255
+    let ug = (under >> 8) & 255
+    let ub = (under >> 16) & 255
+    if how == ADD {
+        rgb(std.num.min(ur + r, 255), std.num.min(ug + g, 255), std.num.min(ub + b, 255))
+    } else if how == AVERAGE {
+        rgb((ur + r) >> 1, (ug + g) >> 1, (ub + b) >> 1)
+    } else {
+        rgb(ur - std.num.min(ur, r), ug - std.num.min(ug, g), ub - std.num.min(ub, b))
+    }
+}

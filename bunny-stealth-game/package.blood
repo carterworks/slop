@@ -1,5 +1,5 @@
 Package {
     name: "bunny"
     version: "0.1.0"
-    entry: "bunny.main"
+    ffi: Ffi { symbols: ["app_*", "snd_*"] }
 }

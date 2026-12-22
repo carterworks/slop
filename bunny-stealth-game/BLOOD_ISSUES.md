@@ -28,6 +28,18 @@ issue.
 
 ---
 
+## A large struct `const` type-checks, then can't be used natively
+
+- Status: new
+- Seen: 2026-12-22, blood 0.0.19 (#5e13f0cd, store vintage #c0ae8ad1), Linux x86_64
+- Reproduce: a `@repr(C) @derive(Copy)` struct with several `[T; N]` fields totalling a few MB, a
+  `const` of it built from `[X; N]` repeats, and a test calling `Vec.filled<S>(1, THE_CONST)`. Each
+  field alone works, up to about a million elements.
+- Expected: it builds, or `blood check` names the limit.
+- Actual: `blood check` passes; `blood test` says `[lower] rejected emit: const did not bake for its
+  direct unit`.
+- Workaround: the host allocates zeroed memory and an `init` export fills it in.
+
 ## A symlink in the package folder stops every command
 
 - Status: ready
