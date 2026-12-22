@@ -215,6 +215,13 @@ fn kick(gain: f32) -> Patch { Patch { hz: 190.0, hz_end: 49.0, bend: 0.022, atta
 
 fn snare(gain: f32) -> Patch { Patch { hz: 270.0, hz_end: 178.0, bend: 0.02, hiss: 1.5, attack: 0.0007, decay: 0.17, gain, filter: .High, cut: 170.0, drive: 0.8, crush: 24000.0, send: 0.16 } }
 
+/// The chase drums: a palm on a skin and a shaker, with soft edges so nothing cracks like a shot.
+fn palm(hz: f32, gain: f32, pan: f32) -> Patch { Patch { hz: hz * 1.3, hz_end: hz, bend: 0.03, hiss: 0.12, attack: 0.005, decay: 0.26, gain, pan, filter: .Low, cut: 1500.0, send: 0.14 } }
+
+fn shaker(gain: f32) -> Patch { Patch { source: .Noise, filter: .Band, cut: 5200.0, q: 0.8, attack: 0.018, decay: 0.12, gain, send: 0.12 } }
+
+fn stride(gain: f32) -> Patch { Patch { attack: 0.005, drive: 0.5, ..kick(gain) } }
+
 fn hat(gain: f32, decay: f32, pan: f32) -> Patch { Patch { source: .Metal, hz: 2050.0, filter: .High, cut: 7200.0, attack: 0.0007, decay, gain, pan, send: 0.08 } }
 
 fn woodtick(hz: f32, gain: f32, pan: f32) -> Patch {
@@ -372,8 +379,11 @@ fn Synth.evade_step(mut s: Synth, step: u32, tension: f32) {
     let bar = step / 16
     let tick = step % 16
     let root = EVADE_ROOTS[(bar % 8).to_u64()].to_f32()
-    if tick == 0 || tick == 6 || tick == 8 { s.play(0.0, kick(if tick == 6 { 0.4 } else { 0.58 })) }
-    if tick == 4 || tick == 12 { s.play(0.0, Patch { send: 0.35, ..snare(0.17 + 0.12 * tension) }) }
+    if tick == 0 || tick == 6 || tick == 8 { s.play(0.0, stride(if tick == 6 { 0.45 } else { 0.65 })) }
+    if tick == 4 || tick == 12 {
+        s.play(0.0, palm(215.0, 0.32 + 0.12 * tension, -0.15))
+        s.play(0.0, shaker(0.22 + 0.12 * tension))
+    }
     if tick % 2 == 0 { s.play(0.0, hat(if tick % 4 == 2 { 0.19 } else { 0.1 }, 0.045, 0.3)) }
     if tension > 0.5 && tick % 2 == 1 { s.play(0.0, hat(0.08, 0.03, -0.3)) }
     if EVADE_BASS[tick.to_u64()] == 1 {
@@ -398,11 +408,11 @@ const ALERT_KICK: [[u8; 16]; 4] = [
     [9, 0, 0, 7, 0, 0, 0, 0, 0, 0, 9, 0, 0, 6, 0, 0],
     [9, 0, 7, 0, 0, 0, 0, 0, 8, 0, 9, 0, 0, 0, 0, 0],
 ]
-const ALERT_SNARE: [[u8; 16]; 4] = [
+const ALERT_PALM: [[u8; 16]; 4] = [
     [0, 0, 0, 0, 9, 0, 0, 3, 0, 3, 0, 0, 9, 0, 0, 3],
     [0, 0, 0, 0, 9, 0, 0, 3, 0, 2, 0, 0, 9, 0, 0, 0],
     [0, 0, 0, 0, 9, 0, 0, 3, 0, 3, 0, 0, 0, 0, 9, 0],
-    [0, 0, 0, 0, 9, 0, 0, 0, 0, 5, 0, 5, 6, 7, 8, 9],
+    [0, 0, 0, 0, 9, 0, 0, 3, 0, 5, 0, 0, 9, 0, 7, 0],
 ]
 const ALERT_ROOTS: [u8; 8] = [38, 38, 34, 33, 38, 38, 39, 33]
 const ALERT_CHORDS: [[u8; 3]; 8] = [
@@ -421,8 +431,12 @@ fn Synth.alert_step(mut s: Synth, step: u32, tension: f32) {
     let shape = (bar % 4).to_u64()
     let root = if theme { theme_chord(bar % 8)[0] } else { ALERT_ROOTS[(bar % 8).to_u64()] }
 
-    if ALERT_KICK[shape][at] > 0 { s.play(0.0, kick(0.085 * ALERT_KICK[shape][at].to_f32())) }
-    if ALERT_SNARE[shape][at] > 0 { s.play(0.0, snare(0.066 * ALERT_SNARE[shape][at].to_f32())) }
+    if ALERT_KICK[shape][at] > 0 { s.play(0.0, stride(0.085 * ALERT_KICK[shape][at].to_f32())) }
+    let slap = ALERT_PALM[shape][at].to_f32()
+    if slap > 0.0 {
+        s.play(0.0, palm(if slap > 8.0 { 215.0 } else { 290.0 }, 0.052 * slap, if slap > 8.0 { -0.1 } else { 0.35 }))
+        s.play(0.0, shaker(0.085 * slap))
+    }
     if tick % 2 == 0 { s.play(0.0, hat(if tick % 4 == 0 { 0.3 } else { 0.2 }, if tick == 14 { 0.16 } else { 0.05 }, 0.3)) }
     if tension > 0.35 && tick % 2 == 1 { s.play(0.0, hat(0.13, 0.03, -0.25)) }
     if tick == 0 && bar % 8 == 0 { s.play(0.0, Patch { send: 0.4, ..hat(0.5, 1.4, -0.3) }) }
