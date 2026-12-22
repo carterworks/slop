@@ -1,0 +1,337 @@
+namespace scene
+
+pub const KINDS: [lv.PropKind; 10] = [.Tree, .Topiary, .Statue, .Fountain, .Bench, .Barrow, .Urn, .Gnome, .Painting, .Column]
+
+fn prop_index(k: lv.PropKind) -> u64 {
+    for i: u64 in 0..KINDS.len() { if KINDS[i] == k { return i } }
+    0
+}
+
+fn build_prop(mut g: gfx.Gfx, kind: lv.PropKind) -> gfx.Model {
+    let pen = g.pen()
+    match kind {
+        .Tree => tree(mut g, mut pen),
+        .Topiary => topiary(mut g, mut pen),
+        .Statue => statue(mut g, mut pen),
+        .Fountain => fountain(mut g, mut pen),
+        .Bench => bench(mut g, mut pen),
+        .Barrow => barrow(mut g, mut pen),
+        .Urn => urn(mut g, mut pen),
+        .Gnome => gnome(mut g, mut pen),
+        .Painting => painting(mut g, mut pen),
+        .Column => column(mut g, mut pen),
+    }
+    g.done(pen)
+}
+
+/// How dark and wide the ground beneath the prop gets, in metres. Zero for hung pictures.
+fn footprint(kind: lv.PropKind) -> f32 {
+    match kind {
+        .Tree => 1.9,
+        .Topiary | .Urn | .Column => 0.7,
+        .Statue => 0.8,
+        .Fountain => 1.6,
+        .Bench => 1.0,
+        .Barrow => 0.8,
+        .Gnome => 0.3,
+        .Painting => 0.0,
+    }
+}
+
+fn at(x: f32, y: f32, z: f32) -> m.Xf { m.move_to(m.v3(x, y, z)) }
+
+fn loft_at(mut g: gfx.Gfx, mut pen: gfx.Pen, t: m.Xf, tint: u32, rings: [gfx.Ring], sides: u64, a: gfx.Area) {
+    let keep = pen
+    pen.xf = keep.xf.mul(t)
+    pen.tint = tint
+    g.loft(mut pen, rings, sides, a)
+    pen.xf = keep.xf
+    pen.tint = keep.tint
+}
+
+fn block_at(mut g: gfx.Gfx, mut pen: gfx.Pen, t: m.Xf, tint: u32, lo: m.V3, hi: m.V3, a: gfx.Area) {
+    let keep = pen
+    pen.xf = keep.xf.mul(t)
+    pen.tint = tint
+    g.block(mut pen, lo, hi, a)
+    pen.xf = keep.xf
+    pen.tint = keep.tint
+}
+
+fn r4(y: f32, rx: f32, rz: f32, v: f32) -> gfx.Ring { gfx.ring(y, rx, rz, v) }
+
+/// An egg shape between two heights, closed at both ends.
+fn egg(mut g: gfx.Gfx, mut pen: gfx.Pen, t: m.Xf, tint: u32, half: m.V3, sides: u64, a: gfx.Area) {
+    loft_at(mut g, mut pen, t, tint, [
+        r4(half.y, half.x * 0.12, half.z * 0.12, 0.0),
+        r4(half.y * 0.8, half.x * 0.6, half.z * 0.6, 0.15),
+        r4(half.y * 0.3, half.x * 0.96, half.z * 0.96, 0.4),
+        r4(half.y * -0.3, half.x * 0.96, half.z * 0.96, 0.62),
+        r4(half.y * -0.8, half.x * 0.6, half.z * 0.6, 0.85),
+        r4(-half.y, half.x * 0.1, half.z * 0.1, 1.0),
+    ], sides, a)
+}
+
+fn tree(mut g: gfx.Gfx, mut pen: gfx.Pen) {
+    let bark = BARK.whole()
+    loft_at(mut g, mut pen, m.IDENT, 0xffb0b0b0, [
+        r4(3.3, 0.07, 0.07, 0.0).shift(0.12, 0.1),
+        r4(2.3, 0.13, 0.13, 0.35).shift(0.1, 0.0),
+        r4(1.2, 0.16, 0.16, 0.65).shift(-0.04, 0.04),
+        r4(0.35, 0.2, 0.2, 0.9),
+        r4(0.0, 0.36, 0.33, 1.0).tinted(0xff707070),
+    ], 7, bark)
+    for i: i32 in 0..4 {
+        let turn = i.to_f32() * 1.6 + 0.4
+        loft_at(mut g, mut pen, at(0.04, 1.7 + i.to_f32() * 0.22, 0.0).ry(turn).rx(0.9), 0xff909090, [
+            r4(1.35, 0.025, 0.025, 0.0), r4(0.0, 0.09, 0.09, 0.8),
+        ], 5, bark)
+    }
+    let r = m.Rng { s: 901 }
+    let leaves = CANOPY.whole()
+    for i: i32 in 0..26 {
+        let up = r.span(-0.75, 1.0)
+        let ring = (1.0 - up * up * 0.8).sqrt()
+        let a = i.to_f32() * 2.4
+        let p = m.v3(std.f32.cos(a) * ring * 1.35, 3.35 + up * 1.35, std.f32.sin(a) * ring * 1.35)
+        let size = r.span(0.72, 1.0)
+        let t = m.move_to(p).ry(1.5708 - a + r.span(-0.5, 0.5)).rx(up * -0.7 + r.span(-0.2, 0.2)).rz(r.span(-3.0, 3.0))
+        let c = [
+            t.point(m.v3(size, size, 0.0)), t.point(m.v3(-size, size, 0.0)), t.point(m.v3(-size, -size, 0.0)), t.point(m.v3(size, -size, 0.0)),
+        ]
+        let k = 0.82 + (up + 0.75) * 0.34
+        clump(mut g, mut pen, c, leaves, k)
+    }
+}
+
+/// A two-sided cutout in the pen's own space. Its normal is zero, so it takes light from all round.
+fn clump(mut g: gfx.Gfx, mut pen: gfx.Pen, c: [m.V3; 4], t: gfx.Area, k: f32) {
+    let first = pen.model.nv
+    let keep = pen.tint
+    pen.tint = gfx.shade(keep, k)
+    for p in c { let _ = g.vert(mut pen, p, m.ZERO) }
+    pen.tint = keep
+    let (u0, v0) = (t.u.to_u32(), t.v.to_u32() << 8)
+    let (u1, v1) = (u0 + t.w.to_u32(), v0 + (t.h.to_u32() << 8))
+    let i = first.to_u16()
+    g.face(mut pen, i, i + 1, i + 2, i + 3, u0 | v0 | ((u1 | v0) << 16), u1 | v1 | ((u0 | v1) << 16), t.mat | gfx.TWO_SIDED)
+}
+
+/// A rabbit in clipped yew, sitting up, on a low square base.
+fn topiary(mut g: gfx.Gfx, mut pen: gfx.Pen) {
+    let yew = TOPIARY.whole()
+    let small = TOPIARY.patch(0, 0, 32, 32)
+    let lit: u32 = 0xffa0a0a0
+    block_at(mut g, mut pen, m.IDENT, 0xff888888, m.v3(-0.46, 0.0, -0.46), m.v3(0.46, 0.34, 0.46), TOPIARY.patch(0, 0, 40, 16))
+    loft_at(mut g, mut pen, at(0.0, 0.3, 0.0), lit, [
+        r4(1.02, 0.05, 0.05, 0.0).shift(0.0, 0.05),
+        r4(0.94, 0.17, 0.17, 0.1).shift(0.0, 0.05),
+        r4(0.62, 0.27, 0.27, 0.4).shift(0.0, 0.02),
+        r4(0.26, 0.38, 0.4, 0.75).shift(0.0, -0.03),
+        r4(0.0, 0.36, 0.4, 1.0).tinted(0xff707070),
+    ], 9, yew)
+    egg(mut g, mut pen, at(0.0, 1.46, 0.1).rx(0.35), 0xffb0b0b0, m.v3(0.21, 0.24, 0.24), 8, small)
+    egg(mut g, mut pen, at(0.0, 1.4, 0.3).rx(1.4), 0xffb0b0b0, m.v3(0.11, 0.12, 0.1), 6, small)
+    for side in [-1.0f32, 1.0] {
+        loft_at(mut g, mut pen, at(side * 0.1, 1.62, 0.02).rz(side * -0.14).rx(-0.12), lit, [
+            r4(0.62, 0.02, 0.02, 0.0), r4(0.46, 0.09, 0.05, 0.25), r4(0.2, 0.1, 0.06, 0.6), r4(0.0, 0.06, 0.05, 1.0),
+        ], 6, small)
+        egg(mut g, mut pen, at(side * 0.15, 0.78, 0.26).rx(0.5), lit, m.v3(0.075, 0.2, 0.08), 6, small)
+        egg(mut g, mut pen, at(side * 0.22, 0.42, 0.3).rx(1.45), lit, m.v3(0.12, 0.24, 0.1), 6, small)
+    }
+    egg(mut g, mut pen, at(0.0, 0.5, -0.42), 0xffb8b8b8, m.v3(0.13, 0.13, 0.13), 6, small)
+}
+
+fn plinth(mut g: gfx.Gfx, mut pen: gfx.Pen, half: f32, y: f32, s: Sheet) {
+    let tint: u32 = 0xff9ca0a0
+    let long = s.patch(0, 0, 64, 10)
+    block_at(mut g, mut pen, m.IDENT, 0xff808080, m.v3(-half - 0.1, 0.0, -half - 0.1), m.v3(half + 0.1, 0.14, half + 0.1), long)
+    block_at(mut g, mut pen, m.IDENT, tint, m.v3(-half, 0.14, -half), m.v3(half, y - 0.1, half), s.patch(0, 12, 48, 50))
+    block_at(mut g, mut pen, m.IDENT, 0xffb0b4b4, m.v3(-half - 0.06, y - 0.1, -half - 0.06), m.v3(half + 0.06, y, half + 0.06), long)
+}
+
+/// A seated marble fox, chest out, tail round its feet, gazing past everyone.
+fn statue(mut g: gfx.Gfx, mut pen: gfx.Pen) {
+    plinth(mut g, mut pen, 0.36, 0.95, LICHEN)
+    let marble = STATUARY.whole()
+    let small = STATUARY.patch(0, 0, 32, 32)
+    let c: u32 = 0xffa8a8a4
+    let keep = pen.xf
+    pen.xf = keep.mul(at(0.0, 0.95, -0.04))
+    loft_at(mut g, mut pen, m.IDENT, c, [
+        r4(0.92, 0.09, 0.1, 0.0).shift(0.0, 0.12),
+        r4(0.74, 0.14, 0.15, 0.2).shift(0.0, 0.1),
+        r4(0.52, 0.19, 0.2, 0.45).shift(0.0, 0.06),
+        r4(0.24, 0.22, 0.26, 0.75).shift(0.0, -0.06),
+        r4(0.0, 0.26, 0.3, 1.0).shift(0.0, -0.08).tinted(0xff6c6c70),
+    ], 9, marble)
+    for side in [-1.0f32, 1.0] {
+        loft_at(mut g, mut pen, at(side * 0.1, 0.0, 0.2), c, [
+            r4(0.56, 0.065, 0.08, 0.0).shift(0.0, -0.04), r4(0.3, 0.05, 0.055, 0.5), r4(0.06, 0.045, 0.05, 0.9), r4(0.0, 0.06, 0.09, 1.0).shift(0.0, 0.04),
+        ], 6, small)
+        egg(mut g, mut pen, at(side * 0.2, 0.2, -0.06).rx(0.25), c, m.v3(0.1, 0.22, 0.2), 7, small)
+        egg(mut g, mut pen, at(side * 0.2, 0.05, 0.12).rx(1.5), 0xff909090, m.v3(0.07, 0.15, 0.06), 6, small)
+        loft_at(mut g, mut pen, at(side * 0.095, 1.18, 0.1).rz(side * -0.16), 0xffb8b8b4, [
+            r4(0.24, 0.008, 0.008, 0.0), r4(0.1, 0.05, 0.035, 0.5), r4(-0.03, 0.07, 0.05, 1.0),
+        ], 4, small)
+    }
+    egg(mut g, mut pen, at(0.0, 1.06, 0.14).rx(0.2), 0xffb4b4b0, m.v3(0.165, 0.18, 0.17), 8, small)
+    loft_at(mut g, mut pen, at(0.0, 1.05, 0.24).rx(1.42), 0xffb4b4b0, [
+        r4(0.27, 0.028, 0.026, 0.0), r4(0.2, 0.045, 0.045, 0.3), r4(0.0, 0.11, 0.11, 1.0),
+    ], 7, small)
+    for i: i32 in 0..6 {
+        let a = 2.9 - i.to_f32() * 0.5
+        let fat = 0.07 + std.f32.sin(i.to_f32() * 0.55 + 0.4) * 0.06
+        egg(mut g, mut pen, at(std.f32.sin(a) * 0.3, 0.09, std.f32.cos(a) * 0.36 - 0.02).ry(a + 1.5708).rx(1.5708), 0xffa0a0a0, m.v3(fat, 0.17, fat), 6, small)
+    }
+    pen.xf = keep
+}
+
+fn fountain(mut g: gfx.Gfx, mut pen: gfx.Pen) {
+    let stone_ = LICHEN.whole()
+    let c: u32 = 0xffa0a0a0
+    loft_at(mut g, mut pen, m.IDENT, c, [
+        r4(0.42, 0.98, 0.98, 0.0).tinted(0xff505860), r4(0.5, 1.0, 1.0, 0.1).tinted(0xffb8b8b8), r4(0.5, 1.16, 1.16, 0.2).tinted(0xffb8b8b8),
+        r4(0.42, 1.18, 1.18, 0.3), r4(0.34, 1.08, 1.08, 0.4), r4(0.1, 1.1, 1.1, 0.8), r4(0.08, 1.2, 1.2, 0.9), r4(0.0, 1.2, 1.2, 1.0).tinted(0xff686868),
+    ], 12, stone_)
+    pen.tint = 0xffa0a0a0
+    let water = WATER.patch(0, 0, 32, 32)
+    for i: i32 in 0..12 {
+        let a = m.heading(i.to_f32() * std.f32.TAU / 12.0).scale(0.99)
+        let b = m.heading((i + 1).to_f32() * std.f32.TAU / 12.0).scale(0.99)
+        g.tri3(mut pen, m.v3(0.0, 0.43, 0.0), a.add(m.v3(0.0, 0.43, 0.0)), b.add(m.v3(0.0, 0.43, 0.0)), water)
+    }
+    loft_at(mut g, mut pen, m.IDENT, c, [
+        r4(1.24, 0.5, 0.5, 0.0).tinted(0xff607078), r4(1.3, 0.54, 0.54, 0.05).tinted(0xffc0c0c0), r4(1.3, 0.62, 0.62, 0.12).tinted(0xffc0c0c0), r4(1.22, 0.58, 0.58, 0.25),
+        r4(1.06, 0.3, 0.3, 0.4), r4(0.98, 0.12, 0.12, 0.5), r4(0.8, 0.16, 0.16, 0.65), r4(0.6, 0.11, 0.11, 0.8), r4(0.4, 0.24, 0.24, 1.0),
+    ], 10, stone_)
+    loft_at(mut g, mut pen, m.IDENT, 0xffb0b0b0, [
+        r4(1.86, 0.02, 0.02, 0.0), r4(1.76, 0.08, 0.08, 0.2), r4(1.66, 0.05, 0.05, 0.35), r4(1.5, 0.12, 0.12, 0.6), r4(1.22, 0.06, 0.06, 1.0),
+    ], 7, stone_)
+}
+
+fn bench(mut g: gfx.Gfx, mut pen: gfx.Pen) {
+    let slat = PAINTED_WOOD.patch(0, 0, 32, 8)
+    for i: i32 in 0..4 { block_at(mut g, mut pen, at(0.0, 0.44, 0.2 - i.to_f32() * 0.13), 0xffa0a0a0, m.v3(-0.78, -0.02, -0.055), m.v3(0.78, 0.02, 0.055), slat) }
+    for i: i32 in 0..3 {
+        let t = at(0.0, 0.58 + i.to_f32() * 0.14, -0.28 - i.to_f32() * 0.035).rx(-0.22)
+        block_at(mut g, mut pen, t, 0xffa8a8a8, m.v3(-0.78, -0.055, -0.018), m.v3(0.78, 0.055, 0.018), slat)
+    }
+    let iron: u32 = 0xff504844
+    for x in [-0.7f32, 0.7] {
+        block_at(mut g, mut pen, at(x, 0.0, 0.2), iron, m.v3(-0.03, 0.0, -0.03), m.v3(0.03, 0.64, 0.03), gfx.PLAIN)
+        block_at(mut g, mut pen, at(x, 0.0, -0.24).rx(-0.18), iron, m.v3(-0.03, 0.0, -0.03), m.v3(0.03, 0.94, 0.03), gfx.PLAIN)
+        block_at(mut g, mut pen, at(x, 0.64, -0.04), 0xff605854, m.v3(-0.04, -0.02, -0.27), m.v3(0.04, 0.02, 0.3), gfx.PLAIN)
+        block_at(mut g, mut pen, at(x, 0.38, 0.0), iron, m.v3(-0.025, -0.025, -0.24), m.v3(0.025, 0.025, 0.24), gfx.PLAIN)
+    }
+}
+
+/// A tray that narrows to its floor: open inside, with the rim at the pen's height zero.
+fn hopper(mut g: gfx.Gfx, mut pen: gfx.Pen, rim: (f32, f32, f32), floor: (f32, f32, f32), deep: f32, t: gfx.Area) {
+    let (w, z0, z1) = rim
+    let (fw, f0, f1) = floor
+    let top = [m.v3(w, 0.0, z1), m.v3(-w, 0.0, z1), m.v3(-w, 0.0, z0), m.v3(w, 0.0, z0)]
+    let low = [m.v3(fw, -deep, f1), m.v3(-fw, -deep, f1), m.v3(-fw, -deep, f0), m.v3(fw, -deep, f0)]
+    for i: u64 in 0..4 {
+        let j = (i + 1) % 4
+        g.quad(mut pen, top[i], top[j], low[j], low[i], t)
+        g.quad(mut pen, top[j], top[i], low[i], low[j], t)
+    }
+}
+
+fn barrow(mut g: gfx.Gfx, mut pen: gfx.Pen) {
+    let keep = pen.xf
+    let wood: u32 = 0xff70a0d0
+    let plank_ = PAINTED_WOOD.patch(0, 0, 32, 16)
+    pen.xf = keep.mul(at(0.0, 0.66, 0.0))
+    pen.tint = 0xffb0b8b0
+    hopper(mut g, mut pen, (0.34, -0.42, 0.48), (0.22, -0.28, 0.22), 0.32, plank_)
+    pen.tint = 0xffa0a0a0
+    let soil = SOIL.patch(0, 0, 32, 32)
+    let y = -0.08f32
+    let peak = m.v3(0.02, 0.12, 0.0)
+    let edge = [m.v3(0.31, y, 0.42), m.v3(-0.31, y, 0.42), m.v3(-0.31, y, -0.38), m.v3(0.31, y, -0.38)]
+    for i: u64 in 0..4 { g.tri3(mut pen, peak, edge[(i + 1) % 4], edge[i], soil) }
+    pen.xf = keep
+    for x in [-1.0f32, 1.0] {
+        block_at(mut g, mut pen, at(x * 0.22, 0.36, -0.1).rx(0.12), wood, m.v3(-0.025, -0.025, -0.95), m.v3(0.025, 0.025, 0.74), PAINTED_WOOD.patch(0, 0, 32, 8))
+        block_at(mut g, mut pen, at(x * 0.24, 0.0, -0.34), wood, m.v3(-0.025, 0.0, -0.03), m.v3(0.025, 0.4, 0.03), PAINTED_WOOD.patch(0, 0, 8, 32))
+    }
+    loft_at(mut g, mut pen, at(0.04, 0.2, 0.66).rz(1.5708), 0xff505050, [
+        r4(0.08, 0.04, 0.04, 0.0), r4(0.08, 0.16, 0.16, 0.3).tinted(0xff707070), r4(0.08, 0.2, 0.2, 0.45).tinted(0xff404040), r4(0.0, 0.2, 0.2, 0.6).tinted(0xff404040),
+        r4(0.0, 0.16, 0.16, 0.75).tinted(0xff707070), r4(0.0, 0.04, 0.04, 1.0),
+    ], 10, STEEL.whole())
+    block_at(mut g, mut pen, at(0.06, 0.62, -0.1).rx(0.5).rz(0.25), 0xff6090b8, m.v3(-0.02, 0.0, -0.02), m.v3(0.02, 0.9, 0.02), PAINTED_WOOD.patch(0, 0, 8, 32))
+    block_at(mut g, mut pen, at(0.06, 0.62, -0.1).rx(0.5).rz(0.25), 0xff6090b8, m.v3(-0.09, 0.88, -0.025), m.v3(0.09, 0.93, 0.025), PAINTED_WOOD.patch(0, 0, 32, 8))
+}
+
+fn urn(mut g: gfx.Gfx, mut pen: gfx.Pen) {
+    plinth(mut g, mut pen, 0.24, 0.5, LICHEN)
+    loft_at(mut g, mut pen, at(0.0, 0.5, 0.0), 0xffa8a8a8, [
+        r4(0.62, 0.26, 0.26, 0.0).tinted(0xff403c38), r4(0.68, 0.32, 0.32, 0.08).tinted(0xffc0c0c0), r4(0.62, 0.33, 0.33, 0.16), r4(0.54, 0.24, 0.24, 0.28),
+        r4(0.4, 0.27, 0.27, 0.45), r4(0.24, 0.23, 0.23, 0.62), r4(0.12, 0.09, 0.09, 0.78), r4(0.06, 0.1, 0.1, 0.88), r4(0.0, 0.17, 0.17, 1.0).tinted(0xff707070),
+    ], 10, LICHEN.whole())
+    for i: i32 in 0..3 {
+        let (sn, cs) = std.f32.sin_cos(i.to_f32() * 1.047 + 0.3)
+        let arm = m.v3(cs * 0.36, 0.0, sn * 0.36)
+        let (up, low) = (m.v3(0.0, 1.55, 0.0), m.v3(0.0, 1.1, 0.0))
+        clump(mut g, mut pen, [up.sub(arm), up.add(arm), low.add(arm), low.sub(arm)], BEDDING.whole(), 1.2)
+    }
+    for side in [-1.0f32, 1.0] {
+        block_at(mut g, mut pen, at(side * 0.31, 0.92, 0.0).rz(side * -0.3), 0xffa0a0a0, m.v3(-0.025, -0.1, -0.03), m.v3(0.025, 0.12, 0.03), LICHEN.patch(0, 0, 8, 16))
+    }
+}
+
+/// Arms folded. He has seen everything and will say nothing.
+fn gnome(mut g: gfx.Gfx, mut pen: gfx.Pen) {
+    let coat: u32 = 0xffa05830
+    for x in [-0.07f32, 0.07] { egg(mut g, mut pen, at(x, 0.045, 0.03).rx(1.5708), 0xff283040, m.v3(0.055, 0.1, 0.05), 6, gfx.PLAIN) }
+    loft_at(mut g, mut pen, m.IDENT, coat, [
+        r4(0.34, 0.09, 0.08, 0.0), r4(0.26, 0.135, 0.12, 0.3), r4(0.17, 0.15, 0.14, 0.6), r4(0.06, 0.15, 0.13, 1.0).tinted(0xff603418),
+    ], 9, gfx.PLAIN)
+    loft_at(mut g, mut pen, at(0.0, 0.165, 0.0), 0xff182028, [r4(0.03, 0.155, 0.145, 0.0), r4(0.0, 0.155, 0.145, 1.0)], 9, gfx.PLAIN)
+    block_at(mut g, mut pen, at(0.0, 0.18, 0.145), 0xff40b0d8, m.v3(-0.025, -0.022, -0.01), m.v3(0.025, 0.022, 0.01), gfx.PLAIN)
+    loft_at(mut g, mut pen, at(0.0, 0.33, 0.01), GREY, [
+        r4(0.13, 0.085, 0.085, 0.0), r4(0.04, 0.1, 0.1, 0.4), r4(-0.05, 0.085, 0.1, 0.75), r4(-0.13, 0.03, 0.05, 1.0).shift(0.0, 0.09),
+    ], 8, GNOME_FACE.patch(0, 0, 32, 32))
+    egg(mut g, mut pen, at(0.0, 0.365, 0.11), 0xff6078b8, m.v3(0.022, 0.02, 0.022), 5, gfx.PLAIN)
+    loft_at(mut g, mut pen, at(0.0, 0.42, 0.0).rx(-0.1), 0xff2828b0, [
+        r4(0.3, 0.005, 0.005, 0.0).shift(0.0, -0.03), r4(0.16, 0.05, 0.05, 0.5), r4(0.03, 0.105, 0.105, 0.9), r4(0.0, 0.112, 0.112, 1.0).tinted(0xff1c1c80),
+    ], 8, gfx.PLAIN)
+    for side in [-1.0f32, 1.0] {
+        loft_at(mut g, mut pen, at(side * 0.13, 0.29, 0.0).rz(side * 0.1).rx(2.3), coat, [r4(0.13, 0.038, 0.038, 0.0), r4(0.0, 0.05, 0.05, 1.0)], 6, gfx.PLAIN)
+        block_at(mut g, mut pen, at(side * 0.05, 0.215 + side * 0.012, 0.145).rz(side * 0.12), gfx.shade(coat, 1.15), m.v3(-0.08, -0.028, -0.03), m.v3(0.08, 0.028, 0.03), gfx.PLAIN)
+    }
+}
+
+/// The back of the frame is at the origin and the picture faces +z.
+fn painting(mut g: gfx.Gfx, mut pen: gfx.Pen) {
+    let gilt = GILT.patch(0, 0, 32, 16)
+    let upright = GILT.patch(0, 0, 16, 32)
+    let (w, h) = (0.42f32, 0.52f32)
+    pen.tint = 0xffa0a0a0
+    g.quad(mut pen, m.v3(w, h, 0.03), m.v3(-w, h, 0.03), m.v3(-w, -h, 0.03), m.v3(w, -h, 0.03), PORTRAIT.whole())
+    let c: u32 = 0xffa8a8a8
+    for s in [-1.0f32, 1.0] {
+        block_at(mut g, mut pen, at(0.0, s * (h + 0.05), 0.0), c, m.v3(-w - 0.11, -0.06, 0.0), m.v3(w + 0.11, 0.06, 0.08), gilt)
+        block_at(mut g, mut pen, at(s * (w + 0.05), 0.0, 0.0), c, m.v3(-0.06, -h, 0.0), m.v3(0.06, h, 0.08), upright)
+        for t in [-1.0f32, 1.0] { block_at(mut g, mut pen, at(s * (w + 0.05), t * (h + 0.05), 0.0), 0xffc0c0c0, m.v3(-0.08, -0.08, 0.0), m.v3(0.08, 0.08, 0.1), GILT.patch(0, 0, 16, 16)) }
+    }
+    block_at(mut g, mut pen, at(0.0, -h - 0.05, 0.0), 0xff70b0d0, m.v3(-0.12, -0.03, 0.0), m.v3(0.12, 0.03, 0.09), gfx.PLAIN)
+}
+
+fn column(mut g: gfx.Gfx, mut pen: gfx.Pen) {
+    let slab = STATUARY.patch(0, 0, 48, 8)
+    block_at(mut g, mut pen, m.IDENT, 0xff909090, m.v3(-0.34, 0.0, -0.34), m.v3(0.34, 0.14, 0.34), slab)
+    let round = STATUARY.patch(0, 0, 64, 32)
+    loft_at(mut g, mut pen, at(0.0, 0.14, 0.0), 0xffa0a0a0, [r4(0.16, 0.25, 0.25, 0.0), r4(0.1, 0.32, 0.32, 0.4), r4(0.04, 0.33, 0.33, 0.7), r4(0.0, 0.29, 0.29, 1.0)], 10, round)
+    for i: i32 in 0..2 {
+        let half = FLUTES.whole()
+        let y = 0.3 + i.to_f32() * 1.2
+        loft_at(mut g, mut pen, at(0.0, y, 0.0), 0xffa4a4a4, [
+            r4(1.2, 0.235 - i.to_f32() * 0.02, 0.235 - i.to_f32() * 0.02, 0.0), r4(0.6, 0.245 - i.to_f32() * 0.02, 0.245 - i.to_f32() * 0.02, 0.5), r4(0.0, 0.25 - i.to_f32() * 0.015, 0.25 - i.to_f32() * 0.015, 1.0),
+        ], 12, half)
+    }
+    loft_at(mut g, mut pen, at(0.0, 2.7, 0.0), 0xffb0b0b0, [r4(0.18, 0.33, 0.33, 0.0), r4(0.1, 0.29, 0.29, 0.4), r4(0.04, 0.22, 0.22, 0.8), r4(0.0, 0.25, 0.25, 1.0)], 10, round)
+    block_at(mut g, mut pen, at(0.0, 2.88, 0.0), 0xffb8b8b8, m.v3(-0.35, 0.0, -0.35), m.v3(0.35, 0.12, 0.35), slab)
+}

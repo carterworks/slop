@@ -1,0 +1,181 @@
+namespace scene
+
+fn facing_quad(mut g: gfx.Gfx, at: m.V3, half: f32, s: Sheet, color: u32, bits: u32) {
+    let (r, u) = (g.cam.right.scale(half), g.cam.up.scale(half))
+    let (u0, v0) = (s.u.to_f32() + 0.5, s.v.to_f32() + 0.5)
+    let (u1, v1) = (u0 + (s.w - 1).to_f32(), v0 + (s.h - 1).to_f32())
+    let tl = g.at(at.sub(r).add(u), u0, v0, color)
+    let tr = g.at(at.add(r).add(u), u1, v0, color)
+    let br = g.at(at.add(r).sub(u), u1, v1, color)
+    let bl = g.at(at.sub(r).sub(u), u0, v1, color)
+    g.tri(tl, tr, br, s.page | bits | gfx.TWO_SIDED)
+    g.tri(tl, br, bl, s.page | bits | gfx.TWO_SIDED)
+}
+
+/// A soft light that always faces the camera. `size` is its full width.
+pub fn glow(mut g: gfx.Gfx, at: m.V3, size: f32, color: u32) { facing_quad(mut g, at, size * 0.5, GLOW, color, gfx.ADD) }
+
+pub fn puff(mut g: gfx.Gfx, at: m.V3, size: f32, alpha: f32, color: u32) {
+    facing_quad(mut g, at, size * 0.5, PUFF, gfx.shade(color, m.clamp01(alpha) * 0.5), gfx.ADD)
+}
+
+/// Darkens the ground under a body.
+pub fn shadow(mut g: gfx.Gfx, at: m.V3, radius: f32) { ground_quad(mut g, at, radius, GLOW, 0xff484c50, gfx.SUBTRACT) }
+
+fn ground_quad(mut g: gfx.Gfx, at: m.V3, half: f32, s: Sheet, color: u32, bits: u32) {
+    let y = m.v3(0.0, 0.015, 0.0)
+    let (u0, v0) = (s.u.to_f32() + 0.5, s.v.to_f32() + 0.5)
+    let (u1, v1) = (u0 + (s.w - 1).to_f32(), v0 + (s.h - 1).to_f32())
+    let a = g.at(at.add(y).add(m.v3(-half, 0.0, half)), u0, v1, color)
+    let b = g.at(at.add(y).add(m.v3(half, 0.0, half)), u1, v1, color)
+    let c = g.at(at.add(y).add(m.v3(half, 0.0, -half)), u1, v0, color)
+    let d = g.at(at.add(y).add(m.v3(-half, 0.0, -half)), u0, v0, color)
+    g.tri(a, b, c, s.page | bits)
+    g.tri(a, c, d, s.page | bits)
+}
+
+/// A glowing strip that turns to face the camera: laser beams and tracers. `width` in metres.
+pub fn beam(mut g: gfx.Gfx, from: m.V3, to: m.V3, color: u32, width: f32) {
+    let side = to.sub(from).cross(g.cam.eye.sub(from.lerp(to, 0.5))).norm().scale(width * 0.5)
+    let dark: u32 = 0xff000000
+    let core = gfx.blend(color, 0xffffffff, 0.35)
+    for s in [side, side.scale(-1.0)] {
+        let a = g.at(from.add(s), 254.0, 254.0, dark)
+        let b = g.at(to.add(s), 254.0, 254.0, dark)
+        let c = g.at(to, 254.0, 254.0, core)
+        let d = g.at(from, 254.0, 254.0, core)
+        g.tri(a, b, c, 7 | gfx.ADD | gfx.TWO_SIDED)
+        g.tri(a, c, d, 7 | gfx.ADD | gfx.TWO_SIDED)
+    }
+}
+
+/// A faint cone of lit air, brightest at its source.
+pub fn shaft(mut g: gfx.Gfx, at: m.V3, dir: m.V3, reach: f32, radius: f32, color: u32) {
+    let dir = dir.norm()
+    let across = (if dir.y.abs() > 0.9 { m.v3(1.0, 0.0, 0.0) } else { m.UP }).cross(dir).norm()
+    let up = dir.cross(across)
+    let end = at.add(dir.scale(reach))
+    let dark: u32 = 0xff000000
+    let start = 0.07f32
+    let was = across
+    for i: i32 in 1..11 {
+        let (sn, cs) = std.f32.sin_cos(i.to_f32() * std.f32.TAU / 10.0)
+        let now = across.scale(cs).add(up.scale(sn))
+        let a = g.at(at.add(was.scale(start)), 254.0, 254.0, color)
+        let b = g.at(at.add(now.scale(start)), 254.0, 254.0, color)
+        let c = g.at(end.add(now.scale(radius)), 254.0, 254.0, dark)
+        let d = g.at(end.add(was.scale(radius)), 254.0, 254.0, dark)
+        g.tri(a, b, c, 7 | gfx.ADD | gfx.TWO_SIDED)
+        g.tri(a, c, d, 7 | gfx.ADD | gfx.TWO_SIDED)
+        was = now
+    }
+}
+
+const SLICES: i32 = 24
+/// Clear of the water, which lies highest of all the floors.
+const POOL_LIFT: f32 = 0.075
+
+/// How far a level ray from `at` runs before a cell that casts shade stops it.
+fn open_run(l: lv.Level, at: m.V3, dir: m.V3, reach: f32) -> f32 {
+    let (x, z) = (at.x.floor().to_i32(), at.z.floor().to_i32())
+    let sx: i32 = if dir.x > 0.0 { 1 } else { -1 }
+    let sz: i32 = if dir.z > 0.0 { 1 } else { -1 }
+    let step_x = 1.0 / std.f32.max(dir.x.abs(), 0.00001)
+    let step_z = 1.0 / std.f32.max(dir.z.abs(), 0.00001)
+    let next_x = (if sx > 0 { x.to_f32() + 1.0 - at.x } else { at.x - x.to_f32() }) * step_x
+    let next_z = (if sz > 0 { z.to_f32() + 1.0 - at.z } else { at.z - z.to_f32() }) * step_z
+    let run = 0.0f32
+    while run < reach {
+        if next_x < next_z {
+            run = next_x
+            next_x += step_x
+            x += sx
+        } else {
+            run = next_z
+            next_z += step_z
+            z += sz
+        }
+        if l.cell(x, z).shade_height() > 0.0 { return std.f32.min(run, reach) }
+    }
+    reach
+}
+
+/// The ground a flashlight at `at` covers, cut off by whatever stands in its way.
+pub fn pool(mut g: gfx.Gfx, l: lv.Level, at: m.V3, yaw: f32, half_angle: f32, reach: f32, color: u32) {
+    let foot = m.v3(at.x, POOL_LIFT, at.z)
+    if !g.cam.sees(foot.sub(m.v3(reach, 0.1, reach)), foot.add(m.v3(reach, 0.1, reach)), FAR) { return }
+    let was = m.ZERO
+    let was_run = 0.0f32
+    for i: i32 in 0..SLICES + 1 {
+        let f = i.to_f32() / SLICES.to_f32() * 2.0 - 1.0
+        let dir = m.heading(yaw + f * half_angle)
+        let run = open_run(l, at, dir, reach)
+        if i > 0 {
+            for ring: i32 in 0..4 {
+                let (r0, r1) = (RINGS[ring.to_u64()] * reach, RINGS[(ring + 1).to_u64()] * reach)
+                if r0 >= was_run && r0 >= run { break }
+                let (a0, a1) = (std.f32.min(r0, was_run), std.f32.min(r1, was_run))
+                let (b0, b1) = (std.f32.min(r0, run), std.f32.min(r1, run))
+                let a = g.at(foot.add(was.scale(a0)), 254.0, 254.0, dim(color, a0 / reach))
+                let b = g.at(foot.add(dir.scale(b0)), 254.0, 254.0, dim(color, b0 / reach))
+                let c = g.at(foot.add(dir.scale(b1)), 254.0, 254.0, dim(color, b1 / reach))
+                let d = g.at(foot.add(was.scale(a1)), 254.0, 254.0, dim(color, a1 / reach))
+                g.tri(a, b, c, 7 | gfx.ADD | gfx.TWO_SIDED)
+                g.tri(a, c, d, 7 | gfx.ADD | gfx.TWO_SIDED)
+            }
+        }
+        was = dir
+        was_run = run
+    }
+}
+
+const RINGS: [f32; 5] = [0.0, 0.12, 0.35, 0.65, 1.0]
+
+fn dim(c: u32, far: f32) -> u32 {
+    let near = m.clamp01(far * 9.0)
+    let left = 1.0 - far
+    gfx.shade(c, (0.25 + near * 0.75) * (0.12 + left * 0.88))
+}
+
+fn draw_falling_water(mut g: gfx.Gfx, l: lv.Level, time: f32) {
+    for i: u64 in 0..l.nprops.to_u64() {
+        let p = l.props[i]
+        if p.kind != .Fountain || !g.cam.sees(p.at.sub(m.v3(1.3, 0.0, 1.3)), p.at.add(m.v3(1.3, 2.2, 1.3)), 24.0) { continue }
+        for j: i32 in 0..10 {
+            let out = m.heading(j.to_f32() * std.f32.TAU / 10.0 + p.yaw)
+            let was = p.at.add(out.scale(0.6)).add(m.v3(0.0, 1.29, 0.0))
+            for s: i32 in 1..5 {
+                let f = s.to_f32() / 4.0
+                let now = p.at.add(out.scale(0.6 + f * 0.24)).add(m.v3(0.0, 1.29 - f * f * 0.86, 0.0))
+                let shimmer = 0.6 + std.f32.sin(time * 14.0 - f * 7.0 + j.to_f32() * 2.1) * 0.4
+                beam(mut g, was, now, gfx.shade(0xff6c5848, shimmer), 0.09)
+                was = now
+            }
+        }
+        for j: i32 in 0..5 {
+            let t = std.f32.fract(time * 0.9 + j.to_f32() * 0.2)
+            let y = 1.86 + t * 0.5 - t * t * 1.0
+            glow(mut g, p.at.add(m.heading(j.to_f32() * 2.5).scale(t * 0.4)).add(m.v3(0.0, y, 0.0)), 0.22, 0xff5c5048)
+        }
+    }
+}
+
+/// Broken moonlight on the water, where the mirrored moon would stand.
+fn moon_glitter(mut g: gfx.Gfx, l: lv.Level, time: f32) {
+    let d = moon_dir()
+    let eye = g.cam.eye
+    let along = m.v3(d.x, 0.0, d.z).norm()
+    let across = m.v3(along.z, 0.0, -along.x)
+    let far = (eye.y - WATER_LEVEL) * m.v3(d.x, 0.0, d.z).len() / d.y
+    for i: i32 in 0..64 {
+        let spread = m.hash2(i, 1, 200) - 0.5
+        let depth = far * (0.35 + m.hash2(i, 2, 200) * 2.6)
+        let p = m.v3(eye.x, WATER_LEVEL + 0.02, eye.z).add(along.scale(depth)).add(across.scale(spread * depth * 0.3))
+        if l.cell_at(p) != .Water { continue }
+        let wink = std.f32.sin(time * (2.0 + m.hash2(i, 3, 200) * 3.0) + i.to_f32() * 1.9)
+        if wink < 0.0 { continue }
+        let k = wink * (1.0 - spread.abs() * 1.2)
+        let half = 0.05 + m.hash2(i, 4, 200) * 0.12
+        beam(mut g, p.sub(across.scale(half)), p.add(across.scale(half)), gfx.shade(0xffb8c8c0, k * 0.8), 0.05 + depth * 0.003)
+    }
+}

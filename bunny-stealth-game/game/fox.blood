@@ -3,8 +3,8 @@ namespace sim
 const WALK: f32 = 1.35
 const HURRY: f32 = 2.3
 const SPRINT: f32 = 4.5
-const TORCH_REACH: f32 = 8.0
-const TORCH_HALF: f32 = 0.36
+pub const TORCH_REACH: f32 = 8.0
+pub const TORCH_HALF: f32 = 0.36
 const NET_REACH: f32 = 1.75
 
 pub fn Fox.up(f: Fox) -> bool { f.mind != .Dozing && f.mind != .Asleep && f.mind != .Waking }

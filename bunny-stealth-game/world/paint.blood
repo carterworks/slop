@@ -1,0 +1,146 @@
+namespace scene
+
+/// A tile on a texture page. Painting past an edge wraps round, unless the tile is a cutout.
+@derive(Copy)
+pub struct Sheet { pub page: u32, pub u: i32, pub v: i32, pub w: i32, pub h: i32, pub cutout: bool }
+
+pub fn sheet(page: u32, u: i32, v: i32, w: i32, h: i32) -> Sheet { Sheet { page, u, v, w, h, cutout: false } }
+pub fn cutout(page: u32, u: i32, v: i32, w: i32, h: i32) -> Sheet { Sheet { page, u, v, w, h, cutout: true } }
+
+/// The texture area for a patch of the tile. The last texel stays inside, so tiles never bleed.
+pub fn Sheet.patch(s: Sheet, x: i32, y: i32, w: i32, h: i32) -> gfx.Area {
+    gfx.area(s.page, (s.u + x).to_u8(), (s.v + y).to_u8(), (w - 1).to_u8(), (h - 1).to_u8())
+}
+
+pub fn Sheet.whole(s: Sheet) -> gfx.Area { s.patch(0, 0, s.w, s.h) }
+
+/// 0xRRGGBB to the texture's byte order.
+@inline pub fn ink(c: u32) -> u32 { gfx.rgb((c >> 16) & 255, (c >> 8) & 255, c & 255) }
+
+const NOTHING: u64 = 0xffffffff
+
+fn wrap(x: i32, n: i32) -> i32 {
+    let r = x % n
+    if r < 0 { r + n } else { r }
+}
+
+fn Sheet.texel(s: Sheet, x: i32, y: i32) -> u64 {
+    if s.cutout && (x < 0 || y < 0 || x >= s.w || y >= s.h) { return NOTHING }
+    s.page.to_u64() * 65536 + ((s.v + wrap(y, s.h)) * 256 + s.u + wrap(x, s.w)).to_u64()
+}
+
+fn put(mut g: gfx.Gfx, s: Sheet, x: i32, y: i32, c: u32) {
+    let i = s.texel(x, y)
+    if i != NOTHING { g.tex[i] = c }
+}
+
+fn peek(g: gfx.Gfx, s: Sheet, x: i32, y: i32) -> u32 {
+    let i = s.texel(x, y)
+    if i == NOTHING { 0 } else { g.tex[i] }
+}
+
+/// Multiplies what is already painted.
+fn tone(mut g: gfx.Gfx, s: Sheet, x: i32, y: i32, k: f32) {
+    let c = peek(g, s, x, y)
+    if c >> 24 != 0 { put(mut g, s, x, y, gfx.shade(c, k)) }
+}
+
+fn rub(mut g: gfx.Gfx, s: Sheet, x: i32, y: i32, c: u32, t: f32) {
+    let under = peek(g, s, x, y)
+    if under >> 24 != 0 { put(mut g, s, x, y, gfx.blend(under, c, m.clamp01(t))) }
+}
+
+fn wipe(mut g: gfx.Gfx, s: Sheet, c: u32) {
+    for y: i32 in 0..s.h {
+        for x: i32 in 0..s.w { put(mut g, s, x, y, c) }
+    }
+}
+
+const DITHER: [f32; 16] = [
+    0.0, 0.5, 0.125, 0.625, 0.75, 0.25, 0.875, 0.375, 0.1875, 0.6875, 0.0625, 0.5625, 0.9375, 0.4375, 0.8125, 0.3125,
+]
+
+/// A palette entry for `t` in 0..1, dithered between neighbours.
+fn ramp(colors: [u32], t: f32, x: i32, y: i32) -> u32 {
+    let last = colors.len() - 1
+    let k = m.clamp01(t) * last.to_f32() + DITHER[(((y & 3) << 2) | (x & 3)).to_u64()]
+    ink(colors[std.num.min(k.to_u64(), last)])
+}
+
+fn any_of(colors: [u32], mut r: m.Rng) -> u32 { ink(colors[(r.next() % colors.len().to_u32()).to_u64()]) }
+
+/// Smooth noise in 0..1 with features `size` texels wide. It tiles when `size` divides the sheet.
+fn cloudy(s: Sheet, x: i32, y: i32, size: i32, seed: u32) -> f32 {
+    let (x, y) = (wrap(x, s.w), wrap(y, s.h))
+    let (nx, ny) = (std.num.max(s.w / size, 1), std.num.max(s.h / size, 1))
+    let (ix, iy) = (x / size, y / size)
+    let fx = m.smooth((x % size).to_f32() / size.to_f32())
+    let fy = m.smooth((y % size).to_f32() / size.to_f32())
+    let top = m.mix(m.hash2(ix % nx, iy % ny, seed), m.hash2((ix + 1) % nx, iy % ny, seed), fx)
+    let bottom = m.mix(m.hash2(ix % nx, (iy + 1) % ny, seed), m.hash2((ix + 1) % nx, (iy + 1) % ny, seed), fx)
+    m.mix(top, bottom, fy)
+}
+
+fn grit(x: i32, y: i32, seed: u32) -> f32 { m.hash2(x, y, seed) }
+
+/// A straight stroke fading from one colour to another.
+fn stroke(mut g: gfx.Gfx, s: Sheet, x0: f32, y0: f32, x1: f32, y1: f32, from: u32, to: u32) {
+    let n = std.f32.max(std.f32.max((x1 - x0).abs(), (y1 - y0).abs()).ceil(), 1.0)
+    let i = 0.0f32
+    while i <= n {
+        let t = i / n
+        put(mut g, s, m.mix(x0, x1, t).floor().to_i32(), m.mix(y0, y1, t).floor().to_i32(), gfx.blend(from, to, t))
+        i += 1.0
+    }
+}
+
+/// A rounded lump lit from the upper left, with a dark rim beneath it.
+fn stone(mut g: gfx.Gfx, s: Sheet, cx: f32, cy: f32, rx: f32, ry: f32, c: u32) {
+    let y = (cy - ry - 1.0).floor().to_i32()
+    while y.to_f32() <= cy + ry + 1.0 {
+        let x = (cx - rx - 1.0).floor().to_i32()
+        while x.to_f32() <= cx + rx + 1.0 {
+            let dx = (x.to_f32() + 0.5 - cx) / rx
+            let dy = (y.to_f32() + 0.5 - cy) / ry
+            let d = dx * dx + dy * dy
+            if d < 1.0 {
+                put(mut g, s, x, y, gfx.shade(c, 0.95 - dx * 0.22 - dy * 0.38))
+            } else if d < 1.9 && dy > 0.0 {
+                tone(mut g, s, x, y, 0.72)
+            }
+            x += 1
+        }
+        y += 1
+    }
+}
+
+/// A pointed leaf with a pale midrib, one half in shade.
+fn leaf(mut g: gfx.Gfx, s: Sheet, cx: f32, cy: f32, long: f32, wide: f32, turn: f32, c: u32) {
+    let (sn, cs) = std.f32.sin_cos(turn)
+    let r = std.f32.max(long, wide).ceil().to_i32()
+    for j: i32 in -r..r + 1 {
+        for i: i32 in -r..r + 1 {
+            let along = (i.to_f32() * cs + j.to_f32() * sn) / long
+            let across = (j.to_f32() * cs - i.to_f32() * sn) / wide
+            if along.abs() <= 1.0 && across.abs() <= (1.0 - along * along) {
+                let rib = if across.abs() * wide < 0.5 { 1.22f32 } else { 1.0 }
+                let k = (if across > 0.0 { 0.76f32 } else { 1.0 }) * rib * (0.92 + along * 0.12)
+                put(mut g, s, cx.floor().to_i32() + i, cy.floor().to_i32() + j, gfx.shade(c, k))
+            }
+        }
+    }
+}
+
+/// A cut block: mottled face, lit top and left arris, dark bottom and right.
+fn ashlar(mut g: gfx.Gfx, s: Sheet, x0: i32, y0: i32, w: i32, h: i32, c: u32, seed: u32) {
+    let own = 0.86 + m.hash2(x0, y0, seed) * 0.26
+    for y: i32 in y0..y0 + h {
+        for x: i32 in x0..x0 + w {
+            let k = own * (0.86 + cloudy(s, x, y, 4, seed + 1) * 0.2 + grit(x, y, seed + 2) * 0.1)
+            if grit(x, y, seed + 3) > 0.965 { k *= 0.72 }
+            if y == y0 || x == x0 { k *= 1.2 }
+            if y == y0 + h - 1 || x == x0 + w - 1 { k *= 0.66 }
+            put(mut g, s, x, y, gfx.shade(c, k))
+        }
+    }
+}
