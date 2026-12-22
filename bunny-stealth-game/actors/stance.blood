@@ -250,10 +250,10 @@ fn lowest_ball(bones: [m.Xf; 24]) -> f32 { std.f32.min(bones[LEG_R + 3].p.y, bon
 test "someone is always standing on the ground" {
     for i: u64 in 0..20 {
         let t = i.to_f32() / 20.0
-        for move_ in [BunnyMove.Idle, .Walk, .Crouch, .Sneak, .Land, .Thump, .Throw, .Pick, .Arrange, .Drag, .Eat, .Hurt] {
+        for move_ in [BunnyMove.Idle, .Walk, .Crouch, .Sneak, .Land, .Thump, .Throw, .Pick, .Arrange, .Drag, .Eat, .Wriggle] {
             assert (lowest_ball(bunny_bones(bunny_pose(move_, t), m.IDENT)) - 0.025).abs() < 0.03
         }
-        for move_ in [FoxMove.Idle, .Walk, .Look, .Aim, .Shoot, .Radio] {
+        for move_ in [FoxMove.Idle, .Walk, .Look, .Ready, .Swing, .Radio] {
             assert (lowest_ball(fox_bones(fox_pose(move_, t), m.IDENT)) - 0.035).abs() < 0.03
         }
     }

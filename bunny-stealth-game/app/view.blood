@@ -7,8 +7,8 @@ const GOGGLES_DOWN: u32 = 8
 
 /// The model viewer's catalogue: a name, then its animations.
 const SHELF: [str; 9] = [
-    "bunny|idle|walk|run|crouch|sneak|leap|land|kick|thump|throw|pick|arrange|drag|eat|hurt|down",
-    "fox|idle|walk|run|look|aim|shoot|radio|startle|kicked|asleep|wake|dragged",
+    "bunny|idle|walk|run|crouch|sneak|leap|land|puff|thump|throw|pick|arrange|drag|eat|wriggle|caught",
+    "fox|idle|walk|run|look|ready|swing|radio|startle|doze|asleep|wake|dragged",
     "flower|red|yellow|blue|white|violet",
     "vase|empty|red|yellow|blue|white|violet",
     "sandwich",
@@ -19,12 +19,12 @@ const SHELF: [str; 9] = [
 ]
 
 const BUNNY_MOVES: [cast.BunnyMove; 16] = [
-    .Idle, .Walk, .Run, .Crouch, .Sneak, .Leap, .Land, .Kick,
-    .Thump, .Throw, .Pick, .Arrange, .Drag, .Eat, .Hurt, .Down,
+    .Idle, .Walk, .Run, .Crouch, .Sneak, .Leap, .Land, .Puff,
+    .Thump, .Throw, .Pick, .Arrange, .Drag, .Eat, .Wriggle, .Caught,
 ]
 
 const FOX_MOVES: [cast.FoxMove; 12] = [
-    .Idle, .Walk, .Run, .Look, .Aim, .Shoot, .Radio, .Startle, .Kicked, .Asleep, .Wake, .Dragged,
+    .Idle, .Walk, .Run, .Look, .Ready, .Swing, .Radio, .Startle, .Doze, .Asleep, .Wake, .Dragged,
 ]
 
 const THINGS: [scene.Thing; 7] = [.Flower, .Vase, .Sandwich, .SpyCam, .Emitter, .Pebble, .Exit]

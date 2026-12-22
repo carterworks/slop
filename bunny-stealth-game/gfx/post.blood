@@ -17,7 +17,7 @@ pub fn Gfx.finish(mut g: Gfx) {
     let fb = ((look.fog >> 16) & 255).to_i32()
     let inv_span = 256.0 / std.f32.max(look.fog_far - look.fog_near, 0.01)
     let nv = (m.clamp01(look.night_vision) * 256.0).to_i32()
-    let red = (m.clamp01(look.red) * 256.0).to_i32()
+    let flash = (m.clamp01(look.flash) * 256.0).to_i32()
     let keep = ((1.0 - m.clamp01(look.fade)) * 256.0).to_i32()
     let noise = look.grain | 1
     for y: u64 in 0..H {
@@ -47,10 +47,10 @@ pub fn Gfx.finish(mut g: Gfx) {
                 gr += (scan - gr) * nv >> 8
                 b += ((scan * 72 >> 8) - b) * nv >> 8
             }
-            if red > 0 {
-                r += (std.num.min(r + 40, 255) - r) * red >> 8
-                gr -= gr * red >> 9
-                b -= b * red >> 9
+            if flash > 0 {
+                r += (230 - r) * flash >> 8
+                gr += (235 - gr) * flash >> 8
+                b += (240 - b) * flash >> 8
             }
             let d = BAYER[((y & 3) << 2) | (x & 3)]
             g.fb[i] = rgb(to15(r * keep >> 8, d), to15(gr * keep >> 8, d), to15(b * keep >> 8, d))

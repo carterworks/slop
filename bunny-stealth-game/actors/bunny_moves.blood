@@ -41,15 +41,15 @@ pub fn bunny_pose(move_: BunnyMove, t: f32) -> Pose {
         .Sneak => bunny_sneak(t),
         .Leap => play(LEAP, t),
         .Land => play(LAND, t),
-        .Kick => play(KICK, t),
+        .Puff => play(KICK, t),
         .Thump => play(THUMP, t),
         .Throw => play(THROW, t),
         .Pick => play(PICK, t),
         .Arrange => bunny_arrange(t),
         .Drag => bunny_drag(t),
         .Eat => bunny_eat(t),
-        .Hurt => play(HURT, t),
-        .Down => play(DOWN, t),
+        .Wriggle => play(HURT, t),
+        .Caught => play(DOWN, t),
     }
     let p = s.solve(BUNNY_RIG)
     p.turn[EAR_TIP_R] = s.tips
