@@ -7,6 +7,7 @@ on:
     paths: ["gbsp/**", ".github/workflows/gbsp.yml"]
   pull_request:
     paths: ["gbsp/**", ".github/workflows/gbsp.yml"]
+  workflow_dispatch:
 
 permissions:
   contents: read
