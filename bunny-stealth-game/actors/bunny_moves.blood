@@ -466,19 +466,29 @@ const DOWN: [Key; 6] = [
     } },
     Key { t: 0.68, ease: .Strike, to: FALLEN },
     Key { t: 0.78, ease: .Settle, to: Stance {
-        head: m.V3 { x: 0.12, y: 0.45, z: 0.0 }, ears: m.V3 { x: 0.15, y: 0.0, z: -0.5 }, tips: m.V3 { x: 0.35, y: 0.0, z: 0.0 },
+        head: m.V3 { x: 0.12, y: 0.45, z: 0.0 }, ears: m.V3 { x: 0.3, y: 0.0, z: -0.5 }, tips: m.V3 { x: 0.35, y: 0.0, z: 0.0 },
         hand_l: Grip { at: m.V3 { x: -0.27, y: 0.2, z: 0.03 }, elbow: 1.0 }, ..FALLEN
     } },
     Key { t: 1.0, ease: .Strike, to: FALLEN },
 ]
 
 const FALLEN: Stance = Stance {
-    at: m.V3 { x: 0.0, y: -0.325, z: -0.05 },
+    at: m.V3 { x: 0.0, y: -0.29, z: -0.05 },
     hips: m.V3 { x: -1.5, y: 0.0, z: 0.1 }, spine: m.V3 { x: -0.06, y: 0.0, z: 0.0 },
     chest: m.V3 { x: 0.0, y: 0.0, z: 0.05 }, head: m.V3 { x: -0.05, y: 0.6, z: 0.0 },
-    ears: m.V3 { x: -0.02, y: 0.0, z: -0.45 }, tips: m.V3 { x: -0.1, y: 0.0, z: 0.0 },
+    ears: m.V3 { x: 0.12, y: 0.0, z: -0.45 }, tips: m.V3 { x: 0.0, y: 0.0, z: 0.0 },
     foot_r: Foot { at: m.V3 { x: 0.12, y: 0.0, z: 0.28 }, yaw: 0.7, pitch: -1.2, knee: 0.3 },
     foot_l: Foot { at: m.V3 { x: -0.12, y: 0.0, z: 0.08 }, yaw: -0.2, knee: 0.3 },
     hand_r: Grip { at: m.V3 { x: 0.29, y: 0.02, z: -0.05 }, elbow: 1.0 },
     hand_l: Grip { at: m.V3 { x: -0.24, y: 0.25, z: -0.05 }, elbow: 1.0 },
+}
+
+test "a crouching bunny hides behind a planter" {
+    for i: u64 in 0..32 {
+        let bones = bunny_bones(bunny_pose(.Crouch, i.to_f32() * 0.2), m.IDENT)
+        let crown = bones[HEAD].point(m.v3(0.0, 0.278, -0.02)).y
+        let lens = bones[GOGGLES].point(m.v3(0.0, 0.075, 0.18)).y
+        let ear = bones[EAR_TIP_L].point(m.v3(0.0, 0.215, 0.0)).y
+        assert std.f32.max(crown, std.f32.max(lens, ear)) < 0.85
+    }
 }

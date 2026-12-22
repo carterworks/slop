@@ -39,6 +39,10 @@ pub struct Stance {
     pub foot_l: Foot
     pub hand_r: Grip
     pub hand_l: Grip
+    /// The rifle's grip and aim. `carry` 1 makes the right hand follow it, `both` the left hand too.
+    pub gun: Grip = Grip { at: m.ZERO }
+    pub carry: f32 = 0.0
+    pub both: f32 = 0.0
 }
 
 fn Foot.lerp(a: Foot, b: Foot, t: f32) -> Foot {
@@ -69,6 +73,9 @@ pub fn Stance.lerp(a: Stance, b: Stance, t: f32) -> Stance {
         foot_l: a.foot_l.lerp(b.foot_l, t),
         hand_r: a.hand_r.lerp(b.hand_r, t),
         hand_l: a.hand_l.lerp(b.hand_l, t),
+        gun: a.gun.lerp(b.gun, t),
+        carry: m.mix(a.carry, b.carry, t),
+        both: m.mix(a.both, b.both, t),
     }
 }
 
@@ -240,7 +247,7 @@ pub fn Stance.mirrored(s: Stance) -> Stance {
         at: across(s.at), hips: turned_over(s.hips), spine: turned_over(s.spine), chest: turned_over(s.chest),
         head: turned_over(s.head), tail: turned_over(s.tail), ears: s.ears, tips: s.tips,
         foot_r: s.foot_l.mirrored(), foot_l: s.foot_r.mirrored(),
-        hand_r: s.hand_l.mirrored(), hand_l: s.hand_r.mirrored(),
+        hand_r: s.hand_l.mirrored(), hand_l: s.hand_r.mirrored(), gun: s.gun, carry: s.carry, both: s.both,
     }
 }
 
@@ -248,3 +255,17 @@ fn across(v: m.V3) -> m.V3 { m.v3(-v.x, v.y, v.z) }
 fn turned_over(t: m.V3) -> m.V3 { m.v3(t.x, -t.y, -t.z) }
 fn Foot.mirrored(f: Foot) -> Foot { Foot { at: across(f.at), yaw: -f.yaw, ..f } }
 fn Grip.mirrored(g: Grip) -> Grip { Grip { at: across(g.at), turn: turned_over(g.turn), ..g } }
+
+fn lowest_ball(bones: [m.Xf; 24]) -> f32 { std.f32.min(bones[LEG_R + 3].p.y, bones[LEG_L + 3].p.y) }
+
+test "someone is always standing on the ground" {
+    for i: u64 in 0..20 {
+        let t = i.to_f32() / 20.0
+        for move_ in [BunnyMove.Idle, .Walk, .Crouch, .Sneak, .Land, .Thump, .Throw, .Pick, .Arrange, .Drag, .Eat, .Hurt] {
+            assert (lowest_ball(bunny_bones(bunny_pose(move_, t), m.IDENT)) - 0.025).abs() < 0.03
+        }
+        for move_ in [FoxMove.Idle, .Walk, .Look, .Aim, .Shoot, .Radio] {
+            assert (lowest_ball(fox_bones(fox_pose(move_, t), m.IDENT)) - 0.035).abs() < 0.03
+        }
+    }
+}
