@@ -139,7 +139,12 @@ fn App.draw_world(mut a: App, dt: f32) {
     a.stage.bunny = a.stage.bunny.mix(goal, 1.0 - std.f32.exp(-quick * dt))
     a.stage.visor = m.damp(a.stage.visor, if b.goggles { 1.0 } else { 0.0 }, 12.0, dt)
     a.stage.ears = m.damp(a.stage.ears, a.perk(), 8.0, dt)
-    if a.game.cam.eye.sub(b.chest()).len() < 0.75 { return }
+    if a.game.cam.eye.sub(b.chest()).len() > 0.75 { a.draw_bunny() }
+    a.draw_effects()
+}
+
+fn App.draw_bunny(mut a: App) {
+    let b = a.game.bunny
     let pose = a.stage.bunny
     cast.bunny_goggles(mut pose, a.stage.visor)
     if !b.busy() && b.grounded { cast.bunny_ears(mut pose, a.stage.ears) }

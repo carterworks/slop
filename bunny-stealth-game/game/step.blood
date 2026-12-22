@@ -1,7 +1,7 @@
 namespace sim
 
-const EYE_REACH: f32 = 10.0
-const EYE_HALF: f32 = 0.42
+pub const EYE_REACH: f32 = 10.0
+pub const EYE_HALF: f32 = 0.42
 
 pub const ALERT_HOLD: f32 = 7.0
 pub const EVADE_FOR: f32 = 18.0

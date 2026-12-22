@@ -1,0 +1,97 @@
+namespace app
+
+/// A garden, a glasshouse and a manor with one of everything, for judging whole scenes.
+const DEMO: str = """
+HHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHH
+H....,,,......H^^^^H......,,.....H
+H....,,,......H^^^^H..hh..,,..hh.H
+H....,,,......o....H..hh..,,..hh.H
+H.hhh,,,hhh...H....H......,,.....H
+H....,,,......HHHoHH..hh..,,..hh.H
+H....,,,..............hh..,,..hh.H
+H.hhh,,,hhh...............,,.....H
+H....,,,..................,,.....H
+H,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,H
+H,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,H
+H....,,,......~~~~~~......,,.....H
+H.^^.,,,.....~~~~~~~~.....,,..cc.H
+H.^^.,,,.....~~~~~~~~.....,,..cc.H
+H.^^.,,,.....~~~~~~~~.....,,.....H
+H.^^.,,,......~~~~~~......,,.....H
+H....,,,..................,,.....H
+HFFFF,,,FFFFFFFFHHHHoHHHHH,,HHHHHH
+H....,,,........H........,,,.....H
+H...,,,,,.......H........,,,.....H
+##########::######.GGGGGGG,GGGGGGG
+#::::::::::::::::#.G.....,,......G
+#::------------::#.G.^^..,,..hhh.G
+#::------------::#.G.^^..,,..hhh.G
+#::--::::::::--::#.G.....,,......G
+#::--::hhhh::--::o.G,,,,,,,,,,,,,G
+#::--::::::::--::#.G.....,,......G
+#::------------::#.G.hhh.,,...c..G
+#::------------::#.G.hhh.,,......G
+#::::::::::::::::#.G.....,,......G
+##################.GGGGGGGGGGGGGGG
+"""
+
+const SODIUM: m.V3 = m.V3 { x: 1.9, y: 1.25, z: 0.55 }
+const LANTERN: m.V3 = m.V3 { x: 1.7, y: 1.2, z: 0.62 }
+
+fn demo_lamp(mut l: lv.Level, kind: lv.LampKind, x: f32, y: f32, z: f32, yaw: f32, color: m.V3, reach: f32) {
+    l.add_lamp(lv.Lamp { at: m.v3(x, y, z), color, reach, on: true, kind, yaw })
+}
+
+fn demo_level() -> lv.Level {
+    let l = lv.EMPTY
+    l.set_cells(DEMO)
+    demo_lamp(mut l, .Post, 4.5, 2.6, 8.5, 0.0, SODIUM, 8.5)
+    demo_lamp(mut l, .Post, 24.5, 2.6, 8.5, 0.0, SODIUM, 8.5)
+    demo_lamp(mut l, .Post, 8.5, 2.6, 16.4, 0.0, SODIUM, 7.5)
+    demo_lamp(mut l, .Wall, 8.5, 2.1, 19.75, std.f32.PI, LANTERN, 6.5)
+    demo_lamp(mut l, .Wall, 13.5, 2.1, 19.75, std.f32.PI, LANTERN, 6.5)
+    demo_lamp(mut l, .Hanging, 6.0, 2.5, 25.5, 0.0, LANTERN, 7.0)
+    demo_lamp(mut l, .Hanging, 12.0, 2.5, 25.5, 0.0, LANTERN, 7.0)
+    demo_lamp(mut l, .Flood, 31.5, 2.8, 21.5, -2.4, m.v3(1.5, 1.7, 1.9), 10.0)
+    demo_lamp(mut l, .Hanging, 26.0, 2.5, 27.0, 0.0, m.v3(1.0, 1.5, 0.8), 6.0)
+    l.lamps[8].on = false
+    let props: [(lv.PropKind, f32, f32, f32); 17] = [
+        (.Tree, 11.5, 2.0, 0.0), (.Tree, 21.0, 7.5, 2.0), (.Tree, 11.0, 13.5, 4.0),
+        (.Topiary, 3.0, 2.0, 0.6), (.Topiary, 10.0, 6.0, -0.5),
+        (.Statue, 24.0, 2.0, 0.0), (.Statue, 29.0, 6.5, -0.8),
+        (.Fountain, 17.0, 13.5, 0.0), (.Bench, 9.5, 11.5, 3.14), (.Bench, 23.5, 13.5, -1.57),
+        (.Barrow, 31.0, 11.4, 0.7), (.Urn, 4.4, 17.8, 0.0), (.Urn, 8.6, 17.8, 0.0), (.Gnome, 3.0, 18.8, 0.8),
+        (.Painting, 5.5, 21.0, 0.0), (.Column, 3.5, 25.5, 0.0), (.Column, 13.5, 25.5, 0.0),
+    ]
+    for p in props { l.add_prop(p.0, m.v3(p.1, if p.0 == .Painting { 1.7 } else { 0.0 }, p.2), p.3) }
+    l
+}
+
+/// Draws the demo level from any eye. `flags` as in `app_view`.
+@export("app_stage") pub fn app_stage(
+    mut a: App, ex: f32, ey: f32, ez: f32, tx: f32, ty: f32, tz: f32, time: f32, flags: u32,
+) -> u32 {
+    let l = demo_level()
+    if a.kit.nchunks == 0 { a.kit.load(mut a.gfx, l) }
+    a.gfx.cam = gfx.look_at(m.v3(ex, ey, ez), m.v3(tx, ty, tz), 1.5)
+    a.gfx.look = gfx.Look {
+        fog: 0xff2c1c12,
+        fog_near: 9.0,
+        fog_far: 36.0,
+        night_vision: if flags & NIGHT != 0 { 1.0 } else { 0.0 },
+        grain: a.gfx.look.grain,
+        ..gfx.PLAIN_LOOK
+    }
+    a.gfx.nspots = 0
+    a.gfx.clear(a.gfx.look.fog)
+    a.kit.draw(mut a.gfx, l, time)
+    a.gfx.finish()
+    a.gfx.tris_drawn
+}
+
+@export("app_stage_light") pub fn app_stage_light(mut a: App, lamp: u32, on: bool) {
+    let l = demo_level()
+    l.lamps[lamp.to_u64()].on = on
+    let was = l.lamps[lamp.to_u64()]
+    a.kit.relight_near(mut a.gfx, l, was.at, was.reach)
+}
