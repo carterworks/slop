@@ -179,10 +179,10 @@ fn statue(mut g: gfx.Gfx, mut pen: gfx.Pen) {
     loft_at(mut g, mut pen, at(0.0, 1.05, 0.24).rx(1.42), 0xffb4b4b0, [
         r4(0.27, 0.028, 0.026, 0.0), r4(0.2, 0.045, 0.045, 0.3), r4(0.0, 0.11, 0.11, 1.0),
     ], 7, small)
-    for i: i32 in 0..6 {
-        let a = 2.9 - i.to_f32() * 0.5
-        let fat = 0.07 + std.f32.sin(i.to_f32() * 0.55 + 0.4) * 0.06
-        egg(mut g, mut pen, at(std.f32.sin(a) * 0.3, 0.09, std.f32.cos(a) * 0.36 - 0.02).ry(a + 1.5708).rx(1.5708), 0xffa0a0a0, m.v3(fat, 0.17, fat), 6, small)
+    for i: i32 in 0..9 {
+        let a = 2.9 - i.to_f32() * 0.3
+        let fat = 0.05 + std.f32.sin((i + 1).to_f32() * 0.33) * 0.075
+        egg(mut g, mut pen, at(std.f32.sin(a) * 0.3, fat, std.f32.cos(a) * 0.36 - 0.02).ry(a + 1.5708).rx(1.5708), 0xff989898, m.v3(fat, 0.15, fat), 5, small)
     }
     pen.xf = keep
 }

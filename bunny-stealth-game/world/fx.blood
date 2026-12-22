@@ -38,7 +38,8 @@ fn ground_quad(mut g: gfx.Gfx, at: m.V3, half: f32, s: Sheet, color: u32, bits: 
 pub fn beam(mut g: gfx.Gfx, from: m.V3, to: m.V3, color: u32, width: f32) {
     let side = to.sub(from).cross(g.cam.eye.sub(from.lerp(to, 0.5))).norm().scale(width * 0.5)
     let dark: u32 = 0xff000000
-    let core = gfx.blend(color, 0xffffffff, 0.35)
+    let bright = std.num.max(color & 255, std.num.max((color >> 8) & 255, (color >> 16) & 255)).to_f32() / 255.0
+    let core = gfx.blend(color, gfx.shade(0xffffffff, bright), 0.18)
     for s in [side, side.scale(-1.0)] {
         let a = g.at(from.add(s), 254.0, 254.0, dark)
         let b = g.at(to.add(s), 254.0, 254.0, dark)
@@ -113,9 +114,11 @@ pub fn pool(mut g: gfx.Gfx, l: lv.Level, at: m.V3, yaw: f32, half_angle: f32, re
     if !g.cam.sees(foot.sub(m.v3(reach, 0.1, reach)), foot.add(m.v3(reach, 0.1, reach)), FAR) { return }
     let was = m.ZERO
     let was_run = 0.0f32
+    let was_hue = color
     for i: i32 in 0..SLICES + 1 {
         let f = i.to_f32() / SLICES.to_f32() * 2.0 - 1.0
         let dir = m.heading(yaw + f * half_angle)
+        let hue = gfx.shade(color, 1.0 - f * f * 0.45)
         let run = open_run(l, at, dir, reach)
         if i > 0 {
             for ring: i32 in 0..4 {
@@ -123,15 +126,16 @@ pub fn pool(mut g: gfx.Gfx, l: lv.Level, at: m.V3, yaw: f32, half_angle: f32, re
                 if r0 >= was_run && r0 >= run { break }
                 let (a0, a1) = (std.f32.min(r0, was_run), std.f32.min(r1, was_run))
                 let (b0, b1) = (std.f32.min(r0, run), std.f32.min(r1, run))
-                let a = g.at(foot.add(was.scale(a0)), 254.0, 254.0, dim(color, a0 / reach))
-                let b = g.at(foot.add(dir.scale(b0)), 254.0, 254.0, dim(color, b0 / reach))
-                let c = g.at(foot.add(dir.scale(b1)), 254.0, 254.0, dim(color, b1 / reach))
-                let d = g.at(foot.add(was.scale(a1)), 254.0, 254.0, dim(color, a1 / reach))
+                let a = g.at(foot.add(was.scale(a0)), 254.0, 254.0, dim(was_hue, a0 / reach))
+                let b = g.at(foot.add(dir.scale(b0)), 254.0, 254.0, dim(hue, b0 / reach))
+                let c = g.at(foot.add(dir.scale(b1)), 254.0, 254.0, dim(hue, b1 / reach))
+                let d = g.at(foot.add(was.scale(a1)), 254.0, 254.0, dim(was_hue, a1 / reach))
                 g.tri(a, b, c, 7 | gfx.ADD | gfx.TWO_SIDED)
                 g.tri(a, c, d, 7 | gfx.ADD | gfx.TWO_SIDED)
             }
         }
         was = dir
+        was_hue = hue
         was_run = run
     }
 }
@@ -141,7 +145,7 @@ const RINGS: [f32; 5] = [0.0, 0.12, 0.35, 0.65, 1.0]
 fn dim(c: u32, far: f32) -> u32 {
     let near = m.clamp01(far * 9.0)
     let left = 1.0 - far
-    gfx.shade(c, (0.25 + near * 0.75) * (0.12 + left * 0.88))
+    gfx.shade(c, (0.25 + near * 0.75) * (0.14 + left * left * 0.6))
 }
 
 fn draw_falling_water(mut g: gfx.Gfx, l: lv.Level, time: f32) {

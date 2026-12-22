@@ -117,7 +117,7 @@ fn paint_marble(mut g: gfx.Gfx) {
             let vein = std.f32.sin((x.to_f32() * 0.5 + y.to_f32() * 0.8 + bend * 1.6) * 0.42 + cx.to_f32()).abs()
             let cloud = cloudy(MARBLE, x, y, 8, 61) * 0.3
             let c = if pale {
-                ramp([0x8c8a8a, 0xb4b0a8, 0xcfcabe, 0xe0dccf, 0xece8dc], vein * 1.4 + cloud - 0.1, x, y)
+                ramp([0x747272, 0x989488, 0xb0ab9e, 0xc0bbad, 0xccc7b8], vein * 1.4 + cloud - 0.1, x, y)
             } else {
                 ramp([0x6c6a78, 0x3c3a46, 0x2a2832, 0x22202a, 0x1c1a22], vein * 2.2 + cloud, x, y)
             }

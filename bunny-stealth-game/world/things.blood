@@ -94,16 +94,16 @@ fn vase(mut g: gfx.Gfx, mut pen: gfx.Pen) {
 /// Half a sandwich, cut corner to corner. The long cut face shows the egg and looks toward +z.
 fn sandwich(mut g: gfx.Gfx, mut pen: gfx.Pen) {
     let keep = pen.xf
-    pen.xf = keep.mul(at(0.0, 0.05, 0.02).rx(-0.42))
-    let (a, b, c) = (m.v3(0.3, 0.0, 0.13), m.v3(-0.3, 0.0, 0.13), m.v3(0.0, 0.0, -0.19))
+    pen.xf = keep.mul(at(0.0, 0.03, 0.02))
+    let (a, b, c) = (m.v3(0.34, 0.0, 0.14), m.v3(-0.34, 0.0, 0.14), m.v3(0.0, 0.0, -0.22))
     let up = m.v3(0.0, 0.19, 0.0)
-    pen.tint = 0xffa0a0a0
+    pen.tint = 0xff888888
     g.quad(mut pen, a.add(up), b.add(up), b, a, FILLING.whole())
     g.quad(mut pen, b.add(up), c.add(up), c, b, CRUST.patch(0, 0, 32, 16))
     g.quad(mut pen, c.add(up), a.add(up), a, c, CRUST.patch(0, 0, 32, 16))
-    g.tri3(mut pen, c.add(up), a.add(up), b.add(up), BREAD.whole())
+    g.tri3(mut pen, c.add(up), b.add(up), a.add(up), BREAD.whole())
     pen.xf = keep
-    loft_at(mut g, mut pen, m.IDENT, 0xff707478, [r4(0.012, 0.02, 0.02, 0.0), r4(0.012, 0.25, 0.25, 0.3), r4(0.035, 0.34, 0.34, 0.5).tinted(0xff808488), r4(0.0, 0.2, 0.2, 1.0)], 10, gfx.PLAIN)
+    loft_at(mut g, mut pen, m.IDENT, 0xff485058, [r4(0.012, 0.02, 0.02, 0.0), r4(0.012, 0.25, 0.25, 0.3), r4(0.035, 0.34, 0.34, 0.5).tinted(0xff606870), r4(0.0, 0.2, 0.2, 1.0)], 10, gfx.PLAIN)
 }
 
 /// Pivots about its origin, which sits where the arm meets the body. The lens looks along +z.

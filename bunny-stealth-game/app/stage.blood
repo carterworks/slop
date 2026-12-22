@@ -102,7 +102,7 @@ fn demo_things(mut a: App, l: lv.Level, time: f32) {
     mut a: App, ex: f32, ey: f32, ez: f32, tx: f32, ty: f32, tz: f32, time: f32, flags: u32,
 ) -> u32 {
     let l = demo_level()
-    if a.kit.nchunks == 0 { a.kit.load(mut a.gfx, l) }
+    if !a.kit.holds(l) { a.kit.load(mut a.gfx, l) }
     a.gfx.cam = gfx.look_at(m.v3(ex, ey, ez), m.v3(tx, ty, tz), 1.5)
     a.gfx.look = gfx.Look {
         fog: 0xff2c1c12,
