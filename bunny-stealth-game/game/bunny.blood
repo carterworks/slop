@@ -3,7 +3,7 @@ namespace sim
 pub const RADIUS: f32 = 0.28
 pub const GRAVITY: f32 = 17.0
 const RUN: f32 = 5.0
-const CREEP: f32 = 1.9
+const CREEP: f32 = 1.75
 const HAUL: f32 = 1.5
 
 pub fn Bunny.height(b: Bunny) -> f32 { if b.low { 0.8 } else { 1.05 } }
@@ -178,6 +178,7 @@ fn Game.step_ground(mut g: Game, input: Input, dir: m.V3, push: f32, dt: f32) {
 
     if input.hit & KICK != 0 && b.drag < 0 {
         g.bunny.start(.Kick)
+        g.bunny.act_t = 0.11
         g.kick()
     } else if input.hit & THUMP != 0 && b.drag < 0 {
         g.bunny.start(.Thump)
@@ -207,7 +208,7 @@ pub fn Game.eat(mut g: Game) {
 fn Game.footfall(mut g: Game, dt: f32) {
     let b = g.bunny
     if b.speed < 0.3 { return }
-    let length = if b.low || b.drag >= 0 { 1.1f32 } else { 2.1 }
+    let length = if b.drag >= 0 { 0.7f32 } else if b.low { 0.72 } else { 1.75 }
     let was = b.stride
     b.stride += b.speed * dt / length
     let cell = g.level.cell_at(b.at)
@@ -413,7 +414,7 @@ fn Game.step_touch(mut g: Game, input: Input) {
     let b = g.bunny
     if b.drag >= 0 {
         let i = b.drag.to_u64()
-        let hold = b.at.add(m.heading(b.yaw).scale(0.95))
+        let hold = b.at.add(m.heading(b.yaw).scale(1.16))
         g.foxes[i].at = m.v3(hold.x, 0.0, hold.z)
         g.foxes[i].yaw = b.yaw
         g.foxes[i].cycle = b.stride

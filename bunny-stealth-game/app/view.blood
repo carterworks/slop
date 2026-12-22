@@ -3,6 +3,7 @@ namespace app
 const NIGHT: u32 = 1
 const WIRE: u32 = 2
 const DARK: u32 = 4
+const GOGGLES_DOWN: u32 = 8
 
 /// The model viewer's catalogue: a name, then its animations.
 const SHELF: [str; 9] = [
@@ -56,6 +57,7 @@ const THINGS: [scene.Thing; 7] = [.Flower, .Vase, .Sandwich, .SpyCam, .Emitter, 
     match item {
         0 => {
             let p = cast.bunny_pose(BUNNY_MOVES[(anim % 16).to_u64()], t)
+            if flags & (NIGHT | GOGGLES_DOWN) != 0 { cast.bunny_goggles(mut p, 1.0) }
             a.gfx.draw(a.bunny, cast.bunny_bones(p, m.IDENT), light)
         }
         1 => {

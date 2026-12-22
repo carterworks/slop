@@ -119,21 +119,36 @@ fn Game.step_camera(mut g: Game, input: Input, dt: f32) {
     let side = m.v3(ahead.z, 0.0, -ahead.x)
     let tall = if b.low { 0.75f32 } else { 1.0 }
     let focus = m.v3(b.at.x, b.at.y + tall, b.at.z).add(side.scale(if close { 0.42 } else { 0.0 }))
-    let (s, c) = std.f32.sin_cos(g.cam_pitch)
-    let back = m.v3(-ahead.x * c, s, -ahead.z * c)
     let want = if close { 2.2 } else { g.cam_dist }
-    let free = want
-    for i: u64 in 1..40 {
+    let enough = std.f32.min(want, 2.6)
+    let lift: f32 = 0.0
+    let free = g.room_behind(focus, ahead, side, g.cam_pitch, want)
+    while free < enough && g.cam_pitch + lift < 1.2 && !close {
+        lift += 0.12
+        free = g.room_behind(focus, ahead, side, g.cam_pitch + lift, want)
+    }
+    g.cam_lift = m.damp(g.cam_lift, lift, 7.0, dt)
+    let pitch = m.clamp(g.cam_pitch + g.cam_lift, -0.35, 1.4)
+    let now = g.room_behind(focus, ahead, side, pitch, want)
+    g.cam_pull = if now < g.cam_pull { m.damp(g.cam_pull, now, 25.0, dt) } else { m.damp(g.cam_pull, now, 5.0, dt) }
+    let (s, c) = std.f32.sin_cos(pitch)
+    let back = m.v3(-ahead.x * c, s, -ahead.z * c)
+    let jolt = m.v3(g.rng.span(-1.0, 1.0), g.rng.span(-1.0, 1.0), g.rng.span(-1.0, 1.0)).scale(g.shake * 0.12)
+    let eye = focus.add(back.scale(g.cam_pull)).add(jolt)
+    g.cam = gfx.look_at(eye, focus.add(m.v3(0.0, 0.25, 0.0)), if close { 1.95 } else { 1.65 })
+}
+
+/// How far the camera can back away from `focus` before something is in the way.
+fn Game.room_behind(g: Game, focus: m.V3, ahead: m.V3, side: m.V3, pitch: f32, want: f32) -> f32 {
+    let (s, c) = std.f32.sin_cos(pitch)
+    let back = m.v3(-ahead.x * c, s, -ahead.z * c)
+    let edge = side.scale(0.14)
+    for i: u64 in 1..48 {
         let r = i.to_f32() * 0.2
         if r > want { break }
         let p = focus.add(back.scale(r))
-        if p.y < 0.15 || g.tall_at(p) > p.y - 0.12 || g.tall_at(p.add(side.scale(0.14))) > p.y - 0.12 || g.tall_at(p.sub(side.scale(0.14))) > p.y - 0.12 {
-            free = std.f32.max(r - 0.3, 0.5)
-            break
-        }
+        let top = std.f32.max(g.tall_at(p), std.f32.max(g.tall_at(p.add(edge)), g.tall_at(p.sub(edge))))
+        if p.y < 0.15 || top > p.y - 0.12 { return std.f32.max(r - 0.3, 0.4) }
     }
-    g.cam_pull = if free < g.cam_pull { m.damp(g.cam_pull, free, 25.0, dt) } else { m.damp(g.cam_pull, free, 5.0, dt) }
-    let jolt = m.v3(g.rng.span(-1.0, 1.0), g.rng.span(-1.0, 1.0), g.rng.span(-1.0, 1.0)).scale(g.shake * 0.12)
-    let eye = focus.add(back.scale(g.cam_pull)).add(jolt)
-    g.cam = gfx.look_at(eye, focus.add(m.v3(0.0, 0.25, 0.0)), if close { 1.9 } else { 1.6 })
+    want
 }

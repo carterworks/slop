@@ -1,0 +1,129 @@
+namespace sim
+
+/// Cells the bunny can get to, crawling through burrows and hopping over anything knee-high.
+priv fn Game.bunny_flood(mut g: Game) {
+    for i: u64 in 0..4096 { g.reach[i] = FAR }
+    let head: u64 = 0
+    let tail: u64 = 1
+    let start = slot(g.bunny.at.x.to_i32(), g.bunny.at.z.to_i32())
+    g.queue[0] = start.to_u16()
+    g.reach[start] = 0
+    while head < tail {
+        let at = g.queue[head].to_i32()
+        head += 1
+        for i: u64 in 0..4 {
+            let (dx, dz) = DIRS[i]
+            let x = at % 64 + dx
+            let z = at / 64 + dz
+            if g.tall(x, z, true) < 1.0 && g.reach[slot(x, z)] == FAR {
+                g.reach[slot(x, z)] = g.reach[at.to_u64()] + 1
+                g.queue[tail] = slot(x, z).to_u16()
+                tail += 1
+            }
+        }
+    }
+}
+
+priv fn Game.gets_near(g: Game, p: m.V3) -> bool {
+    let x = p.x.floor().to_i32()
+    let z = p.z.floor().to_i32()
+    for (dx, dz) in DIRS { if g.reach[slot(x + dx, z + dz)] != FAR { return true } }
+    g.reach[slot(x, z)] != FAR
+}
+
+test "every mission can be finished, and its foxes can walk their rounds" {
+    for mission: u32 in 0..MISSIONS {
+        let g = BLANK
+        g.load(mission)
+        g.bunny_flood()
+        for i: u64 in 0..g.nblooms.to_u64() { assert g.gets_near(g.blooms[i].at) }
+        for i: u64 in 0..g.nvases.to_u64() {
+            assert g.gets_near(g.vases[i].at)
+            let matching: u32 = 0
+            for k: u64 in 0..g.nblooms.to_u64() { if g.blooms[k].color == g.vases[i].color { matching += 1 } }
+            assert matching == 1
+        }
+        for i: u64 in 0..g.npickups.to_u64() { assert g.gets_near(g.pickups[i].at) }
+        assert g.gets_near(g.exit)
+        for i: u64 in 0..g.nfoxes.to_u64() {
+            let f = g.foxes[i]
+            for k: u64 in 0..f.stops.to_u64() {
+                let a = f.route[k]
+                let b = f.route[(k + 1) % f.stops.to_u64()]
+                assert g.tall_at(a) <= 0.0 && g.flood(b, a)
+            }
+        }
+    }
+}
+
+struct FoundAtStart { mission: u32, phase: Phase, time: f32 }
+
+test "left alone, every fox walks its whole round and never finds the bunny at its start" {
+    for mission: u32 in 0..MISSIONS {
+        let g = BLANK
+        g.load(mission)
+        let seen: [u32; 16] = [0; 16]
+        for _: u64 in 0..150 * 30 {
+            g.nstings = 0
+            g.step(Input { held: SNEAK, ..NO_INPUT }, 1.0 / 30.0)
+            for i: u64 in 0..g.nfoxes.to_u64() { seen[i] |= 1 << g.foxes[i].stop }
+            assert g.phase == .Hidden
+        }
+        for i: u64 in 0..g.nfoxes.to_u64() {
+            let f = g.foxes[i]
+            assert f.stops == 1 || seen[i] == (1 << f.stops) - 1
+        }
+    }
+}
+
+/// Where a bunny in a hurry goes next: a flower, then its vase, then the way out.
+priv fn Game.errand(g: Game) -> m.V3 {
+    for i: u64 in 0..g.nvases.to_u64() {
+        let v = g.vases[i]
+        if !v.full && g.bunny.carried[v.color.to_u64()] { return v.at }
+    }
+    for i: u64 in 0..g.nblooms.to_u64() { if !g.blooms[i].taken { return g.blooms[i].at } }
+    g.exit
+}
+
+priv fn Game.dash(mut g: Game) -> Input {
+    let me = g.bunny.at
+    let to = g.errand()
+    let real = g.bunny.at
+    g.bunny.at = to
+    g.bunny_flood()
+    g.bunny.at = real
+    let x = me.x.floor().to_i32()
+    let z = me.z.floor().to_i32()
+    let best = FAR
+    let aim = to
+    for i: u64 in 0..4 {
+        let (dx, dz) = DIRS[i]
+        if g.tall(x + dx, z + dz, true) < 1.0 && g.reach[slot(x + dx, z + dz)] < best {
+            best = g.reach[slot(x + dx, z + dz)]
+            aim = m.v3((x + dx).to_f32() + 0.5, 0.0, (z + dz).to_f32() + 0.5)
+        }
+    }
+    let middle = m.v3(x.to_f32() + 0.5, 0.0, z.to_f32() + 0.5)
+    let d = aim.sub(me).norm().add(middle.sub(me).scale(0.6))
+    let crawl = g.level.cell_at(aim) == .Burrow || g.level.cell_at(me) == .Burrow
+    let hop = g.tall_at(aim) > me.y + 0.3 && !crawl
+    let tick = (g.time * 6.0).to_u64() % 2 == 0
+    let held = (if crawl { SNEAK } else { 0 }) | (if hop && tick { LEAP } else { 0 }) | if tick { ACT } else { 0 }
+    Input { move_x: d.x, move_y: d.z, held, hit: if tick { ACT } else { 0 }, ..NO_INPUT }
+}
+
+test "a bunny that cannot be hurt can rush every mission to its end" {
+    for mission: u32 in 0..MISSIONS {
+        let g = BLANK
+        g.load(mission)
+        while g.ending == .Playing && g.time < 400.0 {
+            g.nstings = 0
+            g.cam_yaw = 0.0
+            g.bunny.life = 100.0
+            let input = g.dash()
+            g.step(input, 1.0 / 30.0)
+        }
+        assert g.ending == .Won
+    }
+}

@@ -6,7 +6,7 @@ const BLUE: u32 = 2
 const WHITE: u32 = 3
 const VIOLET: u32 = 4
 
-pub const MISSIONS: u32 = 1
+pub const MISSIONS: u32 = 5
 
 const WARM: m.V3 = m.V3 { x: 1.9, y: 1.35, z: 0.7 }
 const COOL: m.V3 = m.V3 { x: 1.0, y: 1.5, z: 1.7 }
@@ -55,6 +55,7 @@ fn Game.treat(mut g: Game, x: f32, z: f32, kind: Treat) {
     g.npickups += 1
 }
 
+/// Wall-mounted things sit against the wall behind the floor cell they are given.
 fn Game.lamp(mut g: Game, x: f32, z: f32, kind: lv.LampKind, yaw: f32) {
     let up = match kind {
         .Post => 2.5f32,
@@ -69,12 +70,13 @@ fn Game.lamp(mut g: Game, x: f32, z: f32, kind: lv.LampKind, yaw: f32) {
         .Flood => 9.0,
     }
     let color = if kind == .Flood { COOL } else { WARM }
-    let out = if kind == .Wall { m.heading(yaw).scale(0.0) } else { m.ZERO }
+    let out = if kind == .Wall { m.heading(yaw).scale(-0.36) } else { m.ZERO }
+    if kind == .Post { g.fill(spot_at(x, z), 2.2) }
     g.level.add_lamp(lv.Lamp { at: spot_at(x, z).add(out).add(m.v3(0.0, up, 0.0)), color, reach, on: true, kind, yaw })
 }
 
 fn Game.prop(mut g: Game, x: f32, z: f32, kind: lv.PropKind, yaw: f32) {
-    let at = spot_at(x, z)
+    let at = if kind == .Painting { spot_at(x, z).sub(m.heading(yaw).scale(0.46)) } else { spot_at(x, z) }
     g.level.add_prop(kind, at, yaw)
     let high = match kind {
         .Tree | .Column | .Statue | .Topiary => 2.2f32,
@@ -87,7 +89,7 @@ fn Game.prop(mut g: Game, x: f32, z: f32, kind: lv.PropKind, yaw: f32) {
 }
 
 fn Game.eye(mut g: Game, x: f32, z: f32, yaw: f32, swing: f32) {
-    let at = spot_at(x, z).add(m.v3(0.0, 2.5, 0.0))
+    let at = spot_at(x, z).add(m.v3(0.0, 2.5, 0.0)).sub(m.heading(yaw).scale(0.36))
     g.eyes[g.neyes.to_u64()] = Eye { at, yaw, swing, ..EYE0 }
     g.neyes += 1
 }
@@ -100,10 +102,22 @@ fn Game.laser(mut g: Game, a: (f32, f32), b: (f32, f32), high: f32, period: f32,
     g.nlasers += 1
 }
 
+const NORTH: f32 = 3.141_592_7
+const SOUTH: f32 = 0.0
+const EAST: f32 = 1.570_796_4
+const WEST: f32 = -1.570_796_4
+
 pub fn Game.load(mut g: Game, mission: u32) {
     g = BLANK
     g.mission = mission
-    g.garden()
+    g.rng.s = mission * 7919 + 13
+    match mission {
+        0 => g.garden(),
+        1 => g.maze(),
+        2 => g.glasshouse(),
+        3 => g.manor(),
+        _ => g.grounds(),
+    }
     g.step_camera(NO_INPUT, 1.0)
 }
 
@@ -125,20 +139,322 @@ fn Game.garden(mut g: Game) {
         H....,,,,,,,,....H.....H
         H...........,....H.....H
         H..^^^.......,....H.....H
-        H..^^^.......,....HHoHHHH
-        H...........,..........H
-        H......................H
+        H..^^^H......,....HHoHHHH
+        H.....H.....,..........H
+        H.....H................H
         HHHHHHHHHHHHHHHHHHHHHHHH
         """)
-    g.spawn(3.0, 17.0, 0.0)
+    g.spawn(2.0, 18.0, NORTH)
     g.goal(3.0, 2.0)
-    g.fox([(6.0, 8.0), (13.0, 8.0), (13.0, 5.0), (20.0, 5.0)], 1.57)
-    g.fox([(12.0, 13.0), (12.0, 17.0), (20.0, 17.0)], 0.0)
+    g.fox([(6.0, 8.0), (14.0, 8.0), (14.0, 5.0), (20.0, 5.0), (14.0, 5.0), (14.0, 8.0)], EAST)
+    g.fox([(13.0, 13.0), (13.0, 17.0), (20.0, 17.0), (13.0, 17.0)], SOUTH)
     g.flower(20.0, 13.0, RED)
     g.vase(20.0, 2.0, RED)
-    g.lamp(8.0, 6.0, .Post, 0.0)
-    g.lamp(15.0, 14.0, .Post, 0.0)
-    g.lamp(18.0, 3.0, .Post, 0.0)
+    g.lamp(9.0, 6.0, .Post, SOUTH)
+    g.lamp(15.0, 14.0, .Post, SOUTH)
+    g.lamp(18.0, 2.0, .Post, SOUTH)
     g.treat(21.0, 9.0, .Sandwich)
-    g.par = 90.0
+    g.prop(10.0, 2.0, .Topiary, SOUTH)
+    g.prop(2.0, 9.0, .Tree, SOUTH)
+    g.prop(21.0, 18.0, .Bench, NORTH)
+    g.prop(1.0, 13.0, .Gnome, EAST)
+    g.prop(22.0, 11.0, .Barrow, WEST)
+    g.par = 75.0
+}
+
+fn Game.maze(mut g: Game) {
+    g.level.set_cells("""
+        HHHHHHHHHHHHHHHHHHHHHHHHHHHHHH
+        H...........H................H
+        H...........H.......H........H
+        H......hhh..........H........H
+        H...HHHHHHHHHHHHHHHHHHHHHH...H
+        H.HHH^^..................H...H
+        H...H^^,,,,,hh,,,,,,,,,,.....H
+        H...H.,,,,,,,,,,,,,,,,,,.....H
+        H^..H.,,HHHHHHoHHHHHHH,,.H...H
+        H^..H.,,H-::::::::::-H,,.H...H
+        H^..H.,,H-::::::::::-H,,.H.^^H
+        H...H.,,H-:hh::::hh:-H,h.H.^^H
+        H...H.h,H-::::::::::-o,h.H.^^H
+        H...o.h,H-::::::::::-H,h.H...H
+        H...H.h,H-:hh::::hh:-H,,.H...H
+        H...H.,,H-::::::::::-H,,.H...H
+        HHH.H.,,H-::::::::::-H,,.HHH.H
+        H...H.,,HHHHHH::HHHHHH,,.H...H
+        H...H^^,,,,,,,,,,hh,,,,,.H...H
+        H...H^^,,,,,,,,,,,,,,,^^.H...H
+        H...H^^...............^^.Hhh.H
+        H...HHHHHH..HHHHHHHHHHHHHH...H
+        H...H...................H....H
+        H...H.hhhh....H...^^^...H....H
+        H.............H...^^^........H
+        HHHHHHHHHHHHHHHHHHHHHHHHHHHHHH
+        """)
+    g.spawn(2.0, 23.0, NORTH)
+    g.goal(16.0, 1.0)
+    g.fox([(2.0, 2.0), (28.0, 1.0), (28.0, 24.0), (16.0, 22.0), (28.0, 24.0), (28.0, 1.0), (2.0, 2.0), (2.0, 7.0)], EAST)
+    g.fox([(7.0, 7.0), (22.0, 7.0), (22.0, 18.0), (7.0, 18.0)], EAST)
+    g.fox([(22.0, 18.0), (22.0, 7.0), (7.0, 7.0), (7.0, 18.0)], NORTH)
+    g.fox([(10.0, 10.0), (19.0, 10.0), (19.0, 15.0), (10.0, 15.0)], EAST)
+    g.flower(27.0, 2.0, RED)
+    g.flower(6.0, 16.0, YELLOW)
+    g.flower(23.0, 16.0, BLUE)
+    g.vase(12.0, 9.0, RED)
+    g.vase(17.0, 9.0, BLUE)
+    g.vase(19.0, 13.0, YELLOW)
+    g.lamp(12.0, 12.0, .Post, SOUTH)
+    g.lamp(17.0, 12.0, .Post, SOUTH)
+    g.lamp(15.0, 6.0, .Post, SOUTH)
+    g.lamp(9.0, 19.0, .Post, SOUTH)
+    g.lamp(20.0, 19.0, .Post, SOUTH)
+    g.lamp(27.0, 6.0, .Post, SOUTH)
+    g.lamp(9.0, 24.0, .Post, SOUTH)
+    g.treat(28.0, 14.0, .Sandwich)
+    g.treat(13.0, 24.0, .Pebbles)
+    g.prop(14.0, 13.0, .Fountain, SOUTH)
+    g.prop(10.0, 16.0, .Topiary, NORTH)
+    g.prop(19.0, 16.0, .Topiary, NORTH)
+    g.prop(10.0, 2.0, .Statue, SOUTH)
+    g.prop(25.0, 23.0, .Tree, SOUTH)
+    g.prop(1.0, 13.0, .Bench, EAST)
+    g.prop(22.0, 1.0, .Urn, SOUTH)
+    g.par = 170.0
+}
+
+fn Game.glasshouse(mut g: Game) {
+    g.level.set_cells("""
+        FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF
+        F.....................^^^........F
+        F....,,,,,,,,,,,,,,,,,,,,,,,,,...F
+        F....,....^^^^^..............,...F
+        F....,.GGGGGoGGGGGGGGGGGGGGG.,...F
+        F^^^.,.G:::::::::::::::::::G.,hh.F
+        F^^^.,.G:^^^^^^h:::^^^^^^::G.,...F
+        F....,.G:^^^^^^h:::hhhhhh:::.,...F
+        F....,.G:^^^^^^h::::::::::::.,...F
+        FHHH.,.G::::::::::::::GG:GGG.,...F
+        F^.H.,.G:hhh:::~~~~~~:G::::G.,...F
+        F^.H.,.::::::::~~~~~~:G:cc:Gc,...F
+        F^.H.,.::::::::~~~~~~:G:cc:Gc,.^^F
+        F....,.G:hhh:::::::::::::::G.,.^^F
+        F....,cG:::::::::::h^^^^^^:G.,.^^F
+        F....,cG:^^^^^h::::h^^^^^^:G.,.^^F
+        F.^^.,.G:^^^^^h::::h^^^^^^:G.,...F
+        F.^^.,.G:^^^^^h::::h^^^^^^:G.,...F
+        F.^^.,.G:^^^^^h::::h^^^^^^:G.,HH.F
+        F....,.G:::::::::::::::::::G.,...F
+        F....,.GGGGGGGGG::GGGGGGGGGG.,...F
+        F.hh.,.......................,...F
+        F....,,,,,,,,,,,,,,,,,,,,,,,,,...F
+        F.......hhhhh::::::::hhhhh.......F
+        F.......#::::::::::::::::#.......F
+        F.......#::::::::::::::::#.......F
+        FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF
+        """)
+    g.spawn(1.0, 11.0, SOUTH)
+    g.goal(31.0, 2.0)
+    g.fox([(5.0, 2.0), (29.0, 2.0), (29.0, 22.0), (5.0, 22.0)], EAST)
+    g.fox([(8.0, 9.0), (21.0, 9.0), (21.0, 13.0), (8.0, 13.0)], EAST)
+    g.fox([(26.0, 13.0), (26.0, 19.0), (12.0, 19.0), (26.0, 19.0)], SOUTH)
+    g.fox([(10.0, 24.0), (23.0, 24.0)], EAST)
+    g.flower(24.0, 10.0, RED)
+    g.flower(21.0, 5.0, BLUE)
+    g.flower(10.0, 19.0, WHITE)
+    g.vase(14.0, 25.0, RED)
+    g.vase(17.0, 25.0, BLUE)
+    g.vase(20.0, 25.0, WHITE)
+    g.lamp(17.0, 8.0, .Hanging, SOUTH)
+    g.lamp(12.0, 12.0, .Hanging, SOUTH)
+    g.lamp(22.0, 13.0, .Hanging, SOUTH)
+    g.lamp(16.0, 18.0, .Hanging, SOUTH)
+    g.lamp(12.0, 24.0, .Post, SOUTH)
+    g.lamp(22.0, 24.0, .Post, SOUTH)
+    g.lamp(6.0, 8.0, .Post, SOUTH)
+    g.lamp(30.0, 10.0, .Post, SOUTH)
+    g.eye(9.0, 25.0, EAST, 0.5)
+    g.eye(26.0, 5.0, WEST, 0.4)
+    g.laser((7.0, 10.0), (7.0, 13.0), 0.35, 0.0, 0.0)
+    g.laser((27.0, 6.0), (27.0, 9.0), 0.92, 0.0, 0.0)
+    g.laser((15.0, 20.0), (18.0, 20.0), 0.5, 4.0, 0.0)
+    g.treat(25.0, 10.0, .Sandwich)
+    g.treat(32.0, 24.0, .Sandwich)
+    g.treat(2.0, 7.0, .Pebbles)
+    g.prop(3.0, 24.0, .Tree, SOUTH)
+    g.prop(31.0, 8.0, .Tree, SOUTH)
+    g.prop(30.0, 20.0, .Barrow, WEST)
+    g.prop(8.0, 5.0, .Urn, SOUTH)
+    g.prop(26.0, 12.0, .Urn, SOUTH)
+    g.prop(4.0, 25.0, .Gnome, EAST)
+    g.par = 190.0
+}
+
+fn Game.manor(mut g: Game) {
+    g.level.set_cells("""
+        ##################################
+        #::::::::::#:::----:::#::::::::cc#
+        #:c::::::::#:::----:::#:::::::::c#
+        #:c------::#:::----:::#::------::#
+        #:c------::::::----::::::--hh--::#
+        #:c--hh--::::#:----:#::::------::#
+        #:c------::#:::----:::#::------::#
+        #::------::#:::----:::#::------::#
+        #::::::::::#:::----:::o::::::::::#
+        ####::######:::----:::#######o####
+        #::::::::::#:#:----:#:#..........#
+        #:ccc::::::#:::----:::#.^^^.hhhh.#
+        #::::::hh::#:::----:::#.^^^......#
+        #::::::hh::::::::::::::..........#
+        #::::::hh::::::::::::::......^^^.#
+        #::::::hh::#:::----:::#.hhh..^^^.#
+        #:cc:::::::#:::----:::#......^^^.#
+        #::::::::::#:#:----:#:#..........#
+        ########o###:::----:::#####::#####
+        #::::::::::#:::----:::#::::::::::#
+        #:-------::o:::----:::#::-------:#
+        #:-------::#:::----:::#::-------:#
+        #:---hh--::::#:----:#::::-h---h-:#
+        #:-------::::::----::::::-h---h-:#
+        #:-------::#:::----:::#::-------:#
+        #:-------::#:::----:::#::-------:#
+        #cc::::::c:#:::----:::#::::::::::#
+        ##################################
+        """)
+    g.spawn(3.0, 24.0, NORTH)
+    g.goal(30.0, 2.0)
+    g.fox([(15.0, 3.0), (18.0, 3.0), (18.0, 24.0), (15.0, 24.0)], SOUTH)
+    g.fox([(18.0, 24.0), (15.0, 24.0), (15.0, 3.0), (18.0, 3.0)], NORTH)
+    g.fox([(9.0, 2.0), (9.0, 8.0), (3.0, 8.0), (9.0, 8.0)], WEST)
+    g.fox([(5.0, 10.0), (5.0, 17.0), (9.0, 17.0), (9.0, 10.0)], SOUTH)
+    g.fox([(24.0, 13.0), (28.0, 13.0), (28.0, 17.0), (24.0, 17.0)], EAST)
+    g.fox([(24.0, 20.0), (32.0, 20.0), (32.0, 25.0), (24.0, 25.0)], EAST)
+    g.fox([(28.0, 7.0)], SOUTH)
+    g.flower(3.0, 5.0, RED)
+    g.flower(3.0, 14.0, YELLOW)
+    g.flower(31.0, 12.0, VIOLET)
+    g.flower(28.0, 25.0, WHITE)
+    g.vase(13.0, 2.0, RED)
+    g.vase(20.0, 2.0, YELLOW)
+    g.vase(13.0, 25.0, VIOLET)
+    g.vase(20.0, 25.0, WHITE)
+    g.lamp(16.0, 4.0, .Hanging, SOUTH)
+    g.lamp(16.0, 13.0, .Hanging, SOUTH)
+    g.lamp(16.0, 22.0, .Hanging, SOUTH)
+    g.lamp(6.0, 4.0, .Hanging, SOUTH)
+    g.lamp(3.0, 10.0, .Wall, SOUTH)
+    g.lamp(28.0, 6.0, .Hanging, SOUTH)
+    g.lamp(28.0, 22.0, .Hanging, SOUTH)
+    g.lamp(10.0, 22.0, .Wall, WEST)
+    g.eye(16.0, 1.0, SOUTH, 0.6)
+    g.eye(17.0, 26.0, NORTH, 0.6)
+    g.eye(32.0, 14.0, WEST, 0.5)
+    g.laser((22.0, 21.0), (22.0, 24.0), 0.5, 4.0, 0.0)
+    g.laser((22.0, 12.0), (22.0, 15.0), 0.35, 0.0, 0.0)
+    g.laser((3.0, 9.0), (6.0, 9.0), 0.92, 0.0, 0.0)
+    g.treat(9.0, 20.0, .Pebbles)
+    g.treat(1.0, 17.0, .Sandwich)
+    g.treat(32.0, 8.0, .Sandwich)
+    g.prop(12.0, 8.0, .Painting, EAST)
+    g.prop(12.0, 17.0, .Painting, EAST)
+    g.prop(21.0, 17.0, .Painting, WEST)
+    g.prop(21.0, 10.0, .Painting, WEST)
+    g.prop(1.0, 4.0, .Painting, EAST)
+    g.prop(12.0, 1.0, .Urn, SOUTH)
+    g.prop(21.0, 1.0, .Urn, SOUTH)
+    g.prop(1.0, 19.0, .Statue, EAST)
+    g.prop(23.0, 1.0, .Column, SOUTH)
+    g.prop(23.0, 10.0, .Tree, SOUTH)
+    g.par = 240.0
+}
+
+fn Game.grounds(mut g: Game) {
+    g.level.set_cells("""
+        HHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHH
+        H....................,,....................H
+        H.HHHHHHHHHHHH..^^^..,,.......GGGGGGGGGGGG.H
+        H.H..H^^...H.H..^^^..,,..^^^..G::::::::::G.H
+        H.H..H^^...o.H..^^^..,,..^^^..G:^^^::^^^:G.H
+        H.H..H..H..H.H.......,,..^^^..G:^^^::^^^:G.H
+        H.H..H..H..H.H.hhh...,,.......:::::::::::G.H
+        H.H..H..H..H.H.......,,.......:::::::::::G.H
+        H.H..H..o..H.H....,,,,,,,,hhh.G:^^^::^^^:G.H
+        H.o.....H^.......,,,,,,,,,,...G:^^^::^^^:G.H
+        H.H.....H^.....,,,,##::##,,,,.G::::::::::G.H
+        H.H..HHHHHHHHH.,,###::::###,,.GGGGG::GGGGG.H
+        H.............,,,o::::::::##,,.............H
+        H^^..........,,,#::::::::::#,,,.........^^^H
+        H^^..hhhh....,,##:::----:::##,,..hhhhh..^^^H
+        H............,,#:::------:::#,,............H
+        H,,,,,,,,,,,,,,::::------::::,,,,,,,,,,,,,,H
+        H,,,,,,,,,,,,,,::::------::::,,,,,,,,,,,,,,H
+        H............,,#:::------:::#,,..hhhhhh....H
+        H...hhhhh....,,##:::----:::##,,............H
+        H............,,,#::::::::::#,hhhhhh..hhhhhhH
+        H.###o#,,#####,,##::::::::o,,h~~~~~::~~~~~hH
+        H.#.,,,,,,,,.#.,,###::::###,,h~~^^~::~^^~~hH
+        H.#.,,,,,,,,.#.,,,,##::##,,,,h~~^^~::~^^~~hH
+        H.#.,cc,,cc,.#...,,,,,,,,,,..h~~~~~::~~~~~hH
+        H.#.,cc,,cc,.#....,,,,,,,,....::::::::::::hH
+        H.#.,,,,,,,,.#.hhhh..,,..hhh..::::::::::::hH
+        H.#.,,,,,,,,.,.......,,......h~~~~~::~~~~~hH
+        H.#.,,ccc,,,.,..^^^..,,..^^..h~~~~~::~^^~~hH
+        H.o.,,,,,,,,.#..^^^..,,..^^..h~~~~~::~^^~~hH
+        H.#..........#..^^HHH,,HHH^..h~~~~~::~~~~~hH
+        H.############....H..,,..H...h~~~~~::~~~~~hH
+        H.................H......H...hhhhhhhhhhhhhhH
+        HHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHH
+        """)
+    g.spawn(19.0, 32.0, EAST)
+    g.goal(1.0, 1.0)
+    g.fox([(20.0, 12.0), (23.0, 12.0), (25.0, 16.0), (23.0, 21.0), (20.0, 21.0), (18.0, 16.0)], EAST)
+    g.fox([(21.0, 9.0), (29.0, 16.0), (22.0, 25.0), (14.0, 17.0)], EAST)
+    g.fox([(14.0, 16.0), (22.0, 25.0), (29.0, 17.0), (21.0, 9.0)], SOUTH)
+    g.fox([(3.0, 4.0), (4.0, 10.0), (7.0, 8.0), (6.0, 10.0)], SOUTH)
+    g.fox([(35.0, 9.0), (35.0, 4.0), (31.0, 6.0)], NORTH)
+    g.fox([(30.0, 25.0), (41.0, 26.0), (35.0, 30.0)], EAST)
+    g.fox([(4.0, 27.0), (8.0, 23.0), (11.0, 29.0)], NORTH)
+    g.fox([(22.0, 27.0), (28.0, 25.0), (14.0, 19.0)], NORTH)
+    g.flower(7.0, 3.0, RED)
+    g.flower(39.0, 3.0, YELLOW)
+    g.flower(40.0, 31.0, BLUE)
+    g.flower(3.0, 23.0, WHITE)
+    g.flower(27.0, 1.0, VIOLET)
+    g.vase(19.0, 14.0, RED)
+    g.vase(24.0, 14.0, YELLOW)
+    g.vase(19.0, 19.0, BLUE)
+    g.vase(24.0, 19.0, WHITE)
+    g.vase(22.0, 19.0, VIOLET)
+    g.lamp(21.0, 16.0, .Hanging, SOUTH)
+    g.lamp(20.0, 7.0, .Post, SOUTH)
+    g.lamp(23.0, 27.0, .Post, SOUTH)
+    g.lamp(12.0, 15.0, .Post, SOUTH)
+    g.lamp(31.0, 15.0, .Post, SOUTH)
+    g.lamp(12.0, 4.0, .Post, SOUTH)
+    g.lamp(35.0, 6.0, .Hanging, SOUTH)
+    g.lamp(37.0, 24.0, .Post, SOUTH)
+    g.lamp(7.0, 22.0, .Wall, SOUTH)
+    g.lamp(12.0, 30.0, .Flood, NORTH)
+    g.eye(18.0, 15.0, EAST, 0.6)
+    g.eye(25.0, 18.0, WEST, 0.6)
+    g.eye(3.0, 26.0, EAST, 0.6)
+    g.laser((20.0, 10.0), (23.0, 10.0), 0.5, 4.0, 0.0)
+    g.laser((20.0, 23.0), (23.0, 23.0), 0.5, 4.0, 2.0)
+    g.laser((30.0, 5.0), (30.0, 8.0), 0.35, 0.0, 0.0)
+    g.treat(9.0, 26.0, .Sandwich)
+    g.treat(12.0, 3.0, .Sandwich)
+    g.treat(40.0, 9.0, .Pebbles)
+    g.treat(28.0, 32.0, .Pebbles)
+    g.prop(18.0, 6.0, .Topiary, SOUTH)
+    g.prop(25.0, 7.0, .Topiary, SOUTH)
+    g.prop(20.0, 5.0, .Statue, EAST)
+    g.prop(23.0, 5.0, .Statue, WEST)
+    g.prop(6.0, 13.0, .Tree, SOUTH)
+    g.prop(37.0, 13.0, .Tree, SOUTH)
+    g.prop(16.0, 31.0, .Tree, SOUTH)
+    g.prop(27.0, 28.0, .Tree, SOUTH)
+    g.prop(10.0, 18.0, .Bench, NORTH)
+    g.prop(33.0, 19.0, .Bench, NORTH)
+    g.prop(11.0, 27.0, .Barrow, WEST)
+    g.prop(1.0, 32.0, .Gnome, EAST)
+    g.par = 330.0
 }
