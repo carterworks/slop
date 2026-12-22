@@ -143,6 +143,21 @@ fn Game.step_camera(mut g: Game, input: Input, dt: f32) {
     g.cam = gfx.look_at(eye, focus.add(m.v3(0.0, 0.25, 0.0)), if close { 1.95 } else { 1.65 })
 }
 
+/// Turns the camera as little as it must to start with room behind it.
+pub fn Game.open_view(mut g: Game) {
+    let head = g.bunny.at.add(m.UP)
+    let best: f32 = 0.0
+    for i: i32 in 0..9 {
+        let step = ((i + 1) / 2 * if i % 2 == 0 { 1 } else { -1 }).to_f32()
+        let yaw = g.bunny.yaw + step * 0.45
+        let room = g.room_behind(head, m.heading(yaw), g.cam_pitch, g.cam_dist)
+        if room > best + 0.3 && best < 2.4 {
+            best = room
+            g.cam_yaw = m.wrap_angle(yaw)
+        }
+    }
+}
+
 /// How far the camera can back away from `focus` before something is in the way. It is as wide as
 /// the bunny, so it can follow wherever the bunny can stand.
 fn Game.room_behind(g: Game, focus: m.V3, ahead: m.V3, pitch: f32, want: f32) -> f32 {
