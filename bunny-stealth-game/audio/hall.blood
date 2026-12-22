@@ -1,0 +1,84 @@
+namespace snd
+
+const LINE: u32 = 4096
+const LINE_MASK: u32 = 4095
+
+/// The PlayStation sound chip's reverb: two walls per side that feed back through a dull filter, one
+/// pair crossing over, tapped by four combs and smeared by two all-passes, all at half the sample rate.
+@repr(C) @derive(Copy)
+pub struct Hall {
+    pub lines: [f32; 32768]
+    pub at: u32
+    pub in_left: f32
+    pub in_right: f32
+    pub out_left: f32
+    pub out_right: f32
+    pub thin_left: f32
+    pub thin_right: f32
+}
+
+const SAME_L: u32 = 0
+const SAME_R: u32 = 4096
+const CROSS_L: u32 = 8192
+const CROSS_R: u32 = 12288
+const SMEAR_L: u32 = 16384
+const SMEAR_R: u32 = 20480
+const BLUR_L: u32 = 24576
+const BLUR_R: u32 = 28672
+
+const WALL: f32 = -0.56
+const DULL: f32 = 0.62
+/// Keeps the feedback out of the denormal range, where wasm slows down a hundredfold.
+const TINY: f32 = 0.000000000000001
+
+@inline fn Hall.tap(h: Hall, line: u32, delay: u32) -> f32 {
+    h.lines[(line + ((h.at + LINE - delay) & LINE_MASK)).to_u64()]
+}
+
+@inline fn Hall.wall(mut h: Hall, line: u32, input: f32, echo: f32) {
+    let before = h.tap(line, 1)
+    h.lines[(line + h.at).to_u64()] = before + (input + echo * WALL - before) * DULL + TINY
+}
+
+@inline fn Hall.smear(mut h: Hall, line: u32, delay: u32, k: f32, x: f32) -> f32 {
+    let old = h.tap(line, delay)
+    let into = x - k * old
+    h.lines[(line + h.at).to_u64()] = into + TINY
+    old + k * into
+}
+
+fn Hall.tick(mut h: Hall, l: f32, r: f32) -> (f32, f32) {
+    h.at = (h.at + 1) & LINE_MASK
+    let same_l = h.tap(SAME_L, 3863)
+    let same_r = h.tap(SAME_R, 3697)
+    let cross_l = h.tap(CROSS_R, 3319)
+    let cross_r = h.tap(CROSS_L, 3533)
+    h.wall(SAME_L, l, same_l)
+    h.wall(SAME_R, r, same_r)
+    h.wall(CROSS_L, l, cross_l)
+    h.wall(CROSS_R, r, cross_r)
+    let left = 0.50 * h.tap(SAME_L, 617) + 0.42 * h.tap(SAME_L, 2399) - 0.42 * h.tap(CROSS_L, 1451) - 0.36 * h.tap(CROSS_L, 3067)
+    let right = 0.50 * h.tap(SAME_R, 709) + 0.42 * h.tap(SAME_R, 2221) - 0.42 * h.tap(CROSS_R, 1277) - 0.36 * h.tap(CROSS_R, 3181)
+    left = h.smear(SMEAR_L, 1103, 0.62, left)
+    right = h.smear(SMEAR_R, 1187, 0.62, right)
+    (h.smear(BLUR_L, 379, 0.62, left), h.smear(BLUR_R, 431, 0.62, right))
+}
+
+/// Replaces the sends with the reverb's output.
+pub fn Hall.run(mut h: Hall, mut left: [f32; 32], mut right: [f32; 32]) {
+    let i: u64 = 0
+    while i < BLOCK {
+        let l = (left[i] + left[i + 1]) * 0.5
+        let r = (right[i] + right[i + 1]) * 0.5
+        h.in_left += (l - h.in_left) * 0.03
+        h.in_right += (r - h.in_right) * 0.03
+        let (a, b) = h.tick(l - h.in_left, r - h.in_right)
+        left[i] = (h.out_left + a) * 0.5
+        left[i + 1] = a
+        right[i] = (h.out_right + b) * 0.5
+        right[i + 1] = b
+        h.out_left = a
+        h.out_right = b
+        i += 2
+    }
+}

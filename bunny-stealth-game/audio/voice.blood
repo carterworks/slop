@@ -1,0 +1,429 @@
+namespace snd
+
+/// Everything that is not a sample happens once per block: envelopes, sweeps and note starts.
+pub const BLOCK: u64 = 32
+pub const STRINGS: u64 = 10
+pub const STRING_LEN: u64 = 2048
+
+@repr(C, u32) @derive(Copy, Eq)
+pub enum Source { Wave, Fm, Noise, Plucked, Throat, Metal }
+
+@repr(C, u32) @derive(Copy, Eq)
+pub enum Filter { Open, Low, Band, High }
+
+/// Times are in seconds. `decay` and `release` are how long a fall of 60 dB takes; `bend`, `sweep`,
+/// `index_fall` and `morph` are how long two thirds of the way to the `_end` value takes.
+@repr(C) @derive(Copy)
+pub struct Patch {
+    pub source: Source = .Wave
+    pub wave: u32 = 0
+    pub hz: f32 = 440.0
+    pub hz_end: f32 = 0.0
+    pub bend: f32 = 0.05
+    pub detune: f32 = 0.0
+    pub ratio: f32 = 1.0
+    pub index: f32 = 0.0
+    pub index_end: f32 = 0.0
+    pub index_fall: f32 = 0.1
+    pub hiss: f32 = 0.0
+    pub hiss_hz: f32 = 0.0
+    pub attack: f32 = 0.001
+    pub decay: f32 = 0.2
+    pub sustain: f32 = 0.0
+    pub hold: f32 = 0.0
+    pub release: f32 = 0.08
+    pub gain: f32 = 0.5
+    pub pan: f32 = 0.0
+    pub send: f32 = 0.12
+    pub filter: Filter = .Open
+    pub cut: f32 = 8000.0
+    pub cut_end: f32 = 0.0
+    pub sweep: f32 = 0.1
+    pub q: f32 = 0.8
+    pub vib_hz: f32 = 5.5
+    pub vib: f32 = 0.0
+    pub trem_hz: f32 = 6.0
+    pub trem: f32 = 0.0
+    pub crush: f32 = 0.0
+    pub drive: f32 = 0.0
+    pub vowel: Vowel = .Ah
+    pub vowel_end: Vowel = .Ah
+    pub morph: f32 = 0.1
+}
+
+@repr(C, u32) @derive(Copy, Eq)
+pub enum Vowel { Ah, Eh, Ee, Oh, Oo, Uh, Mm, Snarl }
+
+@derive(Copy)
+struct Formants { a: f32, b: f32, c: f32 }
+
+fn Vowel.formants(v: Vowel) -> Formants {
+    match v {
+        .Ah => Formants { a: 950.0, b: 1500.0, c: 3100.0 },
+        .Eh => Formants { a: 690.0, b: 2200.0, c: 3200.0 },
+        .Ee => Formants { a: 380.0, b: 2750.0, c: 3600.0 },
+        .Oh => Formants { a: 580.0, b: 1050.0, c: 2900.0 },
+        .Oo => Formants { a: 390.0, b: 860.0, c: 2700.0 },
+        .Uh => Formants { a: 760.0, b: 1350.0, c: 2900.0 },
+        .Mm => Formants { a: 290.0, b: 1000.0, c: 2500.0 },
+        .Snarl => Formants { a: 620.0, b: 1750.0, c: 2500.0 },
+    }
+}
+
+@repr(C, u32) @derive(Copy, Eq)
+pub enum Stage { Off, Attack, Fall, Release }
+
+/// A two-pole filter that stays stable while its cutoff moves.
+@repr(C) @derive(Copy)
+pub struct Pole2 { pub a: f32, pub b: f32 }
+
+@derive(Copy)
+struct Tuning { g: f32, k: f32, a1: f32 }
+
+fn tuned(hz: f32, q: f32, rate: f32) -> Tuning {
+    let g = std.f32.tan(std.f32.PI * std.f32.clamp(hz, 15.0, rate * 0.45) / rate)
+    let k = 1.0 / q
+    Tuning { g, k, a1: 1.0 / (1.0 + g * (g + k)) }
+}
+
+@inline fn Pole2.low(mut p: Pole2, t: Tuning, x: f32) -> f32 {
+    let v3 = x - p.b
+    let v1 = t.a1 * (p.a + t.g * v3)
+    let v2 = p.b + t.g * v1
+    p.a = 2.0 * v1 - p.a
+    p.b = 2.0 * v2 - p.b
+    v2
+}
+
+/// Unity gain at the centre.
+@inline fn Pole2.band(mut p: Pole2, t: Tuning, x: f32) -> f32 {
+    let v3 = x - p.b
+    let v1 = t.a1 * (p.a + t.g * v3)
+    let v2 = p.b + t.g * v1
+    p.a = 2.0 * v1 - p.a
+    p.b = 2.0 * v2 - p.b
+    v1 * t.k
+}
+
+@inline fn Pole2.high(mut p: Pole2, t: Tuning, x: f32) -> f32 {
+    let v3 = x - p.b
+    let v1 = t.a1 * (p.a + t.g * v3)
+    let v2 = p.b + t.g * v1
+    p.a = 2.0 * v1 - p.a
+    p.b = 2.0 * v2 - p.b
+    x - t.k * v1 - v2
+}
+
+@repr(C) @derive(Copy)
+pub struct Rng { pub bits: u32 }
+
+@inline fn Rng.next(mut r: Rng) -> u32 {
+    let x = r.bits
+    x ^= x << 13
+    x ^= x >> 17
+    x ^= x << 5
+    r.bits = x
+    x
+}
+
+/// From -1 to 1.
+@inline pub fn Rng.swing(mut r: Rng) -> f32 { r.next().to_i32().to_f32() * 0.0000000004656613 }
+/// From 0 to 1.
+@inline pub fn Rng.unit(mut r: Rng) -> f32 { r.swing() * 0.5 + 0.5 }
+pub fn Rng.below(mut r: Rng, n: u32) -> u32 { (r.next() >> 8) % n }
+pub fn Rng.chance(mut r: Rng, p: f32) -> bool { r.unit() < p }
+
+@repr(C) @derive(Copy)
+pub struct Voice {
+    pub p: Patch
+    pub stage: Stage
+    pub wait: f32
+    pub age: f32
+    pub level: f32
+    pub amp: f32
+    pub hz: f32
+    pub cut: f32
+    pub index: f32
+    pub vowel: f32
+    pub keep_decay: f32
+    pub keep_release: f32
+    pub keep_bend: f32
+    pub keep_sweep: f32
+    pub keep_index: f32
+    pub keep_vowel: f32
+    pub phase: [f32; 6]
+    pub poles: [Pole2; 4]
+    pub hiss: f32
+    pub hiss_phase: f32
+    pub crushed: f32
+    pub crush_phase: f32
+    pub left: f32
+    pub right: f32
+    pub wet: f32
+    pub last: f32
+    pub string: u32
+    pub string_at: u32
+    pub string_low: f32
+}
+
+const FALL_60_DB: f32 = 6.9078
+
+fn keep(dt: f32, time: f32) -> f32 { std.f32.exp(-dt / std.f32.max(time, 0.0001)) }
+
+/// `dry` and `wet` scale the patch's own gain and reverb send.
+pub fn Voice.start(mut v: Voice, p: Patch, wait: f32, dt: f32, dry: f32, wet: f32, mut rng: Rng) {
+    let string = v.string
+    let turn = (std.f32.clamp(p.pan, -1.0, 1.0) + 1.0) * std.f32.PI * 0.25
+    let (right, left) = std.f32.sin_cos(turn)
+    v.p = p
+    v.stage = .Attack
+    v.wait = wait
+    v.age = 0.0
+    v.level = 0.0
+    v.amp = 0.0
+    v.hz = p.hz
+    v.cut = p.cut
+    v.index = p.index
+    v.vowel = 0.0
+    v.keep_decay = keep(dt, p.decay / FALL_60_DB)
+    v.keep_release = keep(dt, p.release / FALL_60_DB)
+    v.keep_bend = keep(dt, p.bend)
+    v.keep_sweep = keep(dt, p.sweep)
+    v.keep_index = keep(dt, p.index_fall)
+    v.keep_vowel = keep(dt, p.morph)
+    for i in 0u64..6 { v.phase[i] = if p.source is .Metal || i == 1 { rng.unit() } else { 0.0 } }
+    for i in 0u64..4 { v.poles[i] = Pole2 { a: 0.0, b: 0.0 } }
+    v.hiss = 0.0
+    v.hiss_phase = 1.0
+    v.crushed = 0.0
+    v.crush_phase = 1.0
+    v.left = left * p.gain * dry
+    v.right = right * p.gain * dry
+    v.wet = p.gain * p.send * wet
+    v.last = 0.0
+    v.string = string
+    v.string_at = 0
+    v.string_low = 0.0
+}
+
+pub fn Voice.let_go(mut v: Voice, release: f32, dt: f32) {
+    if v.stage is .Off { return }
+    if v.wait > 0.0 {
+        v.stage = .Off
+        return
+    }
+    v.stage = .Release
+    v.keep_release = std.f32.min(v.keep_release, keep(dt, release / FALL_60_DB))
+}
+
+/// Excites a string with one period of noise. `index` sets how hard it is plucked.
+pub fn Voice.pluck(mut v: Voice, mut string: [f32], rate: f32, mut rng: Rng) {
+    let period = std.f32.min(rate / v.p.hz, 2000.0).to_u64() + 2
+    let soft = std.f32.clamp(v.p.index, 0.02, 1.0)
+    let low: f32 = 0.0
+    let sum: f32 = 0.0
+    for i in 0u64..STRING_LEN { string[i] = 0.0 }
+    for i in 0u64..period {
+        low += (rng.swing() - low) * soft
+        string[STRING_LEN - 1 - i] = low
+        sum += low
+    }
+    let mean = sum / period.to_f32()
+    let power: f32 = 0.0
+    for i in 0u64..period {
+        let x = string[STRING_LEN - 1 - i] - mean
+        string[STRING_LEN - 1 - i] = x
+        power += x * x
+    }
+    let scale = 0.5 / (power / period.to_f32() + 0.000001).sqrt()
+    for i in 0u64..period { string[STRING_LEN - 1 - i] *= scale }
+}
+
+fn Voice.envelope(mut v: Voice, dt: f32) {
+    match v.stage {
+        .Off => {}
+        .Attack => {
+            v.level += dt / std.f32.max(v.p.attack, dt)
+            if v.level >= 0.9999 {
+                v.level = 1.0
+                v.stage = .Fall
+            }
+        }
+        .Fall => {
+            v.level = v.p.sustain + (v.level - v.p.sustain) * v.keep_decay
+            if v.p.sustain > 0.0 && v.age > v.p.hold { v.stage = .Release }
+        }
+        .Release => v.level *= v.keep_release,
+    }
+    if (v.stage is .Fall | .Release) && v.level < 0.0002 {
+        v.level = 0.0
+        v.stage = .Off
+    }
+}
+
+@inline fn Voice.noise(mut v: Voice, mut rng: Rng, step: f32) -> f32 {
+    v.hiss_phase += step
+    if v.hiss_phase >= 1.0 {
+        v.hiss_phase = if step >= 1.0 { 1.0 } else { v.hiss_phase - 1.0 }
+        v.hiss = rng.swing()
+    }
+    v.hiss
+}
+
+fn wrap(phase: f32) -> f32 { phase - phase.floor() }
+
+/// Adds one block of this voice to the buses. `duck` is the bus level before and after the block.
+pub fn Voice.render(
+    mut v: Voice, tables: [f32], mut string: [f32], mut rng: Rng, rate: f32,
+    duck: f32, duck_end: f32,
+    mut left: [f32; 32], mut right: [f32; 32], mut wet_left: [f32; 32], mut wet_right: [f32; 32],
+) {
+    let dt = 32.0 / rate
+    if v.wait > 0.0 {
+        v.wait -= dt
+        return
+    }
+    let p = v.p
+    let out: [f32; 32] = [0.0; 32]
+    let from = v.amp
+    v.envelope(dt)
+    v.age += dt
+    if p.hz_end > 0.0 { v.hz = p.hz_end + (v.hz - p.hz_end) * v.keep_bend }
+    if p.cut_end > 0.0 { v.cut = p.cut_end + (v.cut - p.cut_end) * v.keep_sweep }
+    v.index = p.index_end + (v.index - p.index_end) * v.keep_index
+    let wobble = if p.vib > 0.0 { 1.0 + p.vib * std.f32.min(v.age * 2.5, 1.0) * look_up(tables, 0, v.age * p.vib_hz) } else { 1.0 }
+    let step = std.f32.min(v.hz * wobble / rate, 0.45)
+    let hiss_step = if p.hiss_hz > 0.0 { p.hiss_hz / rate } else { 1.0 }
+
+    match p.source {
+        .Wave => {
+            let base = table_for(p.wave, v.hz)
+            let a = v.phase[0]
+            let b = v.phase[1]
+            if p.detune > 0.0 {
+                let flat = step * (1.0 - 0.5 * p.detune)
+                let sharp = step * (1.0 + 0.5 * p.detune)
+                for i in 0u64..BLOCK {
+                    out[i] = 0.7 * (look_up(tables, base, a) + look_up(tables, base, b))
+                    a += flat
+                    b += sharp
+                }
+            } else {
+                for i in 0u64..BLOCK {
+                    out[i] = look_up(tables, base, a)
+                    a += step
+                }
+            }
+            v.phase[0] = wrap(a)
+            v.phase[1] = wrap(b)
+        }
+        .Fm => {
+            let a = v.phase[0]
+            let b = v.phase[1]
+            let other = std.f32.min(step * p.ratio, 0.45)
+            let depth = v.index * 0.159155
+            for i in 0u64..BLOCK {
+                out[i] = 0.7 * look_up(tables, 0, a + 8.0 + depth * look_up(tables, 0, b))
+                a += step
+                b += other
+            }
+            v.phase[0] = wrap(a)
+            v.phase[1] = wrap(b)
+        }
+        .Noise => for i in 0u64..BLOCK { out[i] = 0.8 * v.noise(mut rng, hiss_step) },
+        .Plucked => {
+            let muffle = std.f32.clamp(p.ratio, 0.05, 0.95)
+            let length = std.f32.clamp(rate / v.hz - muffle / (1.0 - muffle), 2.0, 2040.0)
+            let whole = length.to_u32()
+            let part = length - whole.to_f32()
+            let loss = std.f32.exp(-FALL_60_DB / (v.hz * std.f32.max(p.index_fall, 0.05)))
+            let at = v.string_at
+            let low = v.string_low
+            for i in 0u64..BLOCK {
+                let a = string[((at + 2048 - whole) & 2047).to_u64()]
+                let b = string[((at + 2047 - whole) & 2047).to_u64()]
+                low = (a + (b - a) * part) * (1.0 - muffle) + low * muffle
+                string[at.to_u64()] = low * loss
+                out[i] = low
+                at = (at + 1) & 2047
+            }
+            v.string_at = at
+            v.string_low = low
+        }
+        .Throat => {
+            v.vowel = 1.0 - (1.0 - v.vowel) * v.keep_vowel
+            let f = p.vowel.formants()
+            let t = p.vowel_end.formants()
+            let first = tuned(f.a + (t.a - f.a) * v.vowel, 7.0, rate)
+            let second = tuned(f.b + (t.b - f.b) * v.vowel, 10.0, rate)
+            let third = tuned(f.c + (t.c - f.c) * v.vowel, 10.0, rate)
+            let base = table_for(SAW, v.hz)
+            let a = v.phase[0]
+            for i in 0u64..BLOCK {
+                let breath = p.hiss * v.noise(mut rng, hiss_step)
+                let x = look_up(tables, base, a) + breath
+                out[i] = 2.2 * v.poles[0].band(first, x) + 1.6 * v.poles[1].band(second, x) + v.poles[2].band(third, x) + 0.12 * x
+                a += step
+            }
+            v.phase[0] = wrap(a)
+        }
+        .Metal => {
+            for k in 0u64..6 {
+                let pace = std.f32.min(step * CLANG[k], 0.45)
+                let a = v.phase[k]
+                for i in 0u64..BLOCK {
+                    out[i] += if a < 0.5 { 0.2 } else { -0.2 }
+                    a += pace
+                    if a >= 1.0 { a -= 1.0 }
+                }
+                v.phase[k] = a
+            }
+        }
+    }
+    if p.hiss > 0.0 && !(p.source is .Throat) {
+        for i in 0u64..BLOCK { out[i] += p.hiss * v.noise(mut rng, hiss_step) }
+    }
+    if p.crush > 0.0 {
+        let pace = p.crush / rate
+        for i in 0u64..BLOCK {
+            v.crush_phase += pace
+            if v.crush_phase >= 1.0 {
+                v.crush_phase -= 1.0
+                v.crushed = (out[i] * 24.0).round() / 24.0
+            }
+            out[i] = v.crushed
+        }
+    }
+    if p.drive > 0.0 {
+        for i in 0u64..BLOCK { out[i] = out[i] * (1.0 + p.drive) / (1.0 + p.drive * out[i].abs()) }
+    }
+    if !(p.filter is .Open) {
+        let t = tuned(v.cut, p.q, rate)
+        for i in 0u64..BLOCK {
+            out[i] = match p.filter {
+                .Low => v.poles[3].low(t, out[i]),
+                .Band => v.poles[3].band(t, out[i]),
+                _ => v.poles[3].high(t, out[i]),
+            }
+        }
+    }
+
+    let shake = if p.trem > 0.0 { 1.0 - p.trem * (0.5 + 0.5 * look_up(tables, 0, v.age * p.trem_hz)) } else { 1.0 }
+    v.amp = v.level * shake
+    let amp = from * duck
+    let climb = (v.amp * duck_end - amp) / 32.0
+    let wet_l = v.wet * (1.0 - 0.6 * v.p.pan)
+    let wet_r = v.wet * (1.0 + 0.6 * v.p.pan)
+    for i in 0u64..BLOCK {
+        amp += climb
+        let x = out[i] * amp
+        left[i] += x * v.left
+        right[i] += x * v.right
+        wet_left[i] += x * wet_l
+        wet_right[i] += x * wet_r
+        v.last = x
+    }
+}
+
+/// Ratios that share no common fundamental, so the sum clangs instead of singing.
+const CLANG: [f32; 6] = [1.0, 1.4471, 1.6818, 1.9543, 2.5406, 2.6641]
