@@ -70,15 +70,15 @@ fn Bunny.start(mut b: Bunny, act: cast.BunnyMove) {
 
 fn busy_for(act: cast.BunnyMove) -> f32 {
     match act {
-        .Kick => 0.45,
+        .Puff => 0.45,
         .Thump => 0.5,
         .Throw => 0.35,
         .Pick => 0.6,
         .Arrange => 0.9,
         .Eat => 0.8,
-        .Hurt => 0.3,
+        .Wriggle => 0.3,
         .Land => 0.12,
-        .Down => 1000.0,
+        .Caught => 1000.0,
         _ => 0.0,
     }
 }
@@ -177,7 +177,7 @@ fn Game.step_ground(mut g: Game, input: Input, dir: m.V3, push: f32, dt: f32) {
     if !free { return }
 
     if input.hit & KICK != 0 && b.drag < 0 {
-        g.bunny.start(.Kick)
+        g.bunny.start(.Puff)
         g.kick()
     } else if input.hit & THUMP != 0 && b.drag < 0 {
         g.bunny.start(.Thump)
@@ -332,7 +332,7 @@ fn Game.knock_out(mut g: Game, i: u64, from: m.V3) {
     f.aware = 0.0
     f.sees = false
     f.found = false
-    f.act = .Kicked
+    f.act = .Doze
     f.act_t = 0.0
     f.yaw = m.yaw_of(f.at.sub(from))
     g.foxes[i] = f

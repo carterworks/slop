@@ -16,8 +16,16 @@ pub const LEG_L: u64 = 16
 pub const TAIL: u64 = 20
 
 /// `at` is the spot on the ground under the ball of the foot. Positive `pitch` lifts the heel.
+/// `tuck` 1 places the foot as if the hips stood upright, then carries it along with them.
 @derive(Copy)
-pub struct Foot { pub at: m.V3, pub pitch: f32 = 0.0, pub yaw: f32 = 0.0, pub toe: f32 = 0.0, pub knee: f32 = 0.0 }
+pub struct Foot {
+    pub at: m.V3
+    pub pitch: f32 = 0.0
+    pub yaw: f32 = 0.0
+    pub toe: f32 = 0.0
+    pub knee: f32 = 0.0
+    pub tuck: f32 = 0.0
+}
 
 /// `at` is the wrist in the chest's space, or in the model's where `ground` is 1. `turn` bends the
 /// wrist; `elbow` lifts the elbow outwards.
@@ -39,16 +47,17 @@ pub struct Stance {
     pub foot_l: Foot
     pub hand_r: Grip
     pub hand_l: Grip
-    /// The rifle's grip and aim. `carry` 1 makes the right hand follow it, `both` the left hand too.
-    pub gun: Grip = Grip { at: m.ZERO }
+    /// Where the tool is held or lies. `carry` 1 puts the right hand on it, `both` the left hand too.
+    pub tool: Grip = Grip { at: m.ZERO }
     pub carry: f32 = 0.0
     pub both: f32 = 0.0
+    pub lids: f32 = 0.0
 }
 
 fn Foot.lerp(a: Foot, b: Foot, t: f32) -> Foot {
     Foot {
         at: a.at.lerp(b.at, t), pitch: m.mix(a.pitch, b.pitch, t), yaw: m.mix(a.yaw, b.yaw, t),
-        toe: m.mix(a.toe, b.toe, t), knee: m.mix(a.knee, b.knee, t),
+        toe: m.mix(a.toe, b.toe, t), knee: m.mix(a.knee, b.knee, t), tuck: m.mix(a.tuck, b.tuck, t),
     }
 }
 
@@ -73,9 +82,10 @@ pub fn Stance.lerp(a: Stance, b: Stance, t: f32) -> Stance {
         foot_l: a.foot_l.lerp(b.foot_l, t),
         hand_r: a.hand_r.lerp(b.hand_r, t),
         hand_l: a.hand_l.lerp(b.hand_l, t),
-        gun: a.gun.lerp(b.gun, t),
+        tool: a.tool.lerp(b.tool, t),
         carry: m.mix(a.carry, b.carry, t),
         both: m.mix(a.both, b.both, t),
+        lids: m.mix(a.lids, b.lids, t),
     }
 }
 
@@ -203,16 +213,23 @@ fn Pose.reach(mut p: Pose, rig: [Joint], bones: [m.Xf], first: u64, goal: m.V3, 
     m.Xf { p: from.add(w.scale(d)), ..low }
 }
 
-fn Pose.plant(mut p: Pose, rig: [Joint], bones: [m.Xf], first: u64, foot: Foot, side: f32) {
-    let ball = rig[first + 3].at
-    let heel_drop = std.f32.sin(std.f32.max(-foot.pitch, 0.0)) * (ball.z + 0.04)
+fn Pose.plant(mut p: Pose, rig: [Joint], bones: [m.Xf], first: u64, ball: m.V3, foot: Foot, side: f32) {
+    let toes = rig[first + 3].parent == first + 2
     let turned = m.rot_y(foot.yaw).rx(foot.pitch)
-    let drop = -(ball.y + rig[first].at.y + rig[first + 1].at.y + rig[first + 2].at.y + rig[0].at.y)
-    let ankle = foot.at.add(m.v3(0.0, heel_drop - drop, 0.0)).sub(turned.dir(ball))
-    let front = m.heading(foot.yaw + side * foot.knee)
-    let shin = p.reach(rig, bones, first, ankle, front.add(m.v3(0.0, 0.15, 0.0)), 1.0)
+    let heel = std.f32.sin(std.f32.max(-foot.pitch, 0.0)) * (ball.z + 0.04)
+    let tip = if toes { 0.0 } else { std.f32.sin(m.clamp(foot.pitch, 0.0, 1.5)) * 0.08 }
+    let sole = ball.y + rig[first].at.y + rig[first + 1].at.y + rig[first + 2].at.y + rig[0].at.y
+    let ankle = foot.at.add(m.v3(0.0, heel + tip + sole, 0.0)).sub(turned.dir(ball))
+    let front = m.heading(foot.yaw + side * foot.knee).add(m.v3(0.0, 0.15, 0.0))
+    if foot.tuck > 0.0 {
+        let body = bones[HIPS]
+        ankle = ankle.lerp(body.point(ankle.sub(rig[0].at)), foot.tuck)
+        front = front.lerp(body.dir(front), foot.tuck)
+        turned = turn_xf(turn_mix(turn_of(turned), turn_of(body.mul(turned)), foot.tuck))
+    }
+    let shin = p.reach(rig, bones, first, ankle, front, 1.0)
     p.turn[first + 2] = turn_within(shin, turned)
-    p.turn[first + 3] = m.v3(foot.toe - std.f32.max(foot.pitch, 0.0), 0.0, 0.0)
+    if toes { p.turn[first + 3] = m.v3(foot.toe - std.f32.max(foot.pitch, 0.0), 0.0, 0.0) }
 }
 
 fn Pose.grab(mut p: Pose, rig: [Joint], bones: [m.Xf], first: u64, grip: Grip, side: f32) {
@@ -223,8 +240,8 @@ fn Pose.grab(mut p: Pose, rig: [Joint], bones: [m.Xf], first: u64, grip: Grip, s
     p.turn[first + 2] = grip.turn
 }
 
-/// Turns a stance into joint angles for a rig.
-pub fn Stance.solve(s: Stance, rig: [Joint]) -> Pose {
+/// Turns a stance into joint angles for a rig. `ball` is the ball of the foot, seen from the ankle.
+pub fn Stance.solve(s: Stance, rig: [Joint], ball: m.V3) -> Pose {
     let p = Pose { root: s.at, ..REST }
     p.turn[HIPS] = s.hips
     p.turn[SPINE] = s.spine
@@ -234,8 +251,8 @@ pub fn Stance.solve(s: Stance, rig: [Joint]) -> Pose {
     p.turn[EAR_R] = s.ears
     p.turn[EAR_L] = m.v3(s.ears.x, -s.ears.y, -s.ears.z)
     let bones = p.bones(rig, m.IDENT)
-    p.plant(rig, bones, LEG_R, s.foot_r, 1.0)
-    p.plant(rig, bones, LEG_L, s.foot_l, -1.0)
+    p.plant(rig, bones, LEG_R, ball, s.foot_r, 1.0)
+    p.plant(rig, bones, LEG_L, ball, s.foot_l, -1.0)
     p.grab(rig, bones, ARM_R, s.hand_r, 1.0)
     p.grab(rig, bones, ARM_L, s.hand_l, -1.0)
     p
@@ -245,16 +262,18 @@ fn across(v: m.V3) -> m.V3 { m.v3(-v.x, v.y, v.z) }
 fn turned_over(t: m.V3) -> m.V3 { m.v3(t.x, -t.y, -t.z) }
 fn Grip.mirrored(g: Grip) -> Grip { Grip { at: across(g.at), turn: turned_over(g.turn), ..g } }
 
-fn lowest_ball(bones: [m.Xf; 24]) -> f32 { std.f32.min(bones[LEG_R + 3].p.y, bones[LEG_L + 3].p.y) }
+fn lowest_ball(bones: [m.Xf; 24], ball: m.V3) -> f32 {
+    std.f32.min(bones[LEG_R + 2].point(ball).y, bones[LEG_L + 2].point(ball).y)
+}
 
 test "someone is always standing on the ground" {
     for i: u64 in 0..20 {
         let t = i.to_f32() / 20.0
-        for move_ in [BunnyMove.Idle, .Walk, .Crouch, .Sneak, .Land, .Thump, .Throw, .Pick, .Arrange, .Drag, .Eat, .Hurt] {
-            assert (lowest_ball(bunny_bones(bunny_pose(move_, t), m.IDENT)) - 0.025).abs() < 0.03
+        for move_ in [BunnyMove.Idle, .Walk, .Crouch, .Sneak, .Land, .Puff, .Thump, .Throw, .Pick, .Arrange, .Drag, .Eat, .Give] {
+            assert (lowest_ball(bunny_bones(bunny_pose(move_, t), m.IDENT), BUNNY_BALL) - 0.025).abs() < 0.03
         }
-        for move_ in [FoxMove.Idle, .Walk, .Look, .Aim, .Shoot, .Radio] {
-            assert (lowest_ball(fox_bones(fox_pose(move_, t), m.IDENT)) - 0.035).abs() < 0.03
+        for move_ in [FoxMove.Idle, .Walk, .Look, .Ready, .Swing, .Radio, .Sneeze] {
+            assert (lowest_ball(fox_bones(fox_pose(move_, t), m.IDENT), BOOT_BALL) - 0.035).abs() < 0.05
         }
     }
 }

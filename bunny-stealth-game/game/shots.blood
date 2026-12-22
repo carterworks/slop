@@ -85,11 +85,11 @@ pub fn Game.hurt(mut g: Game, amount: f32) {
     if g.bunny.life <= 0.0 && g.bunny.sandwiches > 0 { g.eat() }
     if g.bunny.life <= 0.0 {
         g.bunny.life = 0.0
-        g.bunny.start(.Down)
+        g.bunny.start(.Caught)
         g.ending = .Caught
         g.say(.Caught, g.bunny.at, 1.0)
     } else {
         g.say(.Hurt, g.bunny.at, 0.9)
-        if g.bunny.grounded { g.bunny.start(.Hurt) }
+        if g.bunny.grounded { g.bunny.start(.Wriggle) }
     }
 }

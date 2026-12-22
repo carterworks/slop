@@ -221,7 +221,7 @@ fn Game.step_sleeper(mut g: Game, i: u64, mut f: Fox, dt: f32) {
         return
     }
     let held = g.bunny.drag == i.to_i32()
-    if f.act == .Kicked && f.act_t > 0.9 { f.start(.Asleep) }
+    if f.act == .Doze && f.act_t > 1.6 { f.start(.Asleep) }
     if f.act == .Asleep && (f.act_t / 2.6).floor() != ((f.act_t - dt) / 2.6).floor() { g.say(.Snore, f.at, 0.45) }
     f.nap -= dt
     if f.nap <= 0.0 && !held {
@@ -332,10 +332,10 @@ fn Game.chase(mut g: Game, mut f: Fox, dt: f32) {
         if d < 8.0 {
             Game.halt(mut f, dt)
             f.turn_to(b.at, 8.0, dt)
-            if f.act != .Aim && f.act != .Shoot { f.start(.Aim) }
-            if f.act == .Shoot && f.act_t > 0.3 { f.start(.Aim) }
-            if f.act == .Aim && f.act_t > 0.55 && f.reload <= 0.0 && off_axis(f.at, f.yaw, b.at) < 0.2 {
-                f.start(.Shoot)
+            if f.act != .Ready && f.act != .Swing { f.start(.Ready) }
+            if f.act == .Swing && f.act_t > 0.55 { f.start(.Ready) }
+            if f.act == .Ready && f.act_t > 0.55 && f.reload <= 0.0 && off_axis(f.at, f.yaw, b.at) < 0.2 {
+                f.start(.Swing)
                 f.reload = g.rng.span(0.9, 1.5)
                 let from = f.at.add(m.v3(0.0, 1.25, 0.0)).add(m.heading(f.yaw).scale(0.7))
                 let lead = b.chest().add(b.vel.scale(d / 15.0 * 0.55))

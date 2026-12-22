@@ -1,13 +1,14 @@
 namespace cast
 
 @repr(C, u8) @derive(Copy, Eq)
-pub enum BunnyMove { Idle, Walk, Run, Crouch, Sneak, Leap, Land, Kick, Thump, Throw, Pick, Arrange, Drag, Eat, Hurt, Down }
+pub enum BunnyMove { Idle, Walk, Run, Crouch, Sneak, Leap, Land, Puff, Thump, Throw, Pick, Arrange, Drag, Eat, Wriggle, Caught, Give }
 
 pub const EAR_TIP_R: u64 = 21
 pub const EAR_TIP_L: u64 = 22
 pub const GOGGLES: u64 = 23
 
 const GOGGLES_UP: f32 = -0.86
+const BUNNY_BALL: m.V3 = m.V3 { x: 0.0, y: -0.04, z: 0.1 }
 
 pub const BUNNY_RIG: [Joint; 24] = [
     Joint { parent: 0, at: m.V3 { x: 0.0, y: 0.42, z: 0.0 } },

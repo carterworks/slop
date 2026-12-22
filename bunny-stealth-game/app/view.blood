@@ -7,8 +7,8 @@ const GOGGLES_DOWN: u32 = 8
 
 /// The model viewer's catalogue: a name, then its animations.
 const SHELF: [str; 9] = [
-    "bunny|idle|walk|run|crouch|sneak|leap|land|kick|thump|throw|pick|arrange|drag|eat|hurt|down",
-    "fox|idle|walk|run|look|aim|shoot|radio|startle|kicked|asleep|wake|dragged",
+    "bunny|idle|walk|run|crouch|sneak|leap|land|puff|thump|throw|pick|arrange|drag|eat|wriggle|caught|give",
+    "fox|idle|walk|run|look|ready|swing|radio|startle|doze|asleep|wake|dragged|munch|sneeze",
     "flower|red|yellow|blue|white|violet",
     "vase|empty|red|yellow|blue|white|violet",
     "sandwich",
@@ -18,13 +18,14 @@ const SHELF: [str; 9] = [
     "exit|closed|open",
 ]
 
-const BUNNY_MOVES: [cast.BunnyMove; 16] = [
-    .Idle, .Walk, .Run, .Crouch, .Sneak, .Leap, .Land, .Kick,
-    .Thump, .Throw, .Pick, .Arrange, .Drag, .Eat, .Hurt, .Down,
+const BUNNY_MOVES: [cast.BunnyMove; 17] = [
+    .Idle, .Walk, .Run, .Crouch, .Sneak, .Leap, .Land, .Puff,
+    .Thump, .Throw, .Pick, .Arrange, .Drag, .Eat, .Wriggle, .Caught, .Give,
 ]
 
-const FOX_MOVES: [cast.FoxMove; 12] = [
-    .Idle, .Walk, .Run, .Look, .Aim, .Shoot, .Radio, .Startle, .Kicked, .Asleep, .Wake, .Dragged,
+const FOX_MOVES: [cast.FoxMove; 14] = [
+    .Idle, .Walk, .Run, .Look, .Ready, .Swing, .Radio, .Startle, .Doze, .Asleep, .Wake, .Dragged,
+    .Munch, .Sneeze,
 ]
 
 const THINGS: [scene.Thing; 7] = [.Flower, .Vase, .Sandwich, .SpyCam, .Emitter, .Pebble, .Exit]
@@ -56,12 +57,12 @@ const THINGS: [scene.Thing; 7] = [.Flower, .Vase, .Sandwich, .SpyCam, .Emitter, 
     }
     match item {
         0 => {
-            let p = cast.bunny_pose(BUNNY_MOVES[(anim % 16).to_u64()], t)
+            let p = cast.bunny_pose(BUNNY_MOVES[(anim % 17).to_u64()], t)
             if flags & (NIGHT | GOGGLES_DOWN) != 0 { cast.bunny_goggles(mut p, 1.0) }
             a.gfx.draw(a.bunny, cast.bunny_bones(p, m.IDENT), light)
         }
         1 => {
-            let p = cast.fox_pose(FOX_MOVES[(anim % 12).to_u64()], t)
+            let p = cast.fox_pose(FOX_MOVES[(anim % 14).to_u64()], t)
             a.gfx.draw(a.fox, cast.fox_bones(p, m.IDENT), light)
         }
         _ => a.kit.show(mut a.gfx, THINGS[((item - 2) % 7).to_u64()], m.IDENT, anim, light),
