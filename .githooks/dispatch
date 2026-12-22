@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# git config core.hooksPath covers the whole repo, so each project's own hooks run through here,
+# and only for the projects a commit or push changes.
+#   dispatch <hook> [the hook's arguments...]
+set -euo pipefail
+hook=$1
+shift
+top=$(git rev-parse --show-toplevel)
+
+changed() {
+  if [[ $hook != pre-push ]]; then
+    git diff --cached --name-only
+    return
+  fi
+  local remote_sha local_sha _
+  while read -r _ local_sha _ remote_sha; do
+    [[ $local_sha =~ ^0+$ ]] && continue
+    if git cat-file -e "$remote_sha^{commit}" 2> /dev/null; then
+      git diff --name-only "$remote_sha" "$local_sha"
+    else
+      git log --format= --name-only "$local_sha" --not --remotes
+    fi
+  done
+}
+
+mapfile -t projects < <(changed | grep / | cut -d/ -f1 | sort -u)
+
+# Git gives these relative to the top, and the hooks run from their project's folder.
+if [[ -n ${GIT_INDEX_FILE:-} ]]; then GIT_INDEX_FILE=$(realpath -m "$GIT_INDEX_FILE"); export GIT_INDEX_FILE; fi
+args=()
+for arg in "$@"; do
+  if [[ -f $arg ]]; then arg=$(realpath "$arg"); fi
+  args+=("$arg")
+done
+
+for project in "${projects[@]}"; do
+  if [[ -x $top/$project/.githooks/$hook ]]; then
+    (cd "$top/$project" && "./.githooks/$hook" "${args[@]}" < /dev/null)
+  fi
+done

@@ -12,3 +12,8 @@ toolchain and lockfile, and its commands run from inside it.
 | [`minecraft-for-robots`](minecraft-for-robots) | Minecraft server and harness for a fleet of LLM-driven bots |
 | [`podmaker`](podmaker) | Turns YouTube videos into private podcast feeds |
 | [`rss.carter.works`](rss.carter.works) | Cloudflare Worker with feeds for sites that lack them |
+
+## Git hooks
+
+`git config core.hooksPath .githooks` turns on each project's own hooks (`<project>/.githooks/`).
+A commit or push runs only the hooks of the projects it changes.
