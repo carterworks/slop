@@ -161,7 +161,6 @@ const FAR: f32 = 34.0
 
 /// Sky, level geometry, props, lamps and lamp glow, nearest chunks only.
 pub fn Kit.draw(k: Kit, mut g: gfx.Gfx, l: lv.Level, time: f32) {
-    draw_sky(mut g, time)
     let order: [u8; 64] = [0; 64]
     let far: [f32; 64] = [0.0; 64]
     let n: u64 = 0
@@ -191,6 +190,7 @@ pub fn Kit.draw(k: Kit, mut g: gfx.Gfx, l: lv.Level, time: f32) {
         if k.meadows[c].nf > 0 { g.draw_baked(k.meadows[c]) }
     }
     k.draw_lamps(mut g, l)
+    draw_sky(mut g, time)
     for i: u64 in 0..n {
         let c = order[n - 1 - i].to_u64()
         if k.shades[c].nf > 0 { g.draw_baked(k.shades[c]) }
