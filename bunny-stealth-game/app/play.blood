@@ -112,7 +112,7 @@ fn App.draw_world(mut a: App, dt: f32) {
         fog_near: 8.0,
         fog_far: m.mix(34.0, 50.0, night),
         night_vision: night,
-        flash: m.clamp01(1.0 - b.netted_t * 3.0) * 0.5,
+        flash: m.clamp01(1.0 - (if a.game.ending == .Playing { b.netted_t } else { b.netted_t + a.game.ending_t }) * 3.0) * 0.5,
         fade: if a.game.ending == .Playing { 0.0 } else { m.clamp01(a.game.ending_t - 1.0) * 0.6 },
         grain: a.gfx.look.grain,
     }

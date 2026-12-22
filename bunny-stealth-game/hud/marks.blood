@@ -104,10 +104,10 @@ fn hoop(mut g: gfx.Gfx, at: m.V3, inner: f32, outer: f32, in_color: u32, out_col
 
 fn wave(mut g: gfx.Gfx, b: sim.Bit, t: f32) {
     let reach = b.vel.x * (1.0 - (1.0 - t) * (1.0 - t))
-    let glow = (1.0 - t) * 0.55
+    let glow = (1.0 - t) * 0.32
     let parts: u32 = if b.vel.x > 3.0 { 32 } else { 18 }
     hoop(mut g, b.at, std.f32.max(reach - 0.5, 0.0), reach, 0xff000000, half(b.color, glow), parts)
-    hoop(mut g, b.at, reach, reach + 0.05, half(b.color, glow * 1.5), half(b.color, glow * 1.5), parts)
+    hoop(mut g, b.at, reach, reach + 0.05, half(b.color, glow * 2.0), half(b.color, glow * 2.0), parts)
 }
 
 fn trail_dot(mut g: gfx.Gfx, at: m.V3, step: u32, time: f32, color: u32) {
@@ -116,7 +116,7 @@ fn trail_dot(mut g: gfx.Gfx, at: m.V3, step: u32, time: f32, color: u32) {
 }
 
 fn target(mut g: gfx.Gfx, at: m.V3, r: f32, time: f32, color: u32) {
-    let spot = at.add(m.v3(0.0, 0.05, 0.0))
+    let spot = at.add(m.v3(0.0, 0.08, 0.0))
     let beat = std.f32.rem_euclid(time * 1.4, 1.0)
     hoop(mut g, spot, r - 0.05, r, half(color, 1.3), half(color, 1.3), 20)
     hoop(mut g, spot, r * beat, r * beat + 0.04, half(color, 0.9 * (1.0 - beat)), half(color, 0.9 * (1.0 - beat)), 20)

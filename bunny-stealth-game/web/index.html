@@ -175,9 +175,10 @@
     audio?.volume(0)
   })
 
-  const pad = { held: 0, x: 0, y: 0, lookX: 0, lookY: 0 }
+  const pad = { held: 0, was: 0, x: 0, y: 0, lookX: 0, lookY: 0 }
   const DEAD = 0.18
   function readPad() {
+    pad.was = pad.held
     pad.held = pad.x = pad.y = pad.lookX = pad.lookY = 0
     for (const p of navigator.getGamepads?.() ?? []) {
       if (!p?.connected || p.mapping !== "standard") continue
@@ -199,10 +200,8 @@
         if (p.buttons[12]?.pressed) pad.y = 1
         if (p.buttons[13]?.pressed) pad.y = -1
       }
-      if (pad.held || left > 0.4 || right > 0.4) {
-        usingPad = true
-        wake()
-      }
+      if (pad.held || left > 0.4 || right > 0.4) usingPad = true
+      if (pad.held & ~pad.was) wake()
       return
     }
   }

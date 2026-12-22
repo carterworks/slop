@@ -501,8 +501,7 @@ fn App.select(mut a: App, input: sim.Input, dt: f32) {
     a.head("MISSIONS", 29.0, 26.0, SOFT)
     for i: u32 in 0..sim.MISSIONS { a.mission_row(i) }
     a.item(sim.MISSIONS, "BACK")
-    let shown = std.num.min(a.desk.cursor, sim.MISSIONS - 1)
-    if a.desk.cursor < sim.MISSIONS || a.game.mission < sim.MISSIONS { a.blueprint(shown) }
+    a.blueprint(a.game.mission)
     if pick == .Back || pick == .Pick && a.desk.cursor == sim.MISSIONS {
         a.go(.Title)
     } else if pick == .Pick && a.desk.unlocked(a.desk.cursor) {
