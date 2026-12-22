@@ -1,25 +1,48 @@
-import { expect, test } from "@playwright/test"
-import { gotoFresh, gotoPage, PAGE_TITLE, type PageName } from "../support/farm.ts"
+import { expect, test, type Page } from "@playwright/test"
+import { active, gotoFresh, importSave, openSite, visible } from "../support/app.ts"
+import { makeStorySave } from "../support/save.ts"
 
-const PAGES: readonly PageName[] = ["overview", "play", "devices", "programs", "store"]
+async function richFarm(page: Page): Promise<void> {
+  await gotoFresh(page)
+  await importSave(page, await makeStorySave(page, 10, { cash: 100, devices: [{ model: "burner", game: "hop" }] }))
+}
+
+/** Sites whose landing page uses a visual sub-heading; the document title is its accessible name. */
+const TITLE_ONLY: readonly { readonly site: string; readonly title: RegExp }[] = [
+  { site: "newtab", title: /New Tab — Click Farm/ },
+  { site: "zoomail", title: /ZooMail · Inbox — Click Farm/ },
+  { site: "playcash", title: /PlayCash — Get PAID to Play!/ },
+]
 
 test.describe("accessibility smoke", () => {
-  test.beforeEach(async ({ page }) => {
-    await gotoFresh(page)
+  test.setTimeout(90_000)
+
+  test("every site exposes exactly one h1, or a documented title equivalent", async ({ page }) => {
+    await richFarm(page)
+    for (const entry of TITLE_ONLY) {
+      await openSite(page, entry.site)
+      const headings = active(page).getByRole("heading", { level: 1 })
+      await expect(headings).toHaveCount(0)
+      await expect(page).toHaveTitle(entry.title)
+    }
+    for (const site of ["bank", "shop", "dashboard"] as const) {
+      await openSite(page, site)
+      await expect(active(page).getByRole("heading", { level: 1 })).toHaveCount(1)
+    }
   })
 
-  test("each page has one h1 and named controls", async ({ page }) => {
-    for (const name of PAGES) {
-      await gotoPage(page, name)
-      await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1)
-      await expect(page.getByRole("heading", { level: 1 })).toHaveText(PAGE_TITLE[name])
-
+  test("interactive site controls have accessible names", async ({ page }) => {
+    await richFarm(page)
+    for (const site of ["newtab", "playcash", "shop", "dashboard"] as const) {
+      await openSite(page, site)
       const unnamed = await page.evaluate(() => {
+        const root = document.querySelector(".browser-page:not([hidden])")
+        if (root === null) return ["no active page"]
         const selector =
-          "button, a[href], input:not([type=hidden]), select, textarea, [role=switch], [role=tab], [role=button]"
-        return [...document.querySelectorAll<HTMLElement>(selector)]
+          "button, a[href], input:not([type=hidden]), select, textarea, [role=switch], [role=tab], [role=button], [role=menuitem], [role=checkbox], [role=radio], [role=option]"
+        return [...root.querySelectorAll<HTMLElement>(selector)]
           .filter((element) => {
-            if (element.closest('[aria-hidden="true"]')) return false
+            if (element.closest('[aria-hidden="true"]') !== null) return false
             if (element.tabIndex < 0) return false
             const rect = element.getBoundingClientRect()
             const style = getComputedStyle(element)
@@ -36,13 +59,15 @@ test.describe("accessibility smoke", () => {
           })
           .map((element) => element.outerHTML.slice(0, 120))
       })
-      expect(unnamed, `unnamed controls on ${name}`).toEqual([])
+      expect(unnamed, `unnamed controls on ${site}`).toEqual([])
     }
   })
 
-  test("keyboard focus is visible", async ({ page }) => {
+  test("keyboard focus is visible on Tab", async ({ page }) => {
     test.skip(test.info().project.name.startsWith("mobile"), "tab focus is checked on keyboard projects")
-    await gotoPage(page, "overview")
+    await richFarm(page)
+    await openSite(page, "bank")
+    await expect(visible(page, "bank-home")).toBeVisible()
 
     for (let index = 0; index < 3; index++) {
       await page.keyboard.press("Tab")

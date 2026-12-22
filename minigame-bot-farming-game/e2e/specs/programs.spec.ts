@@ -1,53 +1,70 @@
 import { expect, test } from "@playwright/test"
-import { gotoFresh, gotoPage, view } from "../support/farm.ts"
+import { SAVE_KEY, gotoFresh, importSave, openSite, view, visible, waitForFarm } from "../support/app.ts"
+import { makeStorySave } from "../support/save.ts"
 
-const CHECK_TIMEOUT = 15_000
+test.describe("dashboard script editor", () => {
+  test.setTimeout(90_000)
 
-test.describe("program editor", () => {
   test.beforeEach(async ({ page }) => {
     await gotoFresh(page)
-    await gotoPage(page, "programs")
-    await expect(page.getByTestId("editor-textarea")).toBeVisible()
+    await importSave(page, await makeStorySave(page, 10))
+    await openSite(page, "dashboard")
+    await page.getByTestId("autotap-nav-scripts").click()
+    await expect(visible(page, "autotap-scripts")).toBeVisible()
+    await expect(visible(page, "editor-textarea")).toBeVisible()
   })
 
-  test("syntax diagnostics appear and clear", async ({ page }) => {
-    const editor = page.getByTestId("editor-textarea")
-    const diagnostics = page.getByTestId("diagnostics")
+  test("syntax diagnostics appear and clear when fixed", async ({ page }) => {
+    const editor = visible(page, "editor-textarea")
+    const diagnostics = visible(page, "diagnostics")
 
     await editor.fill("while (true) {")
-    await expect(diagnostics).toContainText(/SyntaxError|Unexpected/i, { timeout: CHECK_TIMEOUT })
+    await expect(diagnostics).toContainText(/SyntaxError|Unexpected/i, { timeout: 15_000 })
 
     await editor.fill("const ok = 1\n")
-    await expect(diagnostics).toContainText("Syntax looks fine", { timeout: CHECK_TIMEOUT })
+    await expect(diagnostics).toContainText("Syntax looks fine", { timeout: 15_000 })
   })
 
   test("the code limit blocks saving and shows a size diagnostic", async ({ page }) => {
     const limit = (await view(page)).codeLimit
-    await page.getByTestId("editor-textarea").fill("x".repeat(limit + 50))
+    const size = limit + 50
+    await visible(page, "editor-textarea").fill("x".repeat(size))
 
-    await expect(page.getByTestId("char-count")).toContainText(`${limit + 50} / ${limit}`)
-    await expect(page.getByTestId("char-count")).toHaveClass(/over/)
-    await expect(page.getByTestId("save-program")).toBeDisabled()
-    await expect(page.getByTestId("diagnostics")).toContainText(`the limit is ${limit}`, { timeout: CHECK_TIMEOUT })
+    await expect(visible(page, "char-count")).toContainText(`${size} / ${limit}`)
+    await expect(visible(page, "char-count")).toHaveClass(/over/)
+    await expect(visible(page, "save-program")).toBeDisabled()
+    await expect(visible(page, "diagnostics")).toContainText(`the limit is ${limit}`, { timeout: 15_000 })
   })
 
-  test("save keeps the program in the saved list", async ({ page }) => {
+  test("saving keeps the program in the saved list and across a reload", async ({ page }) => {
     const name = "Fleet clicker"
     await page.getByTestId("program-name").fill(name)
-    await page.getByTestId("editor-textarea").fill("const clicks = 1\n")
+    await visible(page, "editor-textarea").fill("const clicks = 1\n")
     await page.getByTestId("save-program").click()
 
-    await expect(page.getByText("Program saved", { exact: true })).toBeVisible()
+    await expect(page.getByText("Saved ✓")).toBeVisible()
     await expect
       .poll(() => view(page).then((data) => data.programs.some((program) => program.name === name)))
       .toBe(true)
+    await expect
+      .poll(
+        () =>
+          page.evaluate((key) => {
+            const raw = localStorage.getItem(key)
+            if (raw === null) return false
+            const saved = JSON.parse(raw) as { programs?: { name?: string }[] }
+            return saved.programs?.some((program) => program.name === name) ?? false
+          }, SAVE_KEY),
+        { timeout: 15_000 },
+      )
+      .toBe(true)
 
-    const toggle = page.getByTestId("open-program-list")
-    if (await toggle.isVisible()) {
-      await toggle.click()
-      await expect(page.getByTestId("program-drawer")).toContainText(name)
-    } else {
-      await expect(page.locator(".program-item").filter({ hasText: name })).toBeVisible()
-    }
+    await page.reload()
+    await waitForFarm(page)
+    await expect(visible(page, "autotap-scripts")).toBeVisible()
+    await expect(visible(page, "program-name")).toHaveValue(name)
+    await expect
+      .poll(() => view(page).then((data) => data.programs.some((program) => program.name === name)))
+      .toBe(true)
   })
 })

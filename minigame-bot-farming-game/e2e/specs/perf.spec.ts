@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test"
-import { gotoFresh, gotoPage, makeRichSave, view } from "../support/farm.ts"
+import { gotoFresh, importSave, openSite, view, visible } from "../support/app.ts"
+import { makeFleetSave } from "../support/save.ts"
 
 interface FrameSample {
   readonly intervals: readonly number[]
@@ -9,28 +10,25 @@ interface FrameSample {
 // Playwright tracing stalls frames in headless Chromium; a perf run must not record one.
 test.use({ trace: "off" })
 
-test.describe("device wall performance", () => {
-  test.setTimeout(120_000)
+test.describe("instance wall performance", () => {
+  test.setTimeout(180_000)
 
-  test("24 devices stay inside the frame budget", async ({ page }) => {
-    test.skip(test.info().project.name !== "desktop", "frame budget is measured on desktop Chromium")
+  test("24 instances stay inside the frame budget", async ({ page }) => {
+    test.skip(test.info().project.name !== "desktop", "the frame budget is measured on desktop Chromium")
     await gotoFresh(page)
-    await makeRichSave(page, {
-      cash: 100_000,
-      upgrades: ["rack.2", "rack.3", "rack.4"],
-      devices: Array.from({ length: 24 }, () => ({ model: "burner", game: "hop" })),
-    })
-    const farm = await view(page)
-    expect(farm.rackSlots).toBe(24)
-    expect(farm.devices.filter((device) => device.id !== "personal")).toHaveLength(24)
-    expect(farm.devices.filter((device) => device.id !== "personal").every((device) => device.game === "hop")).toBe(
-      true,
-    )
+    await importSave(page, await makeFleetSave(page, 24))
 
-    await gotoPage(page, "devices")
-    await expect(page.getByTestId("device-grid")).toBeVisible()
-    await expect.poll(() => page.locator(".device-card canvas").count()).toBe(25)
-    // The budget is measured with the wall already loaded, so skip the mounting frames.
+    const farm = await view(page)
+    expect(farm.rackSlots).toBe(48)
+    const instances = farm.devices.filter((device) => device.id !== "personal")
+    expect(instances).toHaveLength(24)
+    expect(instances.every((device) => device.game === "hop")).toBe(true)
+
+    await openSite(page, "dashboard")
+    await page.getByTestId("autotap-nav-instances").click()
+    await expect(visible(page, "autotap-instance-grid")).toBeVisible()
+    await expect.poll(() => page.locator(".at-tile-grid canvas").count()).toBe(24)
+    // The budget is measured with the wall already mounted, so skip the mounting frames.
     await page.waitForTimeout(2000)
 
     const sample = await page.evaluate(
@@ -82,14 +80,14 @@ test.describe("device wall performance", () => {
     expect(lateLongTasks.map((task) => `>50ms at ${(task.start / 1000).toFixed(1)}s`)).toEqual([])
 
     const drawRates = await page.evaluate(async () => {
-      const canvases = [...document.querySelectorAll<HTMLCanvasElement>(".device-card canvas")]
-      const visible = canvases.filter((canvas) => {
+      const canvases = [...document.querySelectorAll<HTMLCanvasElement>(".at-tile-grid canvas")]
+      const shown = canvases.filter((canvas) => {
         const rect = canvas.getBoundingClientRect()
         return rect.width > 0 && rect.bottom > -80 && rect.top < window.innerHeight + 80
       })
-      const before = visible.map((canvas) => Number(canvas.dataset.thumbDraws ?? 0))
+      const before = shown.map((canvas) => Number(canvas.dataset.thumbDraws ?? 0))
       await new Promise((resolve) => setTimeout(resolve, 1000))
-      return visible.map((canvas, index) => Number(canvas.dataset.thumbDraws ?? 0) - (before[index] ?? 0))
+      return shown.map((canvas, index) => Number(canvas.dataset.thumbDraws ?? 0) - (before[index] ?? 0))
     })
     console.log(`[perf] visible thumbnails=${drawRates.length} redraws/s=${drawRates.join(",")}`)
     expect(drawRates.length, "visible thumbnails sampled").toBeGreaterThan(4)
