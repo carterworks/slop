@@ -1,0 +1,39 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net6.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>gbsp-big-walk</AssemblyName>
+    <RootNamespace>BigWalkMinimap</RootNamespace>
+    <!-- Both would put this machine's paths or the commit into the DLL, so that two builds of the
+         same source differ and nobody could check a shipped adapter by rebuilding it. -->
+    <DebugType>none</DebugType>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Remove="declarations/**" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(GameDir)' == ''">
+    <ProjectReference Include="declarations/**/*.csproj" Private="false" />
+  </ItemGroup>
+
+  <!-- -p:GameDir=<install folder> builds against the game's own assemblies instead, to check the declarations. -->
+  <ItemGroup Condition="'$(GameDir)' != ''">
+    <Reference Include="$(GameDir)/BepInEx/core/BepInEx.Core.dll" Private="false" />
+    <Reference Include="$(GameDir)/BepInEx/core/BepInEx.Unity.IL2CPP.dll" Private="false" />
+    <Reference Include="$(GameDir)/BepInEx/core/Il2CppInterop.Runtime.dll" Private="false" />
+    <Reference Include="$(GameDir)/BepInEx/interop/Il2Cppmscorlib.dll" Private="false" />
+    <Reference Include="$(GameDir)/BepInEx/interop/UnityEngine.CoreModule.dll" Private="false" />
+    <Reference Include="$(GameDir)/BepInEx/interop/UnityEngine.ImageConversionModule.dll" Private="false" />
+    <Reference Include="$(GameDir)/BepInEx/interop/UnityEngine.TerrainModule.dll" Private="false" />
+    <Reference Include="$(GameDir)/BepInEx/interop/Assembly-CSharp.dll" Private="false" />
+    <Reference Include="$(GameDir)/BepInEx/interop/Mirror.dll" Private="false" />
+    <Reference Include="$(GameDir)/BepInEx/interop/Unity.RenderPipelines.Universal.Runtime.dll" Private="false" />
+  </ItemGroup>
+
+  <Target Name="CopyToDist" AfterTargets="Build" Condition="'$(Configuration)' == 'Release'">
+    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(MSBuildProjectDirectory)/dist" />
+  </Target>
+</Project>

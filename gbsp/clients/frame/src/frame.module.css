@@ -1,0 +1,120 @@
+@layer frame {
+  .tab, .save, .saveRow, .check, .offerTrigger {
+    min-height: 2.75rem;
+    padding: 0.25rem 0.875rem;
+  }
+
+  /* The head is the same in both shapes and sticks to the top, so a change of view moves none of it. */
+  .head {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: calc(var(--frame-gap) / 2);
+    padding: max(var(--frame-gap), env(safe-area-inset-top)) var(--frame-side) calc(var(--frame-gap) / 2);
+    background: var(--frame-bg);
+  }
+  :root[data-frame-shape="card"] .head {
+    background: transparent;
+    pointer-events: none;
+  }
+  :root[data-frame-shape="card"] :is(.body, .tab, .notice, .progress, .check) { pointer-events: auto; }
+
+  .status {
+    position: relative;
+    padding: calc(var(--frame-gap) / 2) var(--frame-gap);
+  }
+  .outline {
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: 100%;
+    transition: box-shadow 0.2s;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .outline { transition: none; }
+  }
+  .status[data-shape="card"] .outline { box-shadow: var(--frame-lines), var(--frame-lift); }
+  .body {
+    position: relative;
+    width: max-content;
+    max-width: 100%;
+    display: grid;
+    gap: calc(var(--frame-gap) / 2);
+  }
+  .line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem 0.75rem;
+  }
+  .name { font: 400 1.25em / 1.1 var(--frame-title-font); }
+  .muted, .tier { color: var(--frame-muted); }
+  .tier[data-tier="live"] { color: var(--frame-accent); }
+  .save::after { content: " ▾"; }
+  .save[data-popup-open]::after { content: " ▴"; }
+  .summary { display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; font-variant-numeric: tabular-nums; }
+
+  /* Above the head, which it opens from. */
+  .positioner { z-index: 2; }
+  /* Capped, so a long list scrolls inside itself rather than running off the screen. The padding
+     keeps focus rings clear of the scroller's clip. */
+  .saves {
+    max-height: min(50vh, 28rem, var(--available-height));
+    width: var(--anchor-width);
+    overflow-y: auto;
+    padding: calc(var(--frame-gap) / 2);
+    box-shadow: var(--frame-lines), var(--frame-lift);
+    outline: none;
+  }
+  .savesList {
+    display: grid;
+    gap: calc(var(--frame-gap) / 2);
+  }
+  .saveRow {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem 0.75rem;
+    cursor: pointer;
+  }
+  .offerTrigger {
+    display: flex;
+    align-items: center;
+    border: 0;
+    background: none;
+    color: var(--frame-accent);
+    padding-inline: 0;
+    text-align: start;
+  }
+  .offerTrigger::before { content: "▸ "; white-space: pre; }
+  .offerTrigger[data-panel-open]::before { content: "▾ "; }
+  .offerPanel { display: grid; gap: 0.5rem; max-width: 36rem; max-height: 40vh; overflow-y: auto; padding-bottom: 0.25rem; }
+
+  /* One row that scrolls sideways when the tabs outgrow it, so the head stays one height on a phone. */
+  .tabs {
+    display: flex;
+    gap: calc(var(--frame-gap) / 2);
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding: 6px;
+    margin: -6px;
+  }
+  .tab { flex: none; min-width: 4.5rem; }
+
+  .notices { display: grid; gap: calc(var(--frame-gap) / 2); justify-items: start; }
+  .notices:empty { display: none; }
+  .notice { padding: 0.5rem var(--frame-gap); max-width: 40rem; }
+  .notice[data-problem] { border-color: var(--frame-alert); }
+  .progress { width: 100%; max-width: 40rem; accent-color: var(--frame-accent); }
+  .check { justify-self: start; }
+
+  .view { padding: var(--frame-gap) var(--frame-side) 2.5rem; }
+  /* A view that fills the screen lies under the head, out of the flow, so it never pushes it. */
+  .view[data-fills] {
+    position: fixed;
+    inset: 0;
+    z-index: 0;
+    padding: 0;
+  }
+}

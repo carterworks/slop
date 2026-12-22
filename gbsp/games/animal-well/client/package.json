@@ -1,0 +1,20 @@
+{
+  "name": "animal-well-client",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "smoke": "pnpm build && node smoke.mjs"
+  },
+  "devDependencies": {
+    "@fontsource/jersey-10": "5.3.0",
+    "@fontsource/tiny5": "5.3.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.3.8"
+  },
+  "dependencies": {
+    "@gbsp/frame": "workspace:*",
+    "preact": "11.2.0"
+  }
+}

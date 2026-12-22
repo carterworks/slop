@@ -1,0 +1,50 @@
+{
+  "name": "@gbsp/frame",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "sideEffects": ["**/*.css"],
+  "exports": {
+    ".": "./src/index.ts",
+    "./map": "./src/map.tsx",
+    "./collections": "./src/collections.tsx",
+    "./links": "./src/links.tsx",
+    "./inventory": "./src/inventory.tsx",
+    "./quests": "./src/quests.tsx",
+    "./character": "./src/character.tsx",
+    "./vite": "./vite.mjs",
+    "./tsconfig": "./tsconfig.base.json",
+    "./smoke": "./smoke/harness.mjs"
+  },
+  "publishConfig": {
+    "exports": {
+      ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" },
+      "./map": { "types": "./dist/map.d.ts", "default": "./dist/map.js" },
+      "./collections": { "types": "./dist/collections.d.ts", "default": "./dist/collections.js" },
+      "./links": { "types": "./dist/links.d.ts", "default": "./dist/links.js" },
+      "./inventory": { "types": "./dist/inventory.d.ts", "default": "./dist/inventory.js" },
+      "./quests": { "types": "./dist/quests.d.ts", "default": "./dist/quests.js" },
+      "./character": { "types": "./dist/character.d.ts", "default": "./dist/character.js" },
+      "./frame.css": "./dist/frame.css",
+      "./vite": "./vite.mjs"
+    }
+  },
+  "files": ["dist", "vite.mjs"],
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build && pnpm library",
+    "library": "vite build -c vite.library.config.ts && tsc -p tsconfig.library.json && node library.mjs",
+    "smoke": "pnpm build && node smoke.mjs"
+  },
+  "peerDependencies": {
+    "react": ">=18"
+  },
+  "dependencies": {
+    "@base-ui/react": "1.9.0"
+  },
+  "devDependencies": {
+    "preact": "11.2.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.3.8"
+  }
+}

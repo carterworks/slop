@@ -1,0 +1,67 @@
+/* What every part shares: the --frame-* properties' defaults, the page's type, focus, and the box
+   every part draws. Colour, type and shape come from the properties a game sets on :root; a game's
+   own unlayered rules always win over this layer. */
+@layer frame {
+  :root {
+    --frame-bg: #101114;
+    --frame-surface: #1b1d22;
+    --frame-text: #f1f2f4;
+    --frame-muted: #b3b7bf;
+    --frame-accent: #8cc8ff;
+    --frame-alert: #ff9e8f;
+    --frame-font: system-ui, sans-serif;
+    --frame-title-font: var(--frame-font);
+    --frame-size: 1rem;
+    --frame-edge: 1px solid #3a3e47;
+    --frame-lines: 0 0 0 transparent;
+    --frame-radius: 0.5rem;
+    --frame-selected: var(--frame-accent);
+    --frame-selected-bg: var(--frame-surface);
+    --frame-selected-text: var(--frame-text);
+    --frame-lift: 0 0.25rem 1rem rgb(0 0 0 / 0.5);
+    --frame-clip: none;
+    --frame-border-image: none;
+    --frame-focus: var(--frame-text);
+    --frame-focus-offset: 2px;
+    --frame-gap: 0.75rem;
+    --frame-width: 76rem;
+    --frame-head: 0px;
+    --frame-side: max(1rem, env(safe-area-inset-left), env(safe-area-inset-right), (100% - var(--frame-width)) / 2);
+    color-scheme: dark;
+    /* A page view's scrollbar would otherwise narrow the head when it appears. */
+    scrollbar-gutter: stable;
+    background: var(--frame-bg);
+  }
+
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+
+  body {
+    margin: 0;
+    color: var(--frame-text);
+    font: 400 var(--frame-size) / 1.4 var(--frame-font);
+    overflow-wrap: anywhere;
+  }
+  h1, h2, h3, p, ul, dl, dd { margin: 0; }
+  ul { padding: 0; list-style: none; }
+  button { font: inherit; color: inherit; cursor: pointer; }
+  /* Dashed, so focus never looks like a selection drawn in a solid line. */
+  :focus-visible { outline: 3px dashed var(--frame-focus); outline-offset: var(--frame-focus-offset); }
+
+  /* Every box the frame and its parts draw: a look whose boxes are not plain rectangles clips them
+     with --frame-clip or draws them with --frame-border-image, or styles [data-box] itself. */
+  [data-box] {
+    border: var(--frame-edge);
+    border-image: var(--frame-border-image);
+    border-radius: var(--frame-radius);
+    box-shadow: var(--frame-lines);
+    background: var(--frame-surface);
+    clip-path: var(--frame-clip);
+  }
+  [data-box]:is([aria-selected="true"], [aria-pressed="true"]) {
+    border-color: var(--frame-selected);
+    background: var(--frame-selected-bg);
+    color: var(--frame-selected-text);
+    --frame-line: var(--frame-selected);
+  }
+}

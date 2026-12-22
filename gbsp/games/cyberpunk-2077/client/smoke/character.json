@@ -1,0 +1,62 @@
+{
+  "level": 12,
+  "streetCred": 9,
+  "attributePoints": 2,
+  "perkPoints": 5,
+  "skills": [
+    { "id": "LampSkill", "name": "Lamplighter", "level": 7, "experience": 312 },
+    { "id": "FerrySkill", "name": "Ferryhand", "level": 3, "experience": 41 }
+  ],
+  "treesUnavailable": null,
+  "trees": [
+    {
+      "attribute": "grit", "name": "Grit", "description": "How much the caravan can carry.", "level": 6, "maxLevel": 18,
+      "tiers": [
+        { "name": "Wanderer", "requires": 3, "perks": [{ "id": "b1", "name": "Heavy Lantern", "rank": 0, "maxRank": 1, "large": true, "requires": [], "levels": [{ "description": "Carry one more lantern." }] }] },
+        { "name": "Pathfinder", "requires": 7, "perks": [{ "id": "b2", "name": "Long Haul", "rank": 0, "maxRank": 2, "large": true, "requires": ["b1"], "levels": [{ "description": "Walk further." }, { "description": "Walk further still." }] }] }
+      ]
+    },
+    {
+      "attribute": "swiftness", "name": "Swiftness", "description": "How quickly you step aside.\n\nIt helps on the salt flats.", "level": 12, "maxLevel": 18,
+      "tiers": [
+        { "name": "Wanderer", "requires": 3, "perks": [
+          { "id": "r1", "name": "Quick Step", "rank": 1, "maxRank": 1, "large": true, "requires": [], "levels": [{ "description": "Step aside faster." }] },
+          { "id": "r1a", "name": "Side Shuffle", "rank": 1, "maxRank": 1, "large": false, "requires": ["r1"], "levels": [{ "description": "Shuffle sideways." }] },
+          { "id": "r1b", "name": "Toe Tap", "rank": 0, "maxRank": 1, "large": false, "requires": ["r1"], "levels": [{ "description": "Tap your toes." }] }
+        ] },
+        { "name": "Pathfinder", "requires": 7, "perks": [
+          { "id": "r2", "name": "Lantern Stride", "rank": 2, "maxRank": 2, "large": true, "requires": ["r1"], "levels": [{ "description": "Stride by lantern light." }, { "description": "Stride twice as far.\n\nLanterns stay lit." }] },
+          { "id": "r2a", "name": "Ferry Hop", "rank": 1, "maxRank": 1, "large": false, "requires": ["r2"], "levels": [{ "description": "Hop onto a moving ferry." }] },
+          { "id": "r2b", "name": "Paper Glide With A Very Long Name That Wraps", "rank": 0, "maxRank": 1, "large": false, "requires": ["r2"], "levels": [{ "description": "Glide on paper wings." }] },
+          { "id": "r2x", "name": "Crossing", "rank": 0, "maxRank": 1, "large": false, "requires": ["r2a", "r3a"], "levels": [{ "description": "Cross between paths." }] },
+          { "id": "r3", "name": "Moth Wing", "rank": 0, "maxRank": 2, "large": true, "requires": ["r1"], "levels": [{ "description": "Flutter once." }, { "description": "Flutter twice." }] },
+          { "id": "r3a", "name": "Dust Cloud", "rank": 0, "maxRank": 1, "large": false, "requires": ["r3"], "levels": [{ "description": "Leave a cloud of dust." }] }
+        ] },
+        { "name": "Wayfarer", "requires": 13, "perks": [
+          { "id": "r4", "name": "Salt Runner", "rank": 0, "maxRank": 3, "large": true, "requires": ["r2"], "levels": [{ "description": "Run on salt." }, { "description": "Run faster on salt." }, { "description": "Never tire on salt." }] },
+          { "id": "r4a", "name": "Brine Kick", "rank": 0, "maxRank": 1, "large": false, "requires": ["r4"], "levels": [{ "description": "Kick up brine." }] }
+        ] },
+        { "requires": 18, "perks": [{ "id": "r5", "name": "Last Lantern", "rank": 0, "maxRank": 1, "large": true, "requires": ["r4"], "levels": [{ "description": "Light the last lantern." }] }] }
+      ]
+    },
+    {
+      "attribute": "tinkering", "name": "Tinkering Fluency", "description": "How well you mend the caravan.", "level": 5, "maxLevel": 18,
+      "tiers": [{ "requires": 3, "perks": [{ "id": "t1", "name": "Patch Kit", "rank": 0, "maxRank": 1, "large": true, "requires": [], "levels": [{ "description": "Patch a wheel." }] }] }]
+    },
+    {
+      "attribute": "learning", "name": "Book Learning", "description": "How well you read the stars.", "level": 9, "maxLevel": 18,
+      "tiers": [{ "requires": 3, "perks": [{ "id": "i1", "name": "Star Chart", "rank": 1, "maxRank": 1, "large": true, "requires": [], "levels": [{ "description": "Read one more star." }] }] }]
+    },
+    {
+      "attribute": "calm", "name": "Calm", "description": "How calm you stay at the docks.", "level": 8, "maxLevel": 18,
+      "tiers": [{ "requires": 3, "perks": [{ "id": "c1", "name": "Still Water", "rank": 0, "maxRank": 1, "large": true, "requires": [], "levels": [{ "description": "Stay calm." }] }] }]
+    },
+    {
+      "attribute": "keepsake", "name": "Keepsake", "description": "A trinket found under the pier.", "level": 0, "maxLevel": 18,
+      "tiers": [{ "name": "Driftwood", "requires": 0, "perks": [
+        { "id": "x1", "name": "Pier Charm", "rank": 1, "maxRank": 1, "large": true, "requires": [], "levels": [{ "description": "The charm hums." }] },
+        { "id": "x1a", "name": "Tide Whisper", "rank": 0, "maxRank": 1, "large": false, "requires": ["x1"], "levels": [{ "description": "Hear the tide." }] }
+      ] }]
+    }
+  ]
+}

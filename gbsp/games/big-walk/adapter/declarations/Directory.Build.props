@@ -1,0 +1,9 @@
+<Project>
+  <PropertyGroup>
+    <TargetFramework>net6.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <ProduceOnlyReferenceAssembly>true</ProduceOnlyReferenceAssembly>
+    <!-- The adapter's references carry these versions, so they must be the generated assemblies' own. -->
+    <AssemblyVersion>0.0.0.0</AssemblyVersion>
+  </PropertyGroup>
+</Project>

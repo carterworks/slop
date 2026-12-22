@@ -1,0 +1,17 @@
+<Project>
+  <PropertyGroup>
+    <BepInExVersion>6.0.0-be.793</BepInExVersion>
+    <Il2CppInteropVersion>1.5.3</Il2CppInteropVersion>
+    <PackageRoot>$([MSBuild]::EnsureTrailingSlash($(NuGetPackageRoot)))</PackageRoot>
+  </PropertyGroup>
+
+  <!-- The same files, byte for byte, as the BepInEx/core folder that BepInEx $(BepInExVersion) installs. -->
+  <ItemGroup Condition="'$(GameDir)' == ''">
+    <PackageDownload Include="BepInEx.Core" Version="[$(BepInExVersion)]" />
+    <PackageDownload Include="BepInEx.Unity.IL2CPP" Version="[$(BepInExVersion)]" />
+    <PackageDownload Include="Il2CppInterop.Runtime" Version="[$(Il2CppInteropVersion)]" />
+    <Reference Include="$(PackageRoot)bepinex.core/$(BepInExVersion)/lib/netstandard2.0/BepInEx.Core.dll" Private="false" />
+    <Reference Include="$(PackageRoot)bepinex.unity.il2cpp/$(BepInExVersion)/lib/net6.0/BepInEx.Unity.IL2CPP.dll" Private="false" />
+    <Reference Include="$(PackageRoot)il2cppinterop.runtime/$(Il2CppInteropVersion)/lib/net6.0/Il2CppInterop.Runtime.dll" Private="false" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,75 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The gate checks the message of every commit made since the commit-msg hook.
+          fetch-depth: 0
+      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31.11.5
+      - name: The gate, as it runs on a contributor's machine
+        run: ./check full
+      - name: Collect the hubs
+        run: |
+          mkdir hubs
+          cp "$(nix build --no-link --print-out-paths .#default)/bin/gbsp" hubs/gbsp-linux-amd64
+          cp "$(nix build --no-link --print-out-paths .#windows)/bin/gbsp.exe" hubs/gbsp-windows-amd64.exe
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: hubs
+          path: hubs
+          if-no-files-found: error
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          # Nothing to cache: the hub has no Go dependencies.
+          cache: false
+      - name: Go tests
+        run: go test ./...
+
+  windows-hub:
+    needs: linux
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: hubs
+          path: hubs
+      - name: Run the Windows hub
+        shell: bash
+        run: .github/check-hub.sh "$PWD/hubs/gbsp-windows-amd64.exe"
+
+  # Publishes the very files the jobs above ran, not a second build of them.
+  release:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: [linux, windows, windows-hub]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: hubs
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          sha256sum gbsp-linux-amd64 gbsp-windows-amd64.exe > SHA256SUMS
+          gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --generate-notes
+          gh release upload "$GITHUB_REF_NAME" gbsp-linux-amd64 gbsp-windows-amd64.exe SHA256SUMS --clobber

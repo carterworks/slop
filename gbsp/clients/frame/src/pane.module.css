@@ -1,0 +1,10 @@
+@layer frame {
+  .paned { display: grid; gap: var(--frame-gap); align-items: start; }
+  .list { display: grid; gap: var(--frame-gap); min-width: 0; }
+  @media (min-width: 900px) {
+    .split { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: calc(var(--frame-gap) * 3); }
+    /* Below the frame's sticky head, so what is opened stays in view while the list scrolls. */
+    .pane { position: sticky; top: calc(var(--frame-head) + var(--frame-gap)); max-height: calc(100dvh - var(--frame-head) - var(--frame-gap) * 2); overflow-y: auto; }
+  }
+  .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}

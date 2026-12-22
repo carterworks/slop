@@ -1,0 +1,155 @@
+@layer frame {
+  :root {
+    --frame-map-bg: #000;
+    --frame-map-here: var(--frame-accent);
+    --frame-map-label: var(--frame-text);
+    --frame-map-label-edge: var(--frame-bg);
+    --frame-map-label-font: 700 0.8125rem var(--frame-font);
+    --frame-map-pin: var(--frame-alert);
+  }
+
+  .map { position: relative; display: grid; gap: var(--frame-gap); }
+  .surface {
+    position: relative;
+    height: min(70vh, 40rem);
+    overflow: hidden;
+    background: var(--frame-map-bg);
+    touch-action: none;
+    cursor: grab;
+    border: var(--frame-edge);
+    border-radius: var(--frame-radius);
+  }
+  .surface:focus-visible { outline-offset: -4px; }
+  .ground, .marks, .tiles { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .ground { overflow: hidden; }
+  .marks { pointer-events: none; font: var(--frame-map-label-font); }
+  .picture {
+    position: absolute;
+    left: 0;
+    top: 0;
+    transform-origin: 0 0;
+    width: auto !important;
+    height: auto !important;
+    max-width: none !important;
+  }
+  .pixelated { image-rendering: pixelated; }
+
+  .here {
+    position: absolute;
+    pointer-events: none;
+    outline: 2px solid var(--frame-map-here);
+  }
+  .here::after, .swatch {
+    content: "";
+    display: block;
+    width: 0.5rem;
+    height: 0.5rem;
+    background: var(--frame-map-here);
+  }
+  .here::after {
+    position: absolute;
+    inset: 0;
+    margin: auto;
+    animation: blink 1s steps(1) infinite;
+  }
+  .here[data-point] {
+    outline: none;
+    translate: -50% -50%;
+  }
+  .here[data-point]::after { width: 0.875rem; height: 0.875rem; border-radius: 50%; box-shadow: 0 0 0 2px #000; }
+  /* A here with a heading turns with it, and points its way. */
+  .here[data-heading] { rotate: var(--frame-map-heading); }
+  .here[data-heading]::before {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    border: 0.3125rem solid transparent;
+    border-top: 0;
+    border-bottom: 0.875rem solid var(--frame-map-here);
+    translate: -50% -1.5rem;
+  }
+  @keyframes blink { 50% { opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) {
+    .here::after { animation: none; }
+  }
+
+  .over { display: grid; gap: calc(var(--frame-gap) / 2); }
+  /* The readout and the tools share a row while they fit; when they do not, the tools go above. */
+  .bar { display: flex; flex-wrap: wrap-reverse; align-items: end; gap: calc(var(--frame-gap) / 2); }
+  .tools { display: flex; gap: calc(var(--frame-gap) / 2); justify-content: end; margin-left: auto; }
+  .readout {
+    display: grid;
+    padding: 0.25rem var(--frame-gap);
+    font-variant-numeric: tabular-nums;
+    box-shadow: var(--frame-lines), var(--frame-lift);
+  }
+  .row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.75rem; }
+  .row small { color: var(--frame-muted); font-size: inherit; }
+  .glyph { width: 1.5rem; height: 1.5rem; display: block; margin: auto; }
+  [data-tool="rotate"] .glyph { rotate: var(--frame-map-turn, 0deg); }
+  .tool, .chip {
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+  }
+  .tool { font-size: 1.25em; line-height: 1; }
+  .legend {
+    display: grid;
+    gap: calc(var(--frame-gap) / 2);
+    padding: calc(var(--frame-gap) / 2) var(--frame-gap);
+    /* Many kinds scroll inside the legend rather than covering the map. */
+    max-height: 40vh;
+    overflow-y: auto;
+  }
+  .hereEntry { display: flex; align-items: center; gap: 0.5rem; }
+  .kinds { display: flex; flex-wrap: wrap; gap: calc(var(--frame-gap) / 2); }
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0 0.75rem;
+    font-variant-numeric: tabular-nums;
+  }
+  .icon { width: 1.5rem; height: 1.5rem; }
+  .note { color: var(--frame-muted); }
+
+  /* Above the head and the map's own controls. */
+  .positioner { z-index: 3; }
+  .popup {
+    display: grid;
+    gap: var(--frame-gap);
+    width: min(20rem, var(--available-width));
+    padding: var(--frame-gap);
+    box-shadow: var(--frame-lines), var(--frame-lift);
+    outline: none;
+  }
+  .title { font: 400 1.25em / 1.1 var(--frame-title-font); }
+  .form { display: grid; gap: var(--frame-gap); }
+  .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(6rem, 1fr)); gap: var(--frame-gap); }
+  .field { display: grid; gap: 0.25rem; }
+  .field input {
+    width: 100%;
+    min-height: 2.75rem;
+    padding: 0 0.5rem;
+    /* At least 16 pixels, or a phone zooms the page into the field. */
+    font: inherit;
+    font-size: max(1rem, 1em);
+    color: inherit;
+  }
+  .wrong { color: var(--frame-alert); }
+  .actions { display: flex; justify-content: space-between; gap: var(--frame-gap); }
+  .action { min-height: 2.75rem; min-width: 2.75rem; padding: 0 0.875rem; }
+
+  /* Filling the screen, the surface lies under the head and the legend floats at the bottom. */
+  [data-fills] .map { position: absolute; inset: 0; display: block; }
+  [data-fills] .surface { position: absolute; inset: 0; height: auto; border: 0; border-radius: 0; }
+  [data-fills] .over {
+    position: absolute;
+    left: var(--frame-side);
+    right: var(--frame-side);
+    bottom: max(var(--frame-gap), env(safe-area-inset-bottom));
+    pointer-events: none;
+  }
+  [data-fills] .tools > *, [data-fills] .legend { pointer-events: auto; }
+  [data-fills] .legend { justify-self: start; max-width: 100%; box-shadow: var(--frame-lines), var(--frame-lift); }
+}

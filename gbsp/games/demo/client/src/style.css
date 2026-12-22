@@ -1,0 +1,26 @@
+/* Harbour Courier's look: dark slate panels with round corners, and the courier's orange. */
+:root {
+  --line: #2b3540;
+  --frame-bg: #12171c;
+  --frame-surface: #1b222a;
+  --frame-text: #e8edf2;
+  --frame-muted: #98a4b0;
+  --frame-accent: #ff8a3d;
+  --frame-alert: #ff8a3d;
+  --frame-size: 1.125rem;
+  --frame-edge: 1px solid var(--line);
+  --frame-radius: 0.75rem;
+  --frame-selected: var(--frame-accent);
+  --frame-bar: var(--frame-accent);
+  --frame-bar-bg: var(--line);
+  --frame-map-bg: var(--frame-bg);
+  --frame-map-here: var(--frame-accent);
+}
+
+[data-part="name"] { font-weight: 700; }
+[data-part="quest-group"] > h2 { color: var(--frame-accent); }
+[data-part="objective-tag"] { padding: 0.05rem 0.5rem; border-radius: 1rem; background: var(--line); }
+[data-part="save-row"] small { display: block; color: var(--frame-muted); }
+[data-part="names"] { margin-top: 2rem; color: var(--frame-muted); }
+/* The courier, larger than a place and ringed in white, as the game marks the player. */
+[data-part="map-here"][data-point]::after { width: 1.25rem; height: 1.25rem; box-shadow: 0 0 0 3px #fff; }

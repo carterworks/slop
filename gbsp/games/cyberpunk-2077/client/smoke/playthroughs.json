@@ -1,0 +1,17 @@
+{
+  "playthroughs": [
+    {
+      "id": "aaaa",
+      "saves": [
+        { "folder": "AutoSave-2", "hoursAgo": 3, "level": 12, "streetCred": 9, "lifePath": "Drifter", "difficulty": "RatherHard", "playTime": 7500, "position": { "x": 250, "y": 250, "z": 10 }, "location": "Lantern Docks" },
+        { "folder": "ManualSave-1", "hoursAgo": 48, "level": 11, "streetCred": 8, "lifePath": "Drifter", "difficulty": "RatherHard", "playTime": 6000, "position": { "x": -500, "y": -250, "z": 5 } }
+      ]
+    },
+    {
+      "id": "bbbb",
+      "saves": [
+        { "folder": "ManualSave-9", "hoursAgo": 900, "level": 3, "streetCred": 1, "lifePath": "Clerk", "difficulty": "Easy", "playTime": 900, "position": { "x": 0, "y": 0, "z": 0 }, "location": "Salt Flats" }
+      ]
+    }
+  ]
+}

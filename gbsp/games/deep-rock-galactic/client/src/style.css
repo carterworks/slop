@@ -1,0 +1,177 @@
+:root {
+  --amber: #ff9c00;
+  --red: #880000;
+  --edge: #3b2d18;
+  --card: #110d08;
+  --frame-bg: #0b0805;
+  --frame-surface: #050403;
+  --frame-text: #ece6dc;
+  --frame-muted: #b3a893;
+  --frame-accent: var(--amber);
+  --frame-alert: var(--amber);
+  --frame-font: "Barlow Condensed", "Arial Narrow", system-ui, sans-serif;
+  --frame-size: 1.125rem;
+  --frame-edge: 1px solid var(--frame-line, var(--edge));
+  --frame-radius: 0;
+  --frame-focus: #fff;
+  --frame-selected: var(--amber);
+  --frame-selected-bg: #000;
+  --frame-selected-text: #fff;
+  --frame-lift: 0 0.5rem 1.5rem rgb(0 0 0 / 0.6);
+  --frame-bar: var(--amber);
+  --frame-bar-bg: #2e2416;
+  --frame-width: 80rem;
+}
+
+/* The game's warm glow from the top, fixed so the sticky head shows the same part of it as the page under it. */
+:is(html, [data-part="head"]) { background: var(--frame-bg) radial-gradient(ellipse at 50% 0, #1b140a, transparent 40rem) no-repeat fixed; }
+
+body { font-weight: 500; }
+:is([data-part="name"], [data-part="tab"], [data-part="tier"], h2, [data-part="quest-line"], [data-part="quest-count"], [data-part="trait"], [data-part="thing-name"], [data-part="inventory-headline"]) { text-transform: uppercase; }
+[data-part="name"] { color: #fff; font-size: 1.75rem; font-weight: 700; line-height: 1.1; }
+/* The game has one save, so it has no name to show. */
+[data-part="save-name"]:empty { display: none; }
+[data-part="tab"] { font-weight: 700; }
+[data-part="tab"][aria-selected="true"] { box-shadow: inset 0 -3px var(--amber); }
+[data-part="notice"][data-problem] { border-left: 4px solid var(--frame-alert); }
+
+/* A panel's title is a black bar between amber lines, with a double dash at each end, as the game's menus have. */
+:is([data-part="quest-group"], [data-part="inventory-section"]) > h2 {
+  position: relative;
+  padding: 0.3rem 2.75rem;
+  background: #000;
+  border-block: 2px solid var(--amber);
+  color: #fff;
+  font: 700 1.375rem / 1.2 var(--frame-font);
+  text-align: center;
+}
+:is([data-part="quest-group"], [data-part="inventory-section"]) > h2::before,
+:is([data-part="quest-group"], [data-part="inventory-section"]) > h2::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  width: 1.1rem;
+  height: 8px;
+  margin-top: -4px;
+  border-block: 2px solid var(--amber);
+}
+:is([data-part="quest-group"], [data-part="inventory-section"]) > h2::before { left: 0.6rem; }
+:is([data-part="quest-group"], [data-part="inventory-section"]) > h2::after { right: 0.6rem; }
+
+[data-part="quest-group"] { gap: 0; background: var(--frame-surface); padding-bottom: 0.25rem; }
+[data-part="quest-group"] ul { gap: 0; padding: 0 1rem; }
+[data-part="quest-row"] { border: 0; border-bottom: 1px solid var(--edge); background: none; padding: 0.5rem 0; grid-template-columns: minmax(0, 1fr) auto; }
+[data-part="quest"]:last-child [data-part="quest-row"] { border-bottom: 0; }
+[data-part="quest-mark"] { display: none; }
+[data-part="quest-name"] { color: #fff; }
+[data-part="quest-line"] { color: var(--frame-muted); }
+[data-part="quest-count"] { padding: 0; color: var(--amber); font-weight: 700; }
+[data-part="quest-row"] [data-part="bar"] { grid-column: 1 / -1; margin: 0; height: 0.625rem; }
+[data-part="quest-row"][data-state="done"] [data-part="quest-name"] { color: var(--frame-muted); }
+[data-part="quest-row"][data-state="done"] [data-part="quest-line"] { color: var(--amber); }
+
+/* A class is a card with the game's badge: the level in a hexagon, the name on a red ribbon across it. */
+[data-part="traits"] { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem; }
+[data-part="trait"] {
+  position: relative;
+  display: grid;
+  grid-template: "badge" "note" "bar" "progress" / minmax(0, 1fr);
+  justify-items: center;
+  align-content: start;
+  gap: 0.35rem;
+  padding: 2rem 0.75rem 0.75rem;
+  background: var(--card);
+  text-align: center;
+}
+[data-part="trait"]:last-child:nth-child(odd) { grid-column: 1 / -1; }
+[data-part="trait"]:has([data-part="trait-tag"]) { border-color: var(--amber); box-shadow: inset 0 0 0 1px var(--amber); }
+[data-part="trait-value"] {
+  grid-area: badge;
+  position: relative;
+  isolation: isolate;
+  width: 5.75rem;
+  height: 6.625rem;
+  margin-bottom: 0.25rem;
+  padding-top: 0.8rem;
+  background: var(--amber);
+  clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
+  color: #fff;
+  font: 700 2rem / 1 var(--frame-font);
+}
+[data-part="trait-value"]::before {
+  content: "";
+  position: absolute;
+  inset: 3px;
+  z-index: -1;
+  background: linear-gradient(#2a2015, #0b0805);
+  clip-path: inherit;
+}
+[data-part="trait"]:has([data-part="trait-tag"]) [data-part="trait-value"]::before { inset: 5px; }
+[data-part="trait-value"] small { display: block; margin-top: 2.1rem; color: #fff; font-size: 1rem; }
+[data-part="trait-name"] {
+  grid-area: badge;
+  z-index: 1;
+  align-self: center;
+  width: min(7.55rem, 100%);
+  padding: 0 0.25rem;
+  background: var(--red);
+  color: #fff;
+  font: 700 1.0625rem / 1.65rem var(--frame-font);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+[data-part="trait-note"] { grid-area: note; display: flex; white-space: nowrap; align-items: center; gap: 0.3rem; color: #fff; }
+[data-part="trait-note"]::before {
+  content: "";
+  width: 0.9rem;
+  height: 0.65rem;
+  background: var(--amber);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 10'%3E%3Cpath d='M1 6 7 1l6 5M1 9.5 7 4.5l6 5' fill='none' stroke='black' stroke-width='1.8'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+[data-part="trait"] [data-part="bar"] { grid-area: bar; justify-self: stretch; height: 0.625rem; }
+[data-part="trait-progress"] { grid-area: progress; color: var(--frame-muted); }
+[data-part="trait"][data-done] [data-part="trait-progress"] { color: var(--amber); }
+[data-part="trait-tag"] {
+  position: absolute;
+  top: 0.4rem;
+  left: 0.5rem;
+  isolation: isolate;
+  padding: 0 0.75rem 0 0.4rem;
+  background: var(--amber);
+  color: #fff;
+  font-weight: 700;
+  font-size: 1rem;
+  clip-path: polygon(0 0, calc(100% - 9px) 0, 100% 9px, 100% 100%, 0 100%);
+}
+[data-part="trait-tag"]::before {
+  content: "";
+  position: absolute;
+  inset: 2px;
+  z-index: -1;
+  background: #000;
+  clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 0 100%);
+}
+
+[data-part="inventory-headline"] { gap: 0.25rem 2rem; }
+[data-part="inventory-headline"] dt { white-space: nowrap; }
+[data-part="inventory-headline"] > div { flex-direction: row-reverse; justify-content: flex-end; align-items: baseline; }
+[data-part="inventory-headline"] dd { color: #fff; font-size: 2rem; font-weight: 700; line-height: 1.1; }
+[data-part="inventory-section"] { padding: 0 0 1rem; border: 0; }
+[data-part="inventory-section"] > :not(h2) { margin-inline: 1rem; }
+[data-part="things"] { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 1.25rem; }
+[data-part="thing-head"] { min-height: 0; padding: 0.3rem 0; border-bottom: 1px solid var(--edge); gap: 0.5rem; }
+[data-part="thing-head"] [data-part="slot"] { width: 0.8rem; height: 0.92rem; border: 0; background: none; }
+[data-part="thing-count"] { color: #fff; font-weight: 700; }
+[data-swatch] {
+  width: 100%;
+  height: 100%;
+  background: var(--frame-muted);
+  clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
+}
+
+@media (min-width: 700px) {
+  [data-part="traits"] { grid-template-columns: repeat(auto-fit, minmax(7.5rem, 1fr)); }
+  [data-part="trait"]:last-child:nth-child(odd) { grid-column: auto; }
+  [data-part="things"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}

@@ -1,0 +1,85 @@
+:root {
+  --text: #fdfefe;
+  --dim: #6e6a80;
+  --title: #ddf34c;
+  --select: #e8e030;
+  --heart: #d897b8;
+  --frame-bg: #000;
+  --frame-surface: #000;
+  --frame-text: var(--text);
+  --frame-muted: #b4b0c4;
+  --frame-accent: var(--select);
+  --frame-alert: var(--heart);
+  --frame-font: Tiny5, ui-monospace, monospace;
+  --frame-title-font: "Jersey 10", Tiny5, monospace;
+  --frame-size: 1.25rem;
+  /* An outer line, a black gap and an inner line, as the game draws its panels. */
+  --frame-edge: 2px solid var(--frame-line, var(--text));
+  --frame-lines: inset 0 0 0 2px #000, inset 0 0 0 4px var(--frame-line, var(--text));
+  --frame-radius: 10px;
+  --frame-selected: var(--select);
+  --frame-selected-bg: #000;
+  --frame-lift: 0 0 0 4px #000;
+  --frame-bar: var(--select);
+  --frame-map-here: var(--select);
+}
+
+/* The game's own scanlines, kept faint enough that text stays sharp. */
+body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  background: repeating-linear-gradient(transparent 0 2px, rgb(0 0 0 / 0.16) 2px 3px);
+}
+
+[data-part="name"] {
+  color: var(--title);
+  font-size: 2rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+:is([data-part="tab"], [data-part="tier"], [data-part="save"], [data-part="collections-section"] > h2) { text-transform: lowercase; }
+:is([data-part="tab"]:not([aria-selected="true"]), [data-part="save-row"]:not([aria-selected="true"]), [data-part="chip"]:not([aria-pressed="true"]), [data-part="map-tool"]) { --frame-line: var(--dim); }
+
+[data-part="save-row"] { display: grid; grid-template-columns: auto 1fr auto; min-height: 3.25rem; }
+.digit {
+  display: grid;
+  place-items: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  border: 2px solid currentColor;
+  border-radius: 50%;
+  font-size: 1rem;
+  line-height: 1;
+}
+.found { display: flex; align-items: center; gap: 0.375rem; }
+.flames { display: flex; gap: 2px; margin-left: 0.25rem; }
+
+.glyph { flex: none; fill: var(--text); }
+.glyph .accent { fill: var(--select); }
+.glyph:not(.lit) { fill: var(--dim); }
+.flame.lit { fill: var(--select); }
+.flame.lit .accent { fill: var(--text); }
+.heart { fill: var(--heart); }
+.match .accent, .firecracker .accent { fill: var(--heart); }
+
+/* The game titles a panel in the middle of its top line. */
+[data-part="collections-section"] { position: relative; padding-top: 1.75rem; margin-top: 1rem; }
+[data-part="collections-section"] > h2 {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  translate: -50% -50%;
+  padding: 0 0.5rem;
+  background: #000;
+  color: var(--title);
+  font-size: 2rem;
+  line-height: 1;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+[data-part="collections"] { grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr)); }
+[data-part="bar"] { height: 4px; }

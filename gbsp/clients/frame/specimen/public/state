@@ -1,0 +1,8 @@
+{
+  "last": "b",
+  "saves": [
+    { "id": "a", "name": "Morning walk", "savedAt": "2026-11-18T08:30:00Z", "ground": "picture", "seen": 3 },
+    { "id": "b", "name": "Long way round", "savedAt": "2026-11-19T12:00:00Z", "ground": "tiles", "seen": 5 },
+    { "id": "c", "name": "New save", "savedAt": "2026-11-19T13:00:00Z", "ground": "picture", "seen": 0 }
+  ]
+}

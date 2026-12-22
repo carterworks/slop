@@ -1,0 +1,5 @@
+packages:
+  - clients/*
+  - games/*/client
+# The frame and Base UI name React as a peer, and every client points React's name at Preact instead.
+autoInstallPeers: false

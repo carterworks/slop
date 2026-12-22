@@ -1,0 +1,6 @@
+<Mod
+	name="GBSP"
+	description="Shows the run in progress on a second screen through GBSP. It writes only mods/gbsp/live.json, through a temporary file beside it."
+	request_no_api_restrictions="1"
+>
+</Mod>

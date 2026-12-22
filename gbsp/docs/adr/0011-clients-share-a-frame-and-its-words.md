@@ -1,0 +1,20 @@
+# Clients share a frame, its parts and its words
+
+Every game's client is built from one shared frame and a set of shared parts, and each game supplies its look and the little that is truly its own. Seven clients were written as seven small applications: each put the save, its age, the views and its notices somewhere different, and about a quarter of the code was the same skeleton written again. A player who opens two games should find the same things in the same places, reached the same way, and a new game should cost a look and a mapping, not an application.
+
+**The frame.** A status element says which save is shown, how old it is and which tier the page is on, and opens the way to choose another save. It looks the same in every game and every view. Over a view that fills the screen, such as a map, it is a card floating on the view; over a view that needs the page, such as a quest log, it is a line at the top. It is one element that changes shape between the two, so nothing on the page jumps when the view changes. Below it sit the views' tabs, one place for notices, and one line that offers the live tier when a game has one and the player is not on it.
+
+**The words.** The views' tabs are in the same place in every game, and a view that shows the same kind of thing has the same name in every game. The names are kept in the glossary, under "Views": before naming a view, an author looks there, uses the word that is there if it means the same thing, whatever the game itself calls it, and otherwise adds a word with its meaning in the same change. The list is open. It began with Map, Quests, Character, Inventory, Collections and Links, and a game about factories will add its own, such as a view of production, without being forced into those. A thing that matters only now and then, such as what a shop offers while the player stands in it, is not a view: it appears inside the view it bears on, while it applies.
+
+**The parts.** Each kind of view is a shared part that draws a plain description: a map with markers, a list of entries that open to a detail, a set of numbered traits, a list of things held, a collection of what has been found out of what there is. A game's client turns the hub's documents into those descriptions and paints the parts through a small set of named properties for colour, type and shape, so the page still reads as part of its game ([AGENTS.md](../../AGENTS.md)). A view no shared part can draw stays the game's own code inside the frame.
+
+## Considered Options
+
+- **A fixed set of views that every game must fit**: rejected. Five names covered the first six games, but a game whose heart is something else, a factory's throughput for one, would have been bent to fit them. What matters is that the same thing has the same name and the tabs the same place, not that the list is closed.
+- **Keep each client its own application**, sharing only helpers: rejected. The differences between clients were accidents, not choices, and each new game repeated them.
+- **One client for every game, served by the hub, drawing whatever a game declares**: not now. It would cut game-specific client code to nothing, but a game's look and its odd views would have to be expressed as data. The shared parts move toward it: the less a game's client does beyond mapping documents to descriptions, the closer it is.
+- **The frame served once by the hub at run time**: rejected. A client would then depend on the hub's version, and each client is built and checked on its own.
+
+## Consequences
+
+"Clients share no code with each other" is replaced by its opposite: a client writes its own code only for what no shared part does. The shared parts live in the clients' workspace beside the game clients and are built into each client. A change to the frame changes every game at once, so the frame has its own checks and every client's smoke test runs on it. A game whose own interface names a view differently still uses the glossary's word for the tab. The glossary's list of views grows with the games, and its order is the order tabs appear in.

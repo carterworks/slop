@@ -1,0 +1,5 @@
+{"saves": [
+  {"slot": 0, "kind": "continue", "hoursAgo": 3},
+  {"slot": 2, "kind": "mission", "mission": 2, "hoursAgo": 200},
+  {"slot": 1, "kind": "mission", "mission": 1, "savedAt": "2026-03-01T23:30:00Z"}
+]}

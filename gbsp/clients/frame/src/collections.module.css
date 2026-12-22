@@ -1,0 +1,89 @@
+@layer frame {
+  :root { --frame-bar: var(--frame-accent); --frame-bar-bg: color-mix(in srgb, var(--frame-text) 15%, transparent); }
+
+  .collections {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+    gap: var(--frame-gap);
+    align-items: start;
+  }
+  .total {
+    grid-column: 1 / -1;
+    display: grid;
+    gap: 0.25rem;
+    font-size: 1.25em;
+  }
+  .section { display: grid; gap: calc(var(--frame-gap) / 2); padding: var(--frame-gap); }
+  .section > h2 { font: 400 1.25em / 1.2 var(--frame-title-font); }
+  .collection { display: grid; gap: 0.25rem; }
+  .inner { padding: 0.25rem 0 0.5rem 1rem; }
+  .head {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    gap: 0.125rem 0.75rem;
+    width: 100%;
+    min-height: 2rem;
+    padding: 0;
+    border: 0;
+    background: none;
+    text-align: start;
+    font-variant-numeric: tabular-nums;
+  }
+  button.head { min-height: 2.75rem; }
+  button.head .name::before { content: "▸ "; }
+  button.head[aria-expanded="true"] .name::before { content: "▾ "; }
+  .name { display: flex; align-items: center; gap: 0.5rem; }
+  .bar {
+    grid-column: 1 / -1;
+    display: block;
+    height: 0.375rem;
+    background: linear-gradient(var(--frame-bar), var(--frame-bar)) 0 / var(--frame-done) 100% no-repeat, var(--frame-bar-bg);
+  }
+  .members { display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; padding: 0.25rem 0 0.5rem 1rem; }
+  .missing { color: var(--frame-muted); }
+  .icons { display: grid; grid-template-columns: repeat(auto-fill, minmax(2.75rem, 1fr)); gap: 0.125rem; padding: 0.25rem 0 0.5rem; }
+  .slot {
+    display: grid;
+    place-items: center;
+    width: 100%;
+    aspect-ratio: 1;
+    padding: 0;
+    overflow: hidden;
+    border: var(--frame-edge);
+    background: var(--frame-surface);
+  }
+  .note { display: block; color: var(--frame-muted); font-size: var(--frame-size); }
+  .spoilers {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    min-height: 2.75rem;
+    padding: 0.5rem var(--frame-gap);
+    cursor: pointer;
+  }
+  .switch {
+    position: relative;
+    flex: none;
+    width: 2.75rem;
+    height: 1.5rem;
+    padding: 2px;
+    border: 2px solid var(--frame-muted);
+    border-radius: 999px;
+    background: none;
+  }
+  .switch[data-checked] { border-color: var(--frame-accent); background: var(--frame-accent); }
+  .thumb {
+    display: block;
+    width: 1rem;
+    height: 1rem;
+    border-radius: 50%;
+    background: var(--frame-muted);
+    transition: translate 0.15s;
+  }
+  .switch[data-checked] .thumb { translate: 1.25rem 0; background: var(--frame-bg); }
+  @media (prefers-reduced-motion: reduce) {
+    .thumb { transition: none; }
+  }
+}

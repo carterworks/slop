@@ -1,0 +1,18 @@
+{"slot": 0, "hoursAgo": 3, "found": 12, "total": 20, "categories": [
+  {"name": "Archives", "found": 4, "total": 9, "groups": [
+    {"name": "Field Notes", "found": 1, "total": 4, "missing": [
+      "A Note About the Kettle Mender",
+      "Inventory of the Lower Storage Rooms, Second Revision, with Corrections Pencilled In by a Clerk Who Countersignedeveryauthorisationmemorandumtwice",
+      "Weather Log"
+    ]},
+    {"name": "Ledgers", "found": 3, "total": 5, "missing": ["Ledger Seven", "Ledger Twelve"]}
+  ]},
+  {"name": "Postcards", "found": 6, "total": 6, "groups": [
+    {"name": "Coastal", "found": 4, "total": 4, "missing": []},
+    {"name": "Inland", "found": 2, "total": 2, "missing": []}
+  ]},
+  {"name": "Wax Cylinders", "found": 2, "total": 5, "groups": [
+    {"name": "Questionnaires", "found": 2, "total": 2, "missing": []},
+    {"name": "Spools", "found": 0, "total": 3, "missing": ["Tape Alpha", "Tape Beta", "Tape Gamma"]}
+  ]}
+]}

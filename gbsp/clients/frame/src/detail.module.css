@@ -1,0 +1,21 @@
+@layer frame {
+  .positioner { z-index: 3; }
+  .detail {
+    width: min(30rem, calc(100vw - 1rem));
+    max-height: min(70vh, var(--available-height));
+    overflow-y: auto;
+    padding: var(--frame-gap);
+    box-shadow: var(--frame-lines), var(--frame-lift);
+    outline: none;
+  }
+  .head { display: flex; align-items: center; gap: var(--frame-gap); }
+  .name { flex: 1; margin: 0; font: 400 1.125em / 1.2 var(--frame-title-font); }
+  .close { min-width: 2.75rem; min-height: 2.75rem; padding: 0 0.75rem; }
+  .body { display: flex; align-items: start; gap: var(--frame-gap); margin-top: calc(var(--frame-gap) / 2); }
+  .text { display: grid; flex: 1; gap: calc(var(--frame-gap) / 2); }
+  .picture { flex: none; }
+  .facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 9rem), 1fr)); gap: 0.125rem 1.25rem; }
+  .facts > div { display: flex; justify-content: space-between; gap: 0.375rem; }
+  .facts dt { color: var(--frame-muted); }
+  .facts dd { text-align: end; white-space: nowrap; }
+}

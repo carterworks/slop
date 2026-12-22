@@ -1,0 +1,29 @@
+{
+  "active": [
+    {
+      "title": "Lantern Run",
+      "kind": "main-job",
+      "tracked": true,
+      "description": "The caravan left without you. Catch it before the lanterns go out.",
+      "objectives": [{ "text": "Cross the salt flats.", "tracked": true }]
+    },
+    {
+      "title": "The Quiet Harbor",
+      "kind": "main-job",
+      "objectives": [{ "text": "Meet the ferryman." }]
+    },
+    {
+      "title": "Paper Moons",
+      "kind": "side-job",
+      "objectives": [
+        { "text": "Find the printer." },
+        { "text": "Ask about the missing reels.", "optional": true },
+        { "text": "Collect every poster.", "counter": 12 }
+      ]
+    },
+    { "title": "Rooftop Errand", "kind": "gig", "objectives": [{ "text": "Deliver the parcel." }] },
+    { "title": "Odd Job", "objectives": [{ "text": "Wait." }] }
+  ],
+  "succeeded": [{ "title": "First Light", "kind": "main-job" }],
+  "failed": [{ "title": "Missed Ferry", "kind": "side-job" }]
+}

@@ -1,0 +1,40 @@
+@layer frame {
+  .inventory { display: grid; gap: var(--frame-gap); }
+  .inventory > dl { display: flex; flex-wrap: wrap; gap: 0.25rem 1.25rem; font-size: 1.25em; }
+  .inventory > dl > div { display: flex; gap: 0.5rem; }
+  .inventory > dl dt { color: var(--frame-muted); }
+  .section { display: grid; gap: calc(var(--frame-gap) / 2); padding: var(--frame-gap); }
+  .section > h2 { font: 400 1.25em / 1.2 var(--frame-title-font); }
+  .rows { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr)); gap: 0.25rem 1.5rem; }
+  /* Cards side by side, two even on a narrow phone, so all can be read at a glance. */
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.25rem), 1fr)); align-items: start; gap: calc(var(--frame-gap) / 2); }
+  .slots { display: flex; flex-wrap: wrap; gap: 0.125rem; }
+  .cards > .thing { display: grid; align-content: start; gap: calc(var(--frame-gap) / 2); padding: calc(var(--frame-gap) / 2); }
+  .thing[data-dim] { opacity: 0.55; }
+  .head { display: flex; align-items: center; gap: 0.5rem 0.75rem; min-height: 2rem; font-variant-numeric: tabular-nums; }
+  .name { flex: 1; min-width: 0; margin: 0; font: inherit; }
+  .mark { display: inline-block; margin-inline-start: 0.5rem; padding: 0 0.375rem; border: 1px solid currentColor; }
+  .group { display: grid; gap: 0.25rem; }
+  .slot {
+    position: relative;
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+    width: 2.75rem;
+    height: 2.75rem;
+    padding: 0;
+    overflow: hidden;
+    border: var(--frame-edge);
+    background: var(--frame-surface);
+  }
+  .bare { padding: 0 1px; font-size: 0.75rem; line-height: 1; text-align: center; overflow: hidden; }
+  .meter { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.25rem 0.75rem; align-items: center; }
+  .bar {
+    grid-column: 1 / -1;
+    display: block;
+    height: 0.375rem;
+    background: linear-gradient(var(--frame-bar, var(--frame-accent)), var(--frame-bar, var(--frame-accent))) 0 / var(--frame-done) 100% no-repeat, var(--frame-bar-bg, color-mix(in srgb, var(--frame-text) 15%, transparent));
+  }
+  .muted { color: var(--frame-muted); }
+  .hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}

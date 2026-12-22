@@ -1,0 +1,18 @@
+{
+  "name": "big-walk-client",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "smoke": "pnpm build && node smoke.mjs"
+  },
+  "devDependencies": {
+    "typescript": "^7.0.2",
+    "vite": "^8.3.8"
+  },
+  "dependencies": {
+    "@gbsp/frame": "workspace:*",
+    "preact": "11.2.0"
+  }
+}

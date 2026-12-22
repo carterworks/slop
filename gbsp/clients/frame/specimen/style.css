@@ -1,0 +1,45 @@
+/* Two looks for the same frame: a pixel interface and a clean modern one. */
+:root[data-look="pixel"] {
+  --frame-bg: #000;
+  --frame-surface: #000;
+  --frame-text: #f4f4f4;
+  --frame-muted: #b8b3c8;
+  --frame-accent: #e8e030;
+  --frame-alert: #e89ab8;
+  --frame-font: ui-monospace, "Cascadia Mono", "DejaVu Sans Mono", monospace;
+  --frame-size: 1.0625rem;
+  --frame-edge: 2px solid var(--frame-line, #f4f4f4);
+  --frame-lines: inset 0 0 0 2px #000, inset 0 0 0 4px var(--frame-line, #f4f4f4);
+  --frame-radius: 10px;
+  --frame-selected: #e8e030;
+  --frame-selected-bg: #000;
+  --frame-lift: 0 0 0 4px #000;
+  --frame-bar: #e8e030;
+  --frame-map-here: #e8e030;
+}
+:root[data-look="pixel"] [data-part="name"] { text-transform: uppercase; letter-spacing: 0.08em; color: #ddf34c; }
+:root[data-look="pixel"] [data-part="tab"]:not([aria-selected="true"]) { --frame-line: #6e6a80; }
+
+:root[data-look="clean"] {
+  --frame-bg: #f6f7f9;
+  --frame-surface: #fff;
+  --frame-text: #16181d;
+  --frame-muted: #555b66;
+  --frame-accent: #1d5fd1;
+  --frame-alert: #b4232f;
+  --frame-font: system-ui, -apple-system, "Segoe UI", sans-serif;
+  --frame-edge: 1px solid #d5d9e0;
+  --frame-radius: 14px;
+  --frame-selected: #1d5fd1;
+  --frame-selected-bg: #e7efff;
+  --frame-selected-text: #0f3f96;
+  --frame-lift: 0 6px 24px rgb(20 30 50 / 0.18);
+  --frame-map-bg: #dfe6ea;
+  --frame-map-here: #1d5fd1;
+  color-scheme: light;
+}
+:root[data-look="clean"] [data-part="name"] { font-weight: 700; }
+
+.specimen-notes { display: grid; gap: 0.75rem; padding: 1rem; max-width: 40rem; }
+.specimen-notes a { color: var(--frame-accent); }
+[data-part="meter"][data-kind="charge"] { --frame-bar: #6fb8ff; }

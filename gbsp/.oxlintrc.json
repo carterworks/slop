@@ -1,0 +1,17 @@
+{
+  // Only rules that are right every time: a lint that cries wolf gets switched off. The rules that
+  // React's compiler wants (refs and state in render, exhaustive dependencies) flag what the frame
+  // does on purpose, so they are left off; the rules of hooks are not.
+  "plugins": ["eslint", "typescript", "unicorn", "oxc", "react"],
+  "categories": { "correctness": "error" },
+  "rules": {
+    "no-unused-vars": ["error", { "ignoreRestSiblings": true }],
+    "react-hooks/rules-of-hooks": "error",
+    "react-hooks/exhaustive-deps": "off",
+    "react/refs": "off",
+    "react/immutability": "off",
+    "react/purity": "off",
+    "react/set-state-in-effect": "off",
+    "react/no-did-update-set-state": "off"
+  }
+}

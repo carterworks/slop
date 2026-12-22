@@ -7,3 +7,4 @@ toolchain and lockfile, and its commands run from inside it.
 | --- | --- |
 | [`bank-simulation`](bank-simulation) | Simulator for strategies in the dice game BANK |
 | [`FARM-gaming`](FARM-gaming) | Browser game set on a simulated 2006 internet |
+| [`gbsp`](gbsp) | Second-screen game companions, served by a local hub |

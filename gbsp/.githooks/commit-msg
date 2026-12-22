@@ -1,0 +1,3 @@
+#!/bin/sh
+# Turned on by the dev shell (CONTRIBUTING "Tests").
+exec ./check message "$1"

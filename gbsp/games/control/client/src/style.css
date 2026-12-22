@@ -1,0 +1,70 @@
+:root {
+  --tint: #0c2329;
+  --edge: #2e3133;
+  --paper: #e4e4e4;
+  --ink: #0b0c0d;
+  --ink-muted: #3f4346;
+  --soft: #c9cbcc;
+  --frame-bg: #050607;
+  --frame-surface: #0c0d0e;
+  --frame-text: #f4f4f4;
+  --frame-muted: #9ba0a3;
+  --frame-accent: var(--paper);
+  --frame-alert: #d0021b;
+  --frame-font: "Barlow Condensed", "Arial Narrow", system-ui, sans-serif;
+  --frame-size: 1.125rem;
+  --frame-edge: 1px solid var(--edge);
+  --frame-radius: 0;
+  --frame-focus: #f2c500;
+  --frame-selected: var(--paper);
+  --frame-selected-bg: var(--paper);
+  --frame-selected-text: var(--ink);
+  --frame-lift: 0 0.5rem 1.5rem rgb(0 0 0 / 0.6);
+  --frame-bar: var(--frame-text);
+  --frame-bar-bg: var(--edge);
+  --frame-width: 72rem;
+}
+
+/* The game's blue tint, fixed so the sticky head shows the same part of it as the page under it. */
+:is(html, [data-part="head"]) { background: var(--frame-bg) radial-gradient(ellipse 80% 40rem at 70% 0, var(--tint), transparent) no-repeat fixed; }
+
+[data-part="name"] { font-size: 2.5rem; font-weight: 600; line-height: 1; text-transform: uppercase; letter-spacing: 0.01em; }
+[data-part="notice"][data-problem] { border-left: 4px solid var(--frame-alert); }
+
+[data-part="spoilers"] { padding-block: 0.5rem; }
+[data-part="switch"] { border-radius: 0; }
+[data-part="switch-thumb"] { border-radius: 0; }
+
+[data-part="collections-total"] > span { font-size: 2.75rem; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; }
+[data-part="collections-note"] { color: var(--soft); font-size: 1.375rem; }
+[data-part="bar"] { height: 4px; }
+
+/* Each category is a panel of its own, as in the game's Collectibles screen. */
+[data-part="collections-section"] { padding: 0; border: 0; background: none; }
+[data-part="collections-section"] > [data-part="collection"] { gap: 0.5rem; }
+[data-part="collections-section"] > [data-part="collection"] > [data-part="item"] { border: var(--frame-edge); background: var(--frame-surface); }
+[data-part="collections-section"] > [data-part="collection"] > [data-part="item"] > [data-part="item-head"] { padding: 0.75rem 1rem; font-size: 1.375rem; font-weight: 600; }
+[data-part="collections-section"] > [data-part="collection"] > [data-part="item"] > [aria-expanded="true"] {
+  position: sticky;
+  top: var(--frame-head);
+  z-index: 1;
+  background: var(--paper);
+  color: var(--ink);
+  --frame-bar: var(--ink);
+  --frame-bar-bg: #b4b7b9;
+}
+[data-part="item"] > div > [data-part="collection"] { gap: 1.25rem; padding: 1rem; }
+[data-part="item"] [data-part="item"] [data-part="item-head"] { font-size: 1.25rem; font-weight: 600; }
+[data-part="item"] [data-part="item"] [data-part="item-count"] { color: var(--frame-muted); font-size: 1rem; font-weight: 400; }
+[data-part="item"] [data-part="item"][data-done] [data-part="item-name"] { color: var(--frame-muted); font-weight: 400; }
+[data-part="members"] { display: block; padding: 0.375rem 0 0; }
+[data-part="member"] { padding: 0.5rem 0; border-top: var(--frame-edge); color: var(--soft); line-height: 1.3; }
+
+@media (min-width: 900px) {
+  [data-part="collections"] { grid-template-columns: 24rem minmax(0, 1fr); gap: 1rem 2rem; }
+  :is([data-part="spoilers"], [data-part="collections-total"]) { grid-column: 1; }
+  [data-part="collections-total"] { position: sticky; top: calc(var(--frame-head) + 1rem); }
+  [data-part="collections-section"] { grid-column: 2; grid-row: 1 / span 3; }
+  [data-part="members"] { columns: 2; column-gap: 2rem; }
+  [data-part="member"] { break-inside: avoid; }
+}

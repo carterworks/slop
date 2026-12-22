@@ -1,0 +1,29 @@
+[
+  {
+    "pname": "BepInEx.Core",
+    "version": "6.0.0-be.793",
+    "hash": "sha256-DEjndtOlslEMl7VyYtaJxU8DQODnJBmGpP07ImRSiDw=",
+    "url": "https://nuget.bepinex.dev/v3/package/bepinex.core/6.0.0-be.793/bepinex.core.6.0.0-be.793.nupkg"
+  },
+  {
+    "pname": "BepInEx.Unity.IL2CPP",
+    "version": "6.0.0-be.793",
+    "hash": "sha256-is4OAqW8NGX4sc/OBHX7ELRm4oSCMSIm2L9jJX+H0Uo=",
+    "url": "https://nuget.bepinex.dev/v3/package/bepinex.unity.il2cpp/6.0.0-be.793/bepinex.unity.il2cpp.6.0.0-be.793.nupkg"
+  },
+  {
+    "pname": "Il2CppInterop.Runtime",
+    "version": "1.5.3",
+    "hash": "sha256-uJofEP+wsntAxCApa+396862ng1wEk8W42gjKhQEZ3o="
+  },
+  {
+    "pname": "Microsoft.AspNetCore.App.Ref",
+    "version": "6.0.36",
+    "hash": "sha256-9jDkWbjw/nd8yqdzVTagCuqr6owJ/DUMi4BlUZT4hWU="
+  },
+  {
+    "pname": "Microsoft.NETCore.App.Ref",
+    "version": "6.0.36",
+    "hash": "sha256-9LZgVoIFF8qNyUu8kdJrYGLutMF/cL2K82HN2ywwlx8="
+  }
+]

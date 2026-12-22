@@ -1,0 +1,146 @@
+#!/usr/bin/env bash
+# The gate: every check of the repo's rules that a machine can run. A failure ends with the rule
+# broken and where it is stated (CONTRIBUTING "Tests").
+#   ./check            the fast stage, on the working tree
+#   ./check staged     the fast stage, on what is staged (the pre-commit hook)
+#   ./check full       the fast stage, then the rest (CI)
+#   ./check message F  the commit message in file F (the commit-msg hook)
+#   ./check commits    the messages of the commits made since the commit-msg hook
+# step calls the functions below by name.
+# shellcheck disable=SC2329
+set -euo pipefail
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+stage=${1:-fast}
+writing='CONTRIBUTING "Writing": a commit message is one short sentence starting with a verb, with no body'
+
+check_message() {
+  local text first verb problems=()
+  # git commit -v puts the diff below a scissors line, which git cuts before it commits.
+  text=$(sed '/^# -\{24\} >8 -\{24\}$/,$d' "$1" | git stripspace --strip-comments)
+  first=${text%%$'\n'*}
+  verb=${first%% *}
+  [[ $text == *$'\n'* ]] && problems+=("it has more than one line; leave out the body, and any attribution or co-author line")
+  ((${#first} > 100)) && problems+=("it is ${#first} characters long; keep it to 100")
+  [[ $first == *. ]] && problems+=("it ends with a full stop")
+  [[ $first =~ ^[A-Z] ]] || problems+=("it does not start with a capital letter")
+  # A verb's plain form, as an order: "Add", not "Added" or "Adding". The exceptions are verbs
+  # that end that way in their plain form.
+  if [[ $verb =~ ^([A-Z][a-z]*[^e]ed|[A-Z][a-z]{2,}ing)$ && ! $verb =~ ^(Embed|Shed|Shred|String|Spring|Swing|Sting|Fling|Sling|Wring)$ ]]; then
+    problems+=("it starts with \"$verb\"; start with the verb's plain form, such as \"Add\"")
+  fi
+  ((${#problems[@]} == 0)) && return
+  printf 'The commit message "%s":\n' "$first" >&2
+  printf '  - %s\n' "${problems[@]}" >&2
+  printf '%s.\n' "$writing" >&2
+  return 1
+}
+
+# Only commits made where the hook was in the tree are held; the history before it is not.
+check_commits() {
+  if [[ $(git -C "$root" rev-parse --is-shallow-repository) == true ]]; then
+    echo "The history is shallow, so the commits made since the commit-msg hook cannot be found: fetch all of it (fetch-depth: 0 in CI)." >&2
+    return 1
+  fi
+  local first message bad=0 commit
+  first=$(git -C "$root" log --format=%H --diff-filter=A -- .githooks/commit-msg | tail -n 1)
+  [[ -n $first ]] || return 0
+  message=$(mktemp)
+  local out
+  for commit in "$first" $(git -C "$root" rev-list --ancestry-path "$first..HEAD"); do
+    git -C "$root" log -1 --format=%B "$commit" > "$message"
+    if ! out=$(check_message "$message" 2>&1); then
+      printf '%s: %s\n' "$(git -C "$root" rev-parse --short "$commit")" "$out" >&2
+      bad=1
+    fi
+  done
+  rm -f "$message"
+  return "$bad"
+}
+
+case $stage in
+  message) check_message "$2"; exit ;;
+  commits) check_commits; exit ;;
+  fast | staged | full) ;;
+  *) sed -n '4,8p' "$0" >&2; exit 2 ;;
+esac
+
+for tool in go staticcheck oxlint shellcheck pnpm; do
+  if ! command -v "$tool" > /dev/null; then
+    if [[ -n ${GBSP_GATE_SHELL:-} ]]; then
+      echo "The dev shell has no $tool: give it one in flake.nix's hubTools (CONTRIBUTING \"Dev shells\")." >&2
+      exit 1
+    fi
+    GBSP_GATE_SHELL=1 exec nix develop "$root" -c "$root/check" "$@"
+  fi
+done
+
+# What is staged is checked in a copy of it, so that another agent's unstaged work in the same
+# checkout neither fails nor passes this commit. The copy keeps one path, so Go's caches hold.
+if [[ $stage == staged ]]; then
+  GIT_DIR=$(git -C "$root" rev-parse --absolute-git-dir)
+  if [[ -n ${GIT_INDEX_FILE:-} && $GIT_INDEX_FILE != /* ]]; then GIT_INDEX_FILE=$root/$GIT_INDEX_FILE; fi
+  export GIT_DIR GIT_INDEX_FILE
+  root=$GIT_DIR/gbsp-staged
+  rm -rf "$root"
+  trap 'rm -rf "$root"' EXIT
+  git checkout-index --all --prefix="$root/"
+fi
+cd "$root"
+
+failed=0
+since() { awk "BEGIN { printf \"%.1f\", $EPOCHREALTIME - $1 }"; }
+step() {
+  local name=$1 rule=$2 start
+  shift 2
+  start=$EPOCHREALTIME
+  if "$@"; then
+    printf 'ok    %-18s %6.1fs\n' "$name" "$(since "$start")"
+  else
+    printf 'FAIL  %-18s %6.1fs  %s\n' "$name" "$(since "$start")" "$rule" >&2
+    failed=1
+  fi
+}
+
+gofmt_clean() {
+  local unformatted
+  # Not what is under a dot folder, such as another agent's worktree under .claude.
+  unformatted=$(find . \( -name node_modules -o -name '.?*' \) -prune -o -name '*.go' -exec gofmt -l {} +)
+  [[ -z $unformatted ]] || { echo "$unformatted"; return 1; }
+}
+
+vet() { GOOS=$1 CGO_ENABLED=0 go vet ./...; }
+lint() { GOOS=$1 CGO_ENABLED=0 staticcheck ./...; }
+
+scripts() {
+  local files
+  mapfile -t files < <(find tools games/*/tools .github -name '*.sh'; find check .githooks -type f 2> /dev/null)
+  shellcheck "${files[@]}"
+}
+
+# The tests that read the repo's files, not the ones that run the hub. Not cached: one asks git.
+rules() {
+  local tests
+  tests=$(sed -n 's/^func \(Test[A-Za-z0-9_]*\)(.*/\1/p' cmd/gbsp/source_test.go cmd/gbsp/prose_test.go | paste -sd '|')
+  [[ -n $tests ]] || { echo "no tests found in cmd/gbsp/source_test.go"; return 1; }
+  CGO_ENABLED=0 go test -count=1 -run "^($tests)\$" ./cmd/gbsp
+}
+
+step gofmt 'Go code is laid out as gofmt lays it out (CONTRIBUTING "Tests"): run gofmt -w on the files above' gofmt_clean
+step "vet linux" 'go vet finds no fault, on Linux or Windows (CONTRIBUTING "Tests")' vet linux
+step "vet windows" 'go vet finds no fault, on Linux or Windows (CONTRIBUTING "Tests")' vet windows
+step "staticcheck linux" 'staticcheck finds no fault, on Linux or Windows (CONTRIBUTING "Tests"); silence a false alarm with //lint:ignore <check> <why>' lint linux
+step "staticcheck win" 'staticcheck finds no fault, on Linux or Windows (CONTRIBUTING "Tests"); silence a false alarm with //lint:ignore <check> <why>' lint windows
+step shellcheck 'shellcheck finds no fault in a script (CONTRIBUTING "Tests")' scripts
+step oxlint 'oxlint finds no fault in the clients, the frame or a script, with the rules of hooks (CONTRIBUTING "Tests", .oxlintrc.json)' oxlint --deny-warnings clients games examples tools
+step "repo rules" 'the tests in cmd/gbsp/source_test.go and prose_test.go; each failure above names its rule' rules
+
+if [[ $stage == full ]]; then
+  step "go tests" 'the Go tests pass where nothing outside a temporary folder can be written (CONTRIBUTING rule 9), with the race detector on what serves ("The hub side": guard what a reader keeps with a lock)' nix build -L --no-link .#checks.x86_64-linux.go-tests
+  step "hubs" 'both hubs build, with every client and adapter in them (CONTRIBUTING "Tests")' nix flake check -L
+  step clients 'every client passes its smoke test (CONTRIBUTING "Clients")' sh -c 'pnpm install --frozen-lockfile && pnpm -r --workspace-concurrency=1 smoke'
+  # A port of its own, as another checkout may be checking its hub at the same moment.
+  export GBSP_CHECK_HUB_PORT=${GBSP_CHECK_HUB_PORT:-$((20000 + RANDOM % 20000))}
+  step "built hub" 'the built hub starts and serves every client (CONTRIBUTING "Tests")' sh -c ".github/check-hub.sh \"\$(nix build --no-link --print-out-paths .#default)/bin/gbsp\""
+  step commits "$writing" check_commits
+fi
+exit "$failed"

@@ -1,0 +1,30 @@
+{
+  "saved": "2026-01-01T00:00:00Z",
+  "playTime": 51300,
+  "credits": 48210,
+  "perkPoints": 7,
+  "classes": [
+    {"name": "Delver", "level": 6, "promotions": 0, "xp": 1300, "xpForNext": 5200, "lastPlayed": false},
+    {"name": "Tinker", "level": 14, "promotions": 1, "xp": 300, "xpForNext": 6400, "lastPlayed": true},
+    {"name": "Bulwark", "level": 30, "promotions": 2, "xp": 0, "xpForNext": 0, "lastPlayed": false},
+    {"name": "Pathfinder", "level": 1, "promotions": 0, "xp": 0, "xpForNext": 2800, "lastPlayed": false}
+  ],
+  "season": {
+    "name": "Season of Made-up Things", "number": 4, "level": 37, "levels": 60, "xp": 2150, "xpForNext": 4300, "scrip": 9,
+    "challenges": [
+      {"text": "Complete 4 missions as Class B", "done": 1, "of": 4, "xp": 2500, "scrip": 0},
+      {"text": "Mine 200 units of Crystal A", "done": 200, "of": 200, "xp": 1500, "scrip": 1},
+      {"text": "Defeat 30 made-up creatures with a made-up tool", "done": 12, "of": 30, "xp": 2500, "scrip": 0},
+      {"text": "Finish 2 missions on the hardest made-up level", "done": 0, "of": 2, "xp": 3000, "scrip": 2}
+    ]
+  },
+  "resources": [
+    {"name": "Crystal A", "amount": 23, "crafting": true, "color": "#2ec4d6"},
+    {"name": "Crystal B", "amount": 107, "crafting": true, "color": "#d64fc4"},
+    {"name": "Crystal C", "amount": 58, "crafting": true, "color": "#9fd62e"},
+    {"name": "Grain F", "amount": 3, "crafting": false},
+    {"name": "Ore D", "amount": 412, "crafting": false, "color": "#7a8c99"},
+    {"name": "Ore E", "amount": 1640, "crafting": false, "color": "#c9a26b"}
+  ],
+  "unnamed": 2
+}

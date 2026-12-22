@@ -1,0 +1,18 @@
+@layer frame {
+  .links { display: grid; gap: var(--frame-gap); max-width: 44rem; }
+  .list { display: grid; gap: calc(var(--frame-gap) / 2); }
+  .item { display: grid; gap: 0.25rem; padding: calc(var(--frame-gap) / 2) var(--frame-gap); }
+  .link {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 0.75rem;
+    min-height: 2.75rem;
+    align-content: center;
+    color: var(--frame-accent);
+    font-weight: 700;
+  }
+  .link::after { content: "↗"; }
+  .host { color: var(--frame-muted); font-weight: 400; order: 1; flex-basis: 100%; }
+  .note { color: var(--frame-muted); }
+}
