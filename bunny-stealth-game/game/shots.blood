@@ -16,8 +16,8 @@ pub fn Game.fly(g: Game, mut s: Flying, dt: f32) -> bool {
     s.at = s.at.add(s.vel.scale(dt))
     s.life -= dt
     let h = g.tall_at(s.at)
-    if s.at.y > h && s.at.y > 0.0 { return false }
-    if g.tall_at(from) <= from.y && h > from.y { s.at = from } else { s.at.y = std.f32.max(h, 0.0) }
+    if s.at.y > h { return false }
+    if g.tall_at(from) <= from.y && h > from.y { s.at = from } else { s.at.y = h }
     true
 }
 

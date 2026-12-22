@@ -25,6 +25,8 @@ pub fn V3.norm(a: V3) -> V3 {
     if l < 0.000001 { ZERO } else { a.scale(1.0 / l) }
 }
 
+/// Near enough in height to touch.
+pub fn V3.level_with(a: V3, b: V3) -> bool { (a.y - b.y).abs() < 1.0 }
 pub fn V3.flat_dist(a: V3, b: V3) -> f32 {
     let dx = a.x - b.x
     let dz = a.z - b.z

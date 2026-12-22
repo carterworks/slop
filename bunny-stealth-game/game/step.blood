@@ -41,7 +41,7 @@ pub fn Game.step(mut g: Game, input: Input, real_dt: f32) {
             g.bits[i].age += dt
             if b.kind != .Ring {
                 g.bits[i].at = b.at.add(b.vel.scale(dt))
-                if g.bits[i].at.y < 0.03 { g.bits[i].at.y = 0.03 }
+                g.bits[i].at.y = std.f32.max(g.bits[i].at.y, g.level.ground_at(b.at) + 0.03)
                 g.bits[i].vel.y -= (if b.kind == .Petal { 1.8 } else { 7.0 }) * dt
             }
         }
@@ -120,7 +120,8 @@ fn Game.step_camera(mut g: Game, input: Input, dt: f32) {
     let ahead = m.heading(g.cam_yaw)
     let side = m.v3(ahead.z, 0.0, -ahead.x)
     let tall = if b.low { 0.75f32 } else { 1.0 }
-    let over = m.v3(b.at.x, b.at.y + tall, b.at.z)
+    g.cam_y = m.damp(g.cam_y, b.at.y, 14.0, dt)
+    let over = m.v3(b.at.x, g.cam_y + tall, b.at.z)
     let shoulder = if !close { 0.0f32 } else if g.tall_at(over.add(side.scale(0.7))) > b.at.y { -0.42 } else { 0.42 }
     g.cam_side = m.damp(g.cam_side, shoulder, 12.0, dt)
     let focus = over.add(side.scale(g.cam_side))
@@ -167,12 +168,11 @@ fn Game.room_behind(g: Game, focus: m.V3, ahead: m.V3, pitch: f32, want: f32) ->
         let r = i.to_f32() * 0.2
         if r > want { break }
         let p = focus.add(back.scale(r))
-        if p.y < 0.2 { return std.f32.max(r - 0.2, 0.4) }
         for (ox, oz) in [(CAM_GIRTH, CAM_GIRTH), (-CAM_GIRTH, CAM_GIRTH), (CAM_GIRTH, -CAM_GIRTH), (-CAM_GIRTH, -CAM_GIRTH)] {
             let q = p.add(m.v3(ox, 0.0, oz))
             let leafy = if g.level.cell_at(q) == .Hedge { 0.35f32 } else { 0.12 }
             let top = g.tall_at(q)
-            if top > 0.0 && top + leafy > p.y { return std.f32.max(r - 0.2, 0.4) }
+            if top + leafy > p.y { return std.f32.max(r - 0.2, 0.4) }
         }
     }
     want

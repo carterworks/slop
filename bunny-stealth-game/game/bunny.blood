@@ -2,6 +2,8 @@ namespace sim
 
 pub const RADIUS: f32 = 0.28
 pub const GRAVITY: f32 = 17.0
+/// The tallest edge anyone walks up without a leap.
+const STRIDE_UP: f32 = 0.3
 const RUN: f32 = 5.0
 const CREEP: f32 = 1.75
 const HAUL: f32 = 1.5
@@ -9,15 +11,17 @@ const HAUL: f32 = 1.5
 pub fn Bunny.height(b: Bunny) -> f32 { if b.low { 0.8 } else { 1.05 } }
 pub fn Bunny.chest(b: Bunny) -> m.V3 { b.at.add(m.v3(0.0, b.height() * 0.6, 0.0)) }
 
-/// How high a cell stands, furniture included. Burrows are open to a bunny on its belly and a wall
-/// to everything else.
-pub fn Game.tall(g: Game, x: i32, z: i32, low: bool) -> f32 {
+/// How high whatever fills a cell stands above its ground. Burrows are open to a bunny on its belly
+/// and a wall to everything else.
+pub fn Game.block(g: Game, x: i32, z: i32, low: bool) -> f32 {
     let c = g.level.cell(x, z)
     if low && c == .Burrow { return 0.0 }
     let h = c.height()
     if h > 5.0 { return h }
     std.f32.max(h, g.stuff[(z * 64 + x).to_u64()].to_f32() * 0.1)
 }
+
+pub fn Game.tall(g: Game, x: i32, z: i32, low: bool) -> f32 { g.level.ground(x, z) + g.block(x, z, low) }
 
 pub fn Game.tall_at(g: Game, p: m.V3) -> f32 { g.tall(p.x.floor().to_i32(), p.z.floor().to_i32(), false) }
 
@@ -35,7 +39,7 @@ fn Game.top_at(g: Game, p: m.V3, low: bool, limit: f32) -> f32 {
 fn Game.fits(g: Game, p: m.V3, low: bool) -> bool {
     for cx: i32 in (p.x - RADIUS).floor().to_i32()..(p.x + RADIUS).floor().to_i32() + 1 {
         for cz: i32 in (p.z - RADIUS).floor().to_i32()..(p.z + RADIUS).floor().to_i32() + 1 {
-            if g.tall(cx, cz, low) > p.y + 0.3 { return false }
+            if g.tall(cx, cz, low) > p.y + STRIDE_UP { return false }
         }
     }
     true
@@ -148,14 +152,14 @@ fn Game.step_ground(mut g: Game, input: Input, dir: m.V3, push: f32, dt: f32) {
     g.footfall(dt)
 
     let b = g.bunny
-    let floor = g.top_at(b.at, b.low, b.at.y + 0.3)
-    if floor < b.at.y - 0.05 {
+    let floor = g.top_at(b.at, b.low, b.at.y + STRIDE_UP)
+    if floor < b.at.y - STRIDE_UP {
         b.grounded = false
         b.air_t = 0.0
         b.air_len = 0.6
         b.start(.Leap)
     } else {
-        b.at.y = floor
+        b.at.y = m.toward(b.at.y, floor, dt * 3.5)
     }
 
     let released = b.charge > 0.0 && input.held & LEAP == 0
@@ -303,7 +307,7 @@ fn Game.puff(mut g: Game) {
         let f = g.foxes[i]
         let d = f.at.sub(b.at)
         let dist = f.at.flat_dist(b.at)
-        if f.up() && dist < 1.8 && d.x * ahead.x + d.z * ahead.z > dist * 0.3 {
+        if f.up() && dist < 1.8 && f.at.level_with(b.at) && d.x * ahead.x + d.z * ahead.z > dist * 0.3 {
             if f.mind == .Chase || f.mind == .Sneezing {
                 f.mind = .Sneezing
                 f.act = .Sneeze
@@ -325,7 +329,7 @@ fn Game.give(mut g: Game) {
     for i: u64 in 0..g.baits.len() {
         if g.baits[i].life <= 0.0 {
             let b = g.bunny
-            g.baits[i] = Bait { at: b.at.add(m.heading(b.yaw).scale(0.45)), life: 1.0 }
+            g.baits[i] = Bait { at: b.at, life: 1.0 }
             g.bunny.sandwiches -= 1
             g.say(.GiveSandwich, b.at, 0.7)
             return
@@ -348,7 +352,7 @@ pub fn Game.chance(g: Game) -> Chance {
     let near: f32 = 1.35
     for i: u64 in 0..g.nblooms.to_u64() {
         let d = g.blooms[i].at.flat_dist(b.at)
-        if !g.blooms[i].taken && d < near {
+        if !g.blooms[i].taken && d < near && g.blooms[i].at.level_with(b.at) {
             near = d
             best = Chance { offer: .Pick, index: i, at: g.blooms[i].at }
         }
@@ -356,7 +360,7 @@ pub fn Game.chance(g: Game) -> Chance {
     for i: u64 in 0..g.nvases.to_u64() {
         let v = g.vases[i]
         let d = v.at.flat_dist(b.at) - 0.2
-        if !v.full && b.carried[v.color.to_u64()] && d < near {
+        if !v.full && b.carried[v.color.to_u64()] && d < near && v.at.level_with(b.at) {
             near = d
             best = Chance { offer: .Place, index: i, at: v.at }
         }
@@ -365,7 +369,7 @@ pub fn Game.chance(g: Game) -> Chance {
     for i: u64 in 0..g.nfoxes.to_u64() {
         let f = g.foxes[i]
         let d = f.at.flat_dist(b.at)
-        if f.mind == .Asleep && f.act == .Asleep && d < near {
+        if f.mind == .Asleep && f.act == .Asleep && d < near && f.at.level_with(b.at) {
             near = d
             best = Chance { offer: .Drag, index: i, at: f.at }
         }
@@ -402,20 +406,21 @@ fn Game.step_touch(mut g: Game, input: Input) {
     if b.drag >= 0 {
         let i = b.drag.to_u64()
         let hold = b.at.add(m.heading(b.yaw).scale(1.16))
-        g.foxes[i].at = m.v3(hold.x, 0.0, hold.z)
+        g.foxes[i].at = m.v3(hold.x, m.toward(g.foxes[i].at.y, g.level.ground_at(hold), 0.08), hold.z)
+        if (g.foxes[i].at.y - b.at.y).abs() > 0.8 { g.bunny.drag = -1 }
         g.foxes[i].yaw = b.yaw
         g.foxes[i].cycle = b.stride
         if g.foxes[i].mind != .Asleep { g.bunny.drag = -1 }
     }
     for i: u64 in 0..g.npickups.to_u64() {
         let p = g.pickups[i]
-        if !p.taken && p.at.flat_dist(b.at) < 0.7 && b.at.y < 1.2 {
+        if !p.taken && p.at.flat_dist(b.at) < 0.7 && p.at.level_with(b.at) {
             g.pickups[i].taken = true
             if p.kind == .Sandwich { g.bunny.sandwiches += 1 } else { g.bunny.pebbles += 3 }
             g.say(.MenuPick, p.at, 0.8)
         }
     }
-    if g.exit_open && b.at.flat_dist(g.exit) < 0.9 && g.ending == .Playing {
+    if g.exit_open && b.at.flat_dist(g.exit) < 0.9 && b.at.level_with(g.exit) && g.ending == .Playing {
         g.ending = .Won
         g.say(.Rank, b.at, 1.0)
     }

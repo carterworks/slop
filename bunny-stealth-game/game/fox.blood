@@ -39,7 +39,7 @@ pub fn off_axis(from: m.V3, yaw: f32, to: m.V3) -> f32 { m.wrap_angle(m.yaw_of(t
 
 pub fn Fox.torch_on(f: Fox, l: lv.Level, p: m.V3) -> bool {
     let d = f.at.flat_dist(p)
-    f.up() && d < TORCH_REACH && off_axis(f.at, f.gaze(), p) < TORCH_HALF && l.clear(f.at.add(m.v3(0.0, 1.2, 0.0)), p)
+    f.up() && d < TORCH_REACH && off_axis(f.at, f.gaze(), p) < TORCH_HALF && l.clear(f.at.add(m.v3(0.0, 1.2, 0.0)), p) && p.y < f.at.y + 2.0
 }
 
 /// How exposed the bunny is to a watcher, from 0 unseen to about 1.3 in the open.
@@ -64,7 +64,8 @@ fn Game.sight(g: Game, f: Fox) -> f32 {
     let sharp = if g.phase == .Hidden { 1.0f32 } else if g.phase == .Caution { 1.35 } else { 3.0 }
     let sharp = if f.mind == .Munching { 0.3 } else { sharp }
     let near = 1.0 - d / range
-    g.exposure(f.eye(), d) * m.mix(0.3, 3.4, near * near) * sharp
+    let above = if g.bunny.at.y > f.at.y + 0.9 { 0.45f32 } else { 1.0 }
+    g.exposure(f.eye(), d) * m.mix(0.3, 3.4, near * near) * sharp * above
 }
 
 pub fn Game.enter(mut g: Game, phase: Phase) {
@@ -123,10 +124,8 @@ fn Game.walk(mut g: Game, mut f: Fox, goal: m.V3, speed: f32, dt: f32) -> bool {
     let facing = m.clamp01(1.3 - off_axis(f.at, f.yaw, f.step_to))
     f.speed = m.damp(f.speed, speed * facing, 7.0, dt)
     let go = m.v3(to.x, 0.0, to.z).norm().scale(std.f32.min(f.speed * dt, f.at.flat_dist(f.step_to)))
-    let x = f.at.add(m.v3(go.x, 0.0, 0.0))
-    if g.tall_at(x) <= 0.0 { f.at = x }
-    let z = f.at.add(m.v3(0.0, 0.0, go.z))
-    if g.tall_at(z) <= 0.0 { f.at = z }
+    g.shuffle(mut f, m.v3(go.x, 0.0, 0.0))
+    g.shuffle(mut f, m.v3(0.0, 0.0, go.z))
     f.look = m.damp(f.look, 0.0, 5.0, dt)
     f.start(if speed > 3.0 { .Run } else { .Walk })
     let was = f.cycle
@@ -136,6 +135,12 @@ fn Game.walk(mut g: Game, mut f: Fox, goal: m.V3, speed: f32, dt: f32) -> bool {
     }
     if f.cycle > 1000.0 { f.cycle -= 1000.0 }
     false
+}
+
+/// Moves a fox if it can step there from where it stands.
+fn Game.shuffle(g: Game, mut f: Fox, by: m.V3) {
+    let to = f.at.add(by)
+    if g.steps_to(f.at, to) { f.at = to }
 }
 
 fn Game.halt(mut f: Fox, dt: f32) { f.speed = m.damp(f.speed, 0.0, 10.0, dt) }
@@ -149,6 +154,7 @@ pub fn Game.step_fox(mut g: Game, i: u64, dt: f32) {
     let f = g.foxes[i]
     f.t += dt
     f.act_t += dt
+    if g.bunny.drag != i.to_i32() { f.at.y = m.toward(f.at.y, g.level.ground_at(f.at), dt * 3.0) }
     if !f.up() {
         g.step_sleeper(i, mut f, dt)
         g.foxes[i] = f
@@ -234,8 +240,7 @@ pub fn Game.step_fox(mut g: Game, i: u64, dt: f32) {
         let o = g.foxes[j]
         let gap = f.at.flat_dist(o.at)
         if j != i && o.up() && gap < 0.75 && gap > 0.01 {
-            let away = f.at.add(f.at.sub(o.at).norm().scale((0.75 - gap) * 0.5))
-            if g.tall_at(away) <= 0.0 { f.at = away }
+            g.shuffle(mut f, m.v3(f.at.x - o.at.x, 0.0, f.at.z - o.at.z).norm().scale((0.75 - gap) * 0.5))
         }
     }
     g.foxes[i] = f
@@ -377,7 +382,7 @@ fn Game.chase(mut g: Game, mut f: Fox, dt: f32) {
         Game.halt(mut f, dt)
         if f.act_t - dt < 0.28 && f.act_t >= 0.28 {
             let gap = f.at.flat_dist(b.at)
-            if gap < NET_REACH && b.at.y < 1.2 && (gap < 0.6 || off_axis(f.at, f.yaw, b.at) < 0.5) { g.net(f.at) }
+            if gap < NET_REACH && b.at.level_with(f.at) && (gap < 0.6 || off_axis(f.at, f.yaw, b.at) < 0.5) { g.net(f.at) }
         } else if f.act_t < 0.16 {
             f.turn_to(b.at, 9.0, dt)
         }
@@ -386,7 +391,7 @@ fn Game.chase(mut g: Game, mut f: Fox, dt: f32) {
     if f.sees && g.ending == .Playing {
         g.last_seen = b.at
         g.any_sees = true
-        if f.at.flat_dist(b.at) < NET_REACH && f.reload <= 0.0 && off_axis(f.at, f.yaw, b.at) < 0.6 {
+        if f.at.flat_dist(b.at) < NET_REACH && b.at.level_with(f.at) && f.reload <= 0.0 && off_axis(f.at, f.yaw, b.at) < 0.6 {
             f.start(.Swing)
             f.reload = 1.5
             g.say(.NetSwing, f.at, 0.9)

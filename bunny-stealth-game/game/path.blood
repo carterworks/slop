@@ -5,16 +5,27 @@ const DIRS: [(i32, i32); 8] = [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1)
 
 fn slot(x: i32, z: i32) -> u64 { (z * 64 + x).to_u64() }
 
-fn Game.walkable(g: Game, x: i32, z: i32) -> bool { g.tall(x, z, false) <= 0.0 }
+fn Game.walkable(g: Game, x: i32, z: i32) -> bool { g.block(x, z, false) <= 0.0 }
+
+/// Whether feet can go from one cell to a neighbour: open ground no more than a stair away.
+fn Game.stair(g: Game, x: i32, z: i32, nx: i32, nz: i32) -> bool {
+    g.walkable(nx, nz) && (g.level.ground(x, z) - g.level.ground(nx, nz)).abs() <= STRIDE_UP
+}
+
+fn Game.steps_to(g: Game, a: m.V3, b: m.V3) -> bool {
+    g.stair(a.x.floor().to_i32(), a.z.floor().to_i32(), b.x.floor().to_i32(), b.z.floor().to_i32())
+}
 
 fn Game.straight(g: Game, a: m.V3, b: m.V3) -> bool {
     let d = b.sub(a)
     let len = a.flat_dist(b)
     let steps = (len / 0.25).to_u64() + 1
     let side = m.v3(d.z, 0.0, -d.x).norm().scale(0.32)
+    let was = a
     for i: u64 in 0..steps + 1 {
         let p = a.lerp(b, i.to_f32() / steps.to_f32())
-        if g.tall_at(p.add(side)) > 0.0 || g.tall_at(p.sub(side)) > 0.0 { return false }
+        if !g.steps_to(was, p) || !g.steps_to(p, p.add(side)) || !g.steps_to(p, p.sub(side)) { return false }
+        was = p
     }
     true
 }
@@ -52,7 +63,7 @@ pub fn Game.flood(mut g: Game, goal: m.V3, from: m.V3) -> bool {
             let (dx, dz) = DIRS[i]
             let nx = x + dx
             let nz = z + dz
-            if g.walkable(nx, nz) && g.reach[slot(nx, nz)] == FAR {
+            if g.stair(x, z, nx, nz) && g.reach[slot(nx, nz)] == FAR {
                 g.reach[slot(nx, nz)] = next
                 g.queue[tail] = slot(nx, nz).to_u16()
                 tail += 1
@@ -62,10 +73,32 @@ pub fn Game.flood(mut g: Game, goal: m.V3, from: m.V3) -> bool {
     false
 }
 
+/// The reachable cell nearest to a `goal` that only a bunny could get to.
+fn Game.below(mut g: Game, goal: m.V3, from: m.V3) -> m.V3 {
+    let nowhere = m.v3(-1000.0, 0.0, -1000.0)
+    let best = from
+    let near: f32 = 1000.0
+    g.flood(from, nowhere)
+    for i: i32 in 0..4096 {
+        if g.reach[i.to_u64()] != FAR {
+            let p = m.v3((i % 64).to_f32() + 0.5, 0.0, (i / 64).to_f32() + 0.5)
+            let d = p.flat_dist(goal)
+            if d < near {
+                near = d
+                best = p
+            }
+        }
+    }
+    best
+}
+
 /// The furthest point toward `goal` that can be walked to in a straight line.
 pub fn Game.next_step(mut g: Game, from: m.V3, goal: m.V3) -> m.V3 {
     if g.straight(from, goal) { return goal }
-    if !g.flood(goal, from) { return from }
+    if !g.flood(goal, from) {
+        let goal = g.below(goal, from)
+        if !g.flood(goal, from) { return from }
+    }
     let (x, z) = g.nearest_floor(from)
     let best = m.v3(x.to_f32() + 0.5, 0.0, z.to_f32() + 0.5)
     for _: u64 in 0..14 {
@@ -74,7 +107,8 @@ pub fn Game.next_step(mut g: Game, from: m.V3, goal: m.V3) -> m.V3 {
         let nz = z
         for i: u64 in 0..8 {
             let (dx, dz) = DIRS[i]
-            let open = g.walkable(x + dx, z + dz) && g.walkable(x + dx, z) && g.walkable(x, z + dz)
+            let open = g.stair(x, z, x + dx, z) && g.stair(x, z, x, z + dz) && g.stair(x + dx, z, x + dx, z + dz)
+                && g.stair(x, z + dz, x + dx, z + dz)
             if open && g.reach[slot(x + dx, z + dz)] < here {
                 here = g.reach[slot(x + dx, z + dz)]
                 nx = x + dx
