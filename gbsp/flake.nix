@@ -96,7 +96,7 @@
       # relative, so each worktree runs the hooks of the branch it has out.
       hooks = ''
         top=$(git rev-parse --show-toplevel 2> /dev/null) || top=
-        if [ -x "$top/.githooks/pre-commit" ] && [ -x "$top/check" ] && [ "$(git config core.hooksPath)" != .githooks ]; then
+        if [ -x "$top/.githooks/pre-commit" ] && [ -x "$top/gbsp/check" ] && [ "$(git config core.hooksPath)" != .githooks ]; then
           git config core.hooksPath .githooks
         fi
       '';

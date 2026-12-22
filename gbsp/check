@@ -11,22 +11,24 @@
 set -euo pipefail
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 stage=${1:-fast}
-writing='CONTRIBUTING "Writing": a commit message is one short sentence starting with a verb, with no body'
+writing='CONTRIBUTING "Writing": a commit message is "type(gbsp): " and one short sentence starting with a verb, with no body'
 
 check_message() {
-  local text first verb problems=()
+  local text first sentence verb problems=()
   # git commit -v puts the diff below a scissors line, which git cuts before it commits.
   text=$(sed '/^# -\{24\} >8 -\{24\}$/,$d' "$1" | git stripspace --strip-comments)
   first=${text%%$'\n'*}
-  verb=${first%% *}
+  local type='^(build|chore|ci|docs|feat|fix|perf|refactor|revert|style|test)\(gbsp\)!?: '
+  [[ $first =~ $type ]] || problems+=("it does not start with a type and this project's scope, such as \"fix(gbsp): \"")
+  sentence=${first#"${BASH_REMATCH[0]:-}"}
+  verb=${sentence%% *}
   [[ $text == *$'\n'* ]] && problems+=("it has more than one line; leave out the body, and any attribution or co-author line")
   ((${#first} > 100)) && problems+=("it is ${#first} characters long; keep it to 100")
   [[ $first == *. ]] && problems+=("it ends with a full stop")
-  [[ $first =~ ^[A-Z] ]] || problems+=("it does not start with a capital letter")
-  # A verb's plain form, as an order: "Add", not "Added" or "Adding". The exceptions are verbs
+  # A verb's plain form, as an order: "add", not "added" or "adding". The exceptions are verbs
   # that end that way in their plain form.
-  if [[ $verb =~ ^([A-Z][a-z]*[^e]ed|[A-Z][a-z]{2,}ing)$ && ! $verb =~ ^(Embed|Shed|Shred|String|Spring|Swing|Sting|Fling|Sling|Wring)$ ]]; then
-    problems+=("it starts with \"$verb\"; start with the verb's plain form, such as \"Add\"")
+  if [[ $verb =~ ^([A-Za-z][a-z]*[^e]ed|[A-Za-z][a-z]{2,}ing)$ && ! $verb =~ ^([Ee]mbed|[Ss]hed|[Ss]hred|[Ss]tring|[Ss]pring|[Ss]wing|[Ss]ting|[Ff]ling|[Ss]ling|[Ww]ring)$ ]]; then
+    problems+=("it starts with \"$verb\"; start with the verb's plain form, such as \"add\"")
   fi
   ((${#problems[@]} == 0)) && return
   printf 'The commit message "%s":\n' "$first" >&2
@@ -42,11 +44,12 @@ check_commits() {
     return 1
   fi
   local first message bad=0 commit
+  # Other projects share this history; only commits that change this folder are held.
   first=$(git -C "$root" log --format=%H --diff-filter=A -- .githooks/commit-msg | tail -n 1)
   [[ -n $first ]] || return 0
   message=$(mktemp)
   local out
-  for commit in "$first" $(git -C "$root" rev-list --ancestry-path "$first..HEAD"); do
+  for commit in "$first" $(git -C "$root" rev-list --ancestry-path "$first..HEAD" -- .); do
     git -C "$root" log -1 --format=%B "$commit" > "$message"
     if ! out=$(check_message "$message" 2>&1); then
       printf '%s: %s\n' "$(git -C "$root" rev-parse --short "$commit")" "$out" >&2
@@ -77,13 +80,19 @@ done
 # What is staged is checked in a copy of it, so that another agent's unstaged work in the same
 # checkout neither fails nor passes this commit. The copy keeps one path, so Go's caches hold.
 if [[ $stage == staged ]]; then
+  source=$root
+  top=$(git -C "$root" rev-parse --show-toplevel)
   GIT_DIR=$(git -C "$root" rev-parse --absolute-git-dir)
   if [[ -n ${GIT_INDEX_FILE:-} && $GIT_INDEX_FILE != /* ]]; then GIT_INDEX_FILE=$root/$GIT_INDEX_FILE; fi
-  export GIT_DIR GIT_INDEX_FILE
-  root=$GIT_DIR/gbsp-staged
-  rm -rf "$root"
-  trap 'rm -rf "$root"' EXIT
-  git checkout-index --all --prefix="$root/"
+  if [[ -n ${GIT_INDEX_FILE:-} ]]; then export GIT_INDEX_FILE; fi
+  prefix=$(git -C "$source" rev-parse --show-prefix)
+  staged=$GIT_DIR/gbsp-staged
+  rm -rf "$staged"
+  trap 'rm -rf "$staged"' EXIT
+  git -C "$source" ls-files -z --full-name . | git -C "$top" checkout-index -z --stdin --prefix="$staged/"
+  # The tests ask git what is tracked, and must be answered for this folder of the copy only.
+  export GIT_DIR GIT_WORK_TREE=$staged
+  root=$staged/$prefix
 fi
 cd "$root"
 

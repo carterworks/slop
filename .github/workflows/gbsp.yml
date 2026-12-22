@@ -1,11 +1,19 @@
-name: CI
+name: gbsp
 
 on:
   push:
+    branches: ["**"]
+    tags: ["gbsp-v*"]
+    paths: ["gbsp/**", ".github/workflows/gbsp.yml"]
   pull_request:
+    paths: ["gbsp/**", ".github/workflows/gbsp.yml"]
 
 permissions:
   contents: read
+
+defaults:
+  run:
+    working-directory: gbsp
 
 jobs:
   linux:
@@ -26,7 +34,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: hubs
-          path: hubs
+          path: gbsp/hubs
           if-no-files-found: error
 
   windows:
@@ -35,7 +43,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: go.mod
+          go-version-file: gbsp/go.mod
           # Nothing to cache: the hub has no Go dependencies.
           cache: false
       - name: Go tests
@@ -49,18 +57,22 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: hubs
-          path: hubs
+          path: gbsp/hubs
       - name: Run the Windows hub
         shell: bash
         run: .github/check-hub.sh "$PWD/hubs/gbsp-windows-amd64.exe"
 
   # Publishes the very files the jobs above ran, not a second build of them.
   release:
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/gbsp-v')
     needs: [linux, windows, windows-hub]
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    # Nothing is checked out here, so there is no gbsp folder.
+    defaults:
+      run:
+        working-directory: .
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
