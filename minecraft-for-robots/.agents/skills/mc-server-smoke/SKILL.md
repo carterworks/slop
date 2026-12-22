@@ -46,7 +46,7 @@ First start extracts ~62 MB of libraries; later starts take seconds.
 ## 4. Verify
 
 ```console
-$ cd /home/carter/Projects/code/minecraft-for-robots
+$ cd /home/carter/Projects/code/slop/minecraft-for-robots
 $ pnpm smoke
 ```
 
