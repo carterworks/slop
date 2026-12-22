@@ -253,16 +253,33 @@ pub fn Gfx.draw(mut g: Gfx, model: Model, bones: [m.Xf], light: Light) {
     g.faces_of(model)
 }
 
+fn Spot.touches(s: Spot, model: Model) -> bool {
+    let (lo, hi) = (model.lo, model.hi)
+    let gap = m.v3(
+        std.f32.max(lo.x - s.at.x, std.f32.max(s.at.x - hi.x, 0.0)),
+        std.f32.max(lo.y - s.at.y, std.f32.max(s.at.y - hi.y, 0.0)),
+        std.f32.max(lo.z - s.at.z, std.f32.max(s.at.z - hi.z, 0.0)),
+    )
+    gap.dot(gap) < s.reach * s.reach
+}
+
 /// Draws world geometry with its baked vertex light plus the dynamic spots.
 pub fn Gfx.draw_baked(mut g: Gfx, model: Model) {
     let v0 = model.v0.to_u64()
-    let ns = g.nspots.to_u64()
+    let near: [Spot; 8] = [NO_SPOT; 8]
+    let ns: u64 = 0
+    for i: u64 in 0..g.nspots.to_u64() {
+        if g.spots[i].touches(model) {
+            near[ns] = g.spots[i]
+            ns += 1
+        }
+    }
     let (wide, tall) = g.cam.slopes()
     for i: u64 in 0..model.nv.to_u64() {
         let s = g.verts[v0 + i]
         let q = g.cam.view(s.p)
         g.outside[i] = beyond(q, wide, tall)
-        let l = if ns == 0 { m.ZERO } else { spot_light(g.spots[0..ns], s.p, s.n) }
+        let l = if ns == 0 { m.ZERO } else { spot_light(near[0..ns], s.p, s.n) }
         g.seen[i] = Vv {
             x: q.x, y: q.y, z: q.z, u: 0.0, v: 0.0,
             r: chan(s.tint, 0) * (chan(s.lit, 0) / 128.0 + l.x),
