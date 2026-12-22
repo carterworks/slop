@@ -1,7 +1,7 @@
 #!/usr/bin/env sh
 set -e
 # Frozen sample saves are players' saves from the past: they may be added, never changed.
-frozen=$(git diff --cached --name-only --diff-filter=MDR -- 'src/world/save/fixtures/' || true)
+frozen=$(git diff --cached --name-only --relative --diff-filter=MDR -- 'src/world/save/fixtures/' || true)
 if [ -n "$frozen" ]; then
   echo "Refusing to change frozen save fixtures:" >&2
   echo "$frozen" | sed 's/^/  /' >&2
@@ -9,7 +9,7 @@ if [ -n "$frozen" ]; then
   exit 1
 fi
 # Format what's being committed, so scripted edits never fail on formatting alone.
-staged=$(git diff --cached --name-only --diff-filter=ACMR | grep -E '\.(ts|tsx|js|mjs|json|css|md)$' || true)
+staged=$(git diff --cached --name-only --relative --diff-filter=ACMR | grep -E '\.(ts|tsx|js|mjs|json|css|md)$' || true)
 if [ -n "$staged" ]; then
   echo "$staged" | xargs pnpm -s exec oxfmt --no-error-on-unmatched-pattern >/dev/null
   echo "$staged" | xargs git add
