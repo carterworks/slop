@@ -3,6 +3,8 @@
 Two maps (`forest`, `desert`) driven by the autopilot, rendered through the low-res
 pixel pipeline. No player input yet.
 
+The screenshots named here are gitignored because of their size, so a fresh clone has none.
+
 ## Comic print pass (Phase 2b — fine dots and authored inks)
 
 ### Fine dots: a print resolution above the scene
