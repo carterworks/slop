@@ -208,14 +208,6 @@ pub fn Gfx.number(mut g: Gfx, n: u32, digits: i32, x: i32, y: i32, scale: i32, c
     x + count * 6 * scale
 }
 
-/// `whole.hundredths`, such as 07.25, 5 characters wide.
-pub fn Gfx.decimal(mut g: Gfx, value: f32, x: i32, y: i32, scale: i32, color: u32) {
-    let n = (m.clamp(value, 0.0, 99.99) * 100.0).to_u32()
-    let at = g.number(n / 100, 2, x, y, scale, color)
-    g.label(".", at, y, scale, color)
-    let _ = g.number(n % 100, 2, at + 6 * scale, y, scale, color)
-}
-
 /// `minutes:seconds.tenth`, 7 characters wide.
 pub fn Gfx.clock(mut g: Gfx, seconds: f32, x: i32, y: i32, scale: i32, color: u32) {
     let n = (m.clamp(seconds, 0.0, 5999.9) * 10.0).to_u32()

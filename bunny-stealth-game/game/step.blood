@@ -5,9 +5,9 @@ pub const EYE_HALF: f32 = 0.42
 
 const CAM_GIRTH: f32 = 0.25
 
-pub const ALERT_HOLD: f32 = 7.0
-pub const EVADE_FOR: f32 = 18.0
-pub const CAUTION_FOR: f32 = 25.0
+const ALERT_HOLD: f32 = 7.0
+const EVADE_FOR: f32 = 18.0
+const CAUTION_FOR: f32 = 25.0
 
 pub fn Laser.on(z: Laser, time: f32) -> bool {
     z.period <= 0.0 || std.f32.rem_euclid(time + z.offset, z.period) < z.period * 0.6
@@ -112,7 +112,10 @@ fn Game.step_laser(mut g: Game, i: u64, dt: f32) {
 
 fn Game.step_camera(mut g: Game, input: Input, dt: f32) {
     let b = g.bunny
-    g.cam_yaw = m.wrap_angle(g.cam_yaw + input.look_x)
+    g.look_t = if input.look_x == 0.0 && input.look_y == 0.0 { g.look_t + dt } else { 0.0 }
+    let trail = m.wrap_angle(b.yaw - g.cam_yaw)
+    let drift = if input.held & PAD != 0 && g.look_t > 0.6 && b.speed > 1.0 && !b.aiming { std.f32.sin(trail) * 1.1 * dt } else { 0.0 }
+    g.cam_yaw = m.wrap_angle(g.cam_yaw + input.look_x + drift)
     g.cam_pitch = m.clamp(g.cam_pitch + input.look_y, -0.35, 1.35)
     g.cam_dist = m.clamp(g.cam_dist * (1.0 + input.zoom), 2.4, 9.0)
     if g.ending != .Playing { g.cam_yaw = m.wrap_angle(g.cam_yaw + dt * 0.25) }

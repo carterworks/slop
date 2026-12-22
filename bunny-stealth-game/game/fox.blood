@@ -232,7 +232,7 @@ pub fn Game.step_fox(mut g: Game, i: u64, dt: f32) {
         }
         .Sneezing => {
             Game.halt(mut f, dt)
-            if f.t > 1.6 { if g.phase == .Alert { f.think(.Chase) } else { f.think(.Search) } }
+            if f.t > 2.8 { if g.phase == .Alert { f.think(.Chase) } else { f.think(.Search) } }
         }
         .Chase => g.chase(mut f, dt),
         _ => {}

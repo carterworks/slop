@@ -13,6 +13,13 @@ const WARY: u32 = 0xff30d0ff
 const FURIOUS: u32 = 0xff3030ff
 
 @derive(Copy)
+struct Ink { ground: u32, low: u32, solid: u32, bright: u32 }
+
+const CALM_INK: Ink = Ink { ground: 0xff0a1606, low: 0xff223c1a, solid: 0xff406a2c, bright: 0xff90d860 }
+const WARY_INK: Ink = Ink { ground: 0xff041418, low: 0xff12323a, solid: 0xff1c5a68, bright: 0xff50b8d0 }
+const ALERT_INK: Ink = Ink { ground: 0xff080620, low: 0xff161650, solid: 0xff262680, bright: 0xff6060f0 }
+
+@derive(Copy)
 struct Dial { mid: m.V3, right: m.V3, ahead: m.V3 }
 
 fn dial(s: sim.Game) -> Dial {
@@ -96,11 +103,8 @@ fn mind_color(mind: sim.Mind) -> u32 {
     }
 }
 
-fn dial_map(mut g: gfx.Gfx, s: sim.Game, d: Dial, wary: bool) {
-    let ground: u32 = if wary { 0xff041418 } else { 0xff0a1606 }
-    let solid: u32 = if wary { 0xff1c5a68 } else { 0xff406a2c }
-    let bright: u32 = if wary { 0xff50b8d0 } else { 0xff90d860 }
-    let low: u32 = if wary { 0xff12323a } else { 0xff223c1a }
+fn dial_map(mut g: gfx.Gfx, s: sim.Game, d: Dial, ink: Ink) {
+    let Ink { ground, low, solid, bright } = ink
     let above: [u8; 84] = [0; 84]
     let shelf: [f32; 84] = [0.0; 84]
     for row: i32 in 0..SIDE {
@@ -158,13 +162,13 @@ fn dial_frame(mut g: gfx.Gfx, color: u32) {
 }
 
 fn Hud.radar(mut h: Hud, mut g: gfx.Gfx, s: sim.Game) {
-    if s.phase == .Alert || s.phase == .Evade {
-        h.jam(mut g, s)
-        return
+    let ink = match s.phase {
+        .Hidden => CALM_INK,
+        .Caution | .Evade => WARY_INK,
+        .Alert => ALERT_INK,
     }
-    let wary = s.phase == .Caution
     let d = dial(s)
-    dial_map(mut g, s, d, wary)
+    dial_map(mut g, s, d, ink)
     for i: u64 in 0..s.neyes.to_u64() {
         let e = s.eyes[i]
         let (x, y) = d.put(e.at)
@@ -198,34 +202,5 @@ fn Hud.radar(mut h: Hud, mut g: gfx.Gfx, s: sim.Game) {
     let (nx, ny) = d.put(s.bunny.at.add(m.heading(s.bunny.yaw)))
     for i: i32 in 2..6 { dial_dot(mut g, (nx / METRE * i.to_f32()).round().to_i32(), (ny / METRE * i.to_f32()).round().to_i32(), 0xffffffff, 0.8) }
     dial_blob(mut g, 0.0, 0.0, 1, 0xffffffff)
-    dial_frame(mut g, if wary { 0xff50b8d0 } else { 0xff80c060 })
-    if wary {
-        g.label("CAUTION", RADAR_X, RADAR_Y + SIDE + 5, 1, WARY)
-        g.decimal(99.99 * (1.0 - s.phase_t / sim.CAUTION_FOR), RADAR_X + SIDE - 29, RADAR_Y + SIDE + 5, 1, WARY)
-    }
-}
-
-fn Hud.jam(mut h: Hud, mut g: gfx.Gfx, s: sim.Game) {
-    let hot = s.phase == .Alert
-    let ink = if hot { 0xff2020d0 } else { 0xff1080c0 }
-    let roll = (h.time * 70.0).to_i32() % 97
-    for row: i32 in 0..SIDE {
-        let inset = gfx.corner_inset(row, SIDE, 9)
-        let band = (row + roll) % 97
-        let power = if band < 14 { 0.95f32 } else if row & 1 == 0 { 0.5 } else { 0.3 }
-        let bits: u32 = 0
-        for col: i32 in inset..SIDE - inset {
-            if bits <= 1 { bits = h.rng.next() | 0x80000000 }
-            let level = (bits & 7).to_f32() / 7.0
-            bits >>= 3
-            g.tint(RADAR_X + col, RADAR_Y + row, gfx.shade(ink, level * power), 0.85)
-        }
-    }
-    let left = if hot { 1.0 - s.seen_t / sim.ALERT_HOLD } else { 1.0 - s.phase_t / sim.EVADE_FOR }
-    let word = if hot { "ALERT" } else { "EVASION" }
-    let mid = RADAR_X + SIDE / 2
-    g.rect(RADAR_X + 1, RADAR_Y + 20, SIDE - 2, 40, 0xff000000, 0.55)
-    g.label(word, mid - gfx.text_width(word, 1) / 2, RADAR_Y + 26, 1, if hot { 0xff6060ff } else { WARY })
-    g.decimal(99.99 * left, mid - 29, RADAR_Y + 39, 2, 0xffffffff)
-    dial_frame(mut g, ink)
+    dial_frame(mut g, ink.bright)
 }

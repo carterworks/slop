@@ -10,6 +10,7 @@ pub const GOGGLES: u32 = 64
 pub const EAT: u32 = 128
 pub const CROUCH: u32 = 256
 pub const GIVE: u32 = 512
+pub const PAD: u32 = 524288
 
 @repr(C) @derive(Copy)
 pub struct Input {
@@ -41,7 +42,10 @@ pub struct Bunny {
     pub crouch_latch: bool
     pub goggles: bool
     pub aiming: bool
-    pub charge: f32
+    /// Time left in which a leap pressed early still counts, and in which one pressed late does.
+    pub hop_t: f32
+    pub edge_t: f32
+    pub leaping: bool
     pub pluck: f32
     pub light: f32
     pub noise: f32
@@ -180,6 +184,8 @@ pub struct Game {
     pub cam_pull: f32
     pub cam_lift: f32
     pub cam_side: f32
+    /// Time since the player last turned the camera.
+    pub look_t: f32
     pub cam_y: f32
     pub cam: gfx.Cam
     pub shake: f32
@@ -198,7 +204,7 @@ pub struct Game {
 const BUNNY0: Bunny = Bunny {
     at: m.ZERO, vel: m.ZERO, yaw: 0.0,
     grounded: true, low: false, crouch_latch: false, goggles: false, aiming: false,
-    charge: 0.0, pluck: 100.0, light: 0.0, noise: 0.0, stride: 0.0, speed: 0.0,
+    hop_t: 0.0, edge_t: 0.0, leaping: false, pluck: 100.0, light: 0.0, noise: 0.0, stride: 0.0, speed: 0.0,
     act: .Idle, act_t: 0.0, air_t: 0.0, air_len: 1.0, netted_t: 9.0,
     drag: -1, sandwiches: 1, pebbles: 4, petal_gap: 0.0, carried: [false; 5],
 }
@@ -240,7 +246,7 @@ pub const BLANK: Game = Game {
     phase: .Hidden, phase_t: 0.0,
     last_seen: m.ZERO, seen_t: 0.0, any_sees: false,
     ending: .Playing, ending_t: 0.0,
-    cam_yaw: 0.0, cam_pitch: 0.36, cam_dist: 3.5, cam_pull: 3.5, cam_lift: 0.0, cam_side: 0.0, cam_y: 0.0, cam: gfx.CAM0,
+    cam_yaw: 0.0, cam_pitch: 0.36, cam_dist: 3.5, cam_pull: 3.5, cam_lift: 0.0, cam_side: 0.0, look_t: 0.0, cam_y: 0.0, cam: gfx.CAM0,
     shake: 0.0, slow: 0.0, time: 0.0, par: 120.0,
     tally: TALLY0,
     relight: false, broken: lv.NO_LAMP,

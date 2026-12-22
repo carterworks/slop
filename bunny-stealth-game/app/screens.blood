@@ -4,7 +4,6 @@ namespace app
 const CONFIRM: u32 = 65536
 const BACK: u32 = 131072
 const START: u32 = 262144
-const PAD: u32 = 524288
 
 @repr(C, u32) @derive(Copy, Eq, std.EnumTag)
 pub enum Scene { Title, Select, Play, Pause, Over, Results }
@@ -113,7 +112,7 @@ const BUTTONS: [(str, str); 12] = [
 @export("app_frame") pub fn app_frame(mut a: App, dt: f32) {
     a.game.nstings = 0
     a.desk.t += dt
-    a.hud.pad = a.stage.input.held & PAD != 0
+    a.hud.pad = a.stage.input.held & sim.PAD != 0
     a.desk.mute &= a.stage.input.held
     let open = ~a.desk.mute
     let input = sim.Input { held: a.stage.input.held & open, hit: a.stage.input.hit & open, freed: a.stage.input.freed & open, ..a.stage.input }
@@ -160,7 +159,6 @@ fn App.open(mut a: App, scene: Scene) {
         }
         .Play => a.stage_mission(a.desk.mission),
         .Pause => {
-            a.game.bunny.charge = 0.0
             a.game.say(.MenuPick, a.game.bunny.at, 0.6)
         }
         .Over => {}

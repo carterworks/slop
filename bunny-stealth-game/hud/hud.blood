@@ -21,11 +21,10 @@ pub struct Hud {
     pub offer: sim.Offer
     pub offer_t: f32
     pub pad: bool
-    pub rng: m.Rng
 }
 
 pub const FRESH: Hud = Hud {
-    ghost: 100.0, time: 0.0, over: [OVER0; 16], offer: .Nothing, offer_t: 0.0, pad: false, rng: m.Rng { s: 77 },
+    ghost: 100.0, time: 0.0, over: [OVER0; 16], offer: .Nothing, offer_t: 0.0, pad: false,
 }
 
 pub fn Hud.draw(mut h: Hud, mut g: gfx.Gfx, s: sim.Game, dt: f32) {
@@ -295,6 +294,9 @@ pub fn keycap(mut g: gfx.Gfx, name: str, x: i32, y: i32, pad: bool) -> i32 {
 }
 
 fn Hud.prompt(mut h: Hud, mut g: gfx.Gfx, s: sim.Game, dt: f32) {
+    if s.puff_target() is .Some(i) {
+        h.card(mut g, s.cam.project(s.foxes[i].at.add(m.v3(0.0, 0.9, 0.0))), if h.pad { "X" } else { "F" }, "PUFF", 0)
+    }
     let c = s.chance()
     h.offer_t = if c.offer == h.offer { h.offer_t + dt } else { 0.0 }
     h.offer = c.offer
@@ -305,13 +307,16 @@ fn Hud.prompt(mut h: Hud, mut g: gfx.Gfx, s: sim.Game, dt: f32) {
         .Drag => ("DRAG", 0.0),
         .LetGo => ("DROP", 1.7),
     }
-    let p = s.cam.project(c.at.add(m.v3(0.0, high, 0.0)))
+    let rise = ((1.0 - m.clamp01(h.offer_t * 9.0)) * 6.0).to_i32()
+    h.card(mut g, s.cam.project(c.at.add(m.v3(0.0, high, 0.0))), if h.pad { "Y" } else { "E" }, word, rise + if c.offer == .Drag { 6 } else { -16 })
+}
+
+/// A button and what it does, near a point on the screen.
+fn Hud.card(h: Hud, mut g: gfx.Gfx, p: m.V3, key: str, word: str, down: i32) {
     if p.z < 0.3 { return }
-    let key = if h.pad { "Y" } else { "E" }
     let w = gfx.text_width(word, 1) + 18
     let x = std.num.clamp(p.x.to_i32() - w / 2, 8, 470 - w)
-    let rise = ((1.0 - m.clamp01(h.offer_t * 9.0)) * 6.0).to_i32()
-    let y = std.num.clamp(p.y.to_i32() + rise + if c.offer == .Drag { 6 } else { -16 }, 60, 214)
+    let y = std.num.clamp(p.y.to_i32() + down, 60, 214)
     let after = keycap(mut g, key, x, y, h.pad)
     g.label(word, after + 4, y + 3, 1, 0xffffffff)
 }

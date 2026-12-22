@@ -115,7 +115,7 @@ priv fn Game.dash(mut g: Game) -> Input {
     let hop = g.tall_at(aim) > me.y + 0.3 && !crawl
     let tick = (g.time * 6.0).to_u64() % 2 == 0
     let held = (if crawl { SNEAK } else { 0 }) | (if hop && tick { LEAP } else { 0 }) | if tick { ACT } else { 0 }
-    Input { move_x: d.x, move_y: d.z, held, hit: if tick { ACT } else { 0 }, ..NO_INPUT }
+    Input { move_x: d.x, move_y: d.z, held, hit: held & (LEAP | ACT), ..NO_INPUT }
 }
 
 test "a bunny that never tires can rush every mission to its end" {

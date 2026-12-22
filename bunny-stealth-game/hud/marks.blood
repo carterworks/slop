@@ -17,7 +17,6 @@ pub fn marks(mut g: gfx.Gfx, s: sim.Game) {
     }
     if s.ending != .Playing { return }
     if s.bunny.aiming { throw_arc(mut g, s) }
-    if s.bunny.charge > 0.0 { leap_arc(mut g, s) }
 }
 
 /// A flat sprite spanned by two half-size vectors.
@@ -158,34 +157,4 @@ fn sim.Game.breaks(s: sim.Game, p: m.V3) -> Option<m.V3> {
         if s.eyes[i].blind <= 0.0 && s.eyes[i].at.sub(p).len() < 0.5 { return .Some(s.eyes[i].at) }
     }
     .None
-}
-
-/// Mirrors the bunny's launch and air control, so a held direction bends the arc as it will the leap.
-fn leap_arc(mut g: gfx.Gfx, s: sim.Game) {
-    let b = s.bunny
-    let moving = b.speed > 0.3
-    if b.charge < 0.25 && !moving { return }
-    let dir = m.heading(b.yaw)
-    let vel = sim.leap_velocity(dir, if b.charge < 0.25 { 0.3 } else { b.charge })
-    let at = b.at
-    for i: u32 in 1..120 {
-        if moving {
-            vel.x += dir.x * 5.0 * STEP
-            vel.z += dir.z * 5.0 * STEP
-        }
-        vel.y -= sim.GRAVITY * STEP
-        at.y += vel.y * STEP
-        let x = m.v3(at.x + vel.x * STEP, at.y, at.z)
-        if s.fits(x, false) { at = x } else { vel.x = 0.0 }
-        let z = m.v3(at.x, at.y, at.z + vel.z * STEP)
-        if s.fits(z, false) { at = z } else { vel.z = 0.0 }
-        if vel.y < 0.0 {
-            let floor = s.top_at(at, false, at.y - vel.y * STEP + 0.3)
-            if at.y <= floor {
-                target(mut g, m.v3(at.x, floor, at.z), 0.42, s.time, 0xffa0f0d0)
-                return
-            }
-        }
-        if i % 3 == 0 { trail_dot(mut g, at.add(m.v3(0.0, 0.1, 0.0)), i / 3, s.time, 0xffc0f0d8) }
-    }
 }

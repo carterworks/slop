@@ -67,25 +67,45 @@ test "a thump draws a fox over, and it goes back to its post" {
     assert g.foxes[0].mind == .Patrol && g.foxes[0].at.flat_dist(g.foxes[0].route[0]) < 0.6
 }
 
-test "a full charge clears a hedge-wide gap onto a planter, and a tap does not travel" {
+/// The highest point of a leap held for `hold` seconds toward whatever is drawn in the third row.
+priv fn leap_east(map: str, hold: f32) -> (f32, Bunny) {
     let g = lawn(4.0, false)
     g.nfoxes = 0
-    g.level.set_cells("""
-        ............
-        ............
-        ......h.....
-        ............
-        """)
+    g.level.set_cells(map)
     g.bunny.at = m.v3(2.4, 0.0, 2.5)
+    g.cam_yaw = EAST
+    let top: f32 = 0.0
+    for i: u32 in 0..72 {
+        g.nstings = 0
+        g.step(Input { move_y: 1.0, held: if i.to_f32() * STEP < hold { LEAP } else { 0 }, hit: if i == 0 { LEAP } else { 0 }, ..NO_INPUT }, STEP)
+        top = std.f32.max(top, g.bunny.at.y)
+        if g.bunny.grounded { break }
+    }
+    (top, g.bunny)
+}
+
+test "a leap starts at once, rises further while held, and never clears a hedge from the ground" {
+    let open = "............\n............\n............\n............"
+    let (tap, _) = leap_east(open, 0.05)
+    let (full, _) = leap_east(open, 1.0)
+    assert tap > 0.9 && tap < 1.4 && full > 1.75 && full < 1.95
+    let (_, b) = leap_east("............\n............\n....h.......\n............", 0.05)
+    assert b.at.y > 0.8
+    let (_, b) = leap_east("............\n....H.......\n....H.......\n....H.......", 1.0)
+    assert b.at.x < 4.0
+}
+
+test "two puffs put a charging fox to sleep, whichever way the bunny faces" {
+    let g = lawn(2.4, true)
+    g.wait(0.1, 0)
+    g.alarm()
     g.bunny.yaw = EAST
-    g.wait(0.8, LEAP)
-    g.wait(0.75, 0)
-    assert g.bunny.grounded && g.bunny.at.y > 0.8
-    let x = g.bunny.at.x
-    g.press(LEAP)
-    g.press(LEAP)
-    g.wait(1.0, 0)
-    assert (g.bunny.at.x - x).abs() < 0.2
+    g.press(PUFF)
+    g.wait(0.6, 0)
+    assert g.foxes[0].mind == .Sneezing
+    g.press(PUFF)
+    g.wait(0.6, 0)
+    assert g.foxes[0].mind == .Dozing && g.tally.nets == 0
 }
 
 test "a fox that smells a sandwich eats it and nods off" {
@@ -112,10 +132,10 @@ priv fn hop_at_fox(rise: u8) -> Game {
     g.foxes[0].post_yaw = WEST
     g.foxes[0].yaw = WEST
     for z: u64 in 1..5 { for x: u64 in 4..23 { g.level.rise[z * 64 + x] = rise } }
-    g.spawn(5.0, 2.0, WEST)
+    g.spawn(6.0, 2.0, WEST)
     for i: u64 in 0..90 {
         g.nstings = 0
-        g.step(Input { move_y: 1.0, held: if i < 4 { LEAP } else { 0 }, ..NO_INPUT }, STEP)
+        g.step(Input { move_y: 1.0, held: LEAP, hit: if i == 0 { LEAP } else { 0 }, ..NO_INPUT }, STEP)
     }
     g
 }

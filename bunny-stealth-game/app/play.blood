@@ -72,7 +72,6 @@ fn bunny_goal(b: sim.Bunny, time: f32) -> cast.Pose {
     if b.busy() { return cast.bunny_pose(b.act, b.act_t) }
     if !b.grounded { return cast.bunny_pose(.Leap, m.clamp01(b.air_t / b.air_len)) }
     if b.drag >= 0 { return cast.bunny_pose(.Drag, b.stride) }
-    if b.charge > 0.0 { return cast.bunny_pose(.Crouch, time) }
     if b.low { return if b.speed > 0.3 { cast.bunny_pose(.Sneak, b.stride) } else { cast.bunny_pose(.Crouch, time) } }
     if b.speed > 2.6 { return cast.bunny_pose(.Run, b.stride) }
     if b.speed > 0.35 { return cast.bunny_pose(.Walk, b.stride) }
@@ -205,7 +204,7 @@ fn App.draw_things(mut a: App) {
     for i: u64 in 0..a.game.nlasers.to_u64() {
         let z = a.game.lasers[i]
         for end in [z.a, z.b] {
-            let foot = m.v3(end.x, 0.0, end.z)
+            let foot = m.v3(end.x, a.game.level.ground_at(end), end.z)
             a.kit.show(mut a.gfx, .Emitter, m.move_to(foot), 0, a.light_on(end))
         }
     }
