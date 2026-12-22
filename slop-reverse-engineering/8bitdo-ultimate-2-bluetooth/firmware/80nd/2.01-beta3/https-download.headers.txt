@@ -1,0 +1,26 @@
+HTTP/2 200 
+date: Mon, 31 Aug 2026 19:37:50 GMT
+content-type: application/octet-stream
+content-length: 142392
+last-modified: Fri, 21 Nov 2025 07:53:49 GMT
+etag: "69201a8d-22c38"
+x-content-type-options: nosniff
+x-frame-options: SAMEORIGIN
+x-xss-protection: 1; mode=block
+referrer-policy: same-origin
+permissions-policy: geolocation=(), camera=()
+content-security-policy: default-src 'self' data: blob:; script-src 'self' 'unsafe-inline' 'unsafe-eval' *.8bitdo.hk *.8bitdo.com *.8bitdo.cn *.8bitdo.cn:3001 *.8bitdo.cn:3000 *.8bitdo.cn:88 *.stripecdn.com *.google.com.hk *.cloudflareinsights.com analytics.google.com *.google-analytics.com *.googletagmanager.com *.google.com *.baidu.com eapi.echatsoft.com *.paypal.com *.stripe.com *.paypalobjects.com *.vimeo.com *.vimeocdn.com; img-src 'self' data: blob: *.gravatar.com *.baidu.com *.8bitdo.hk *.8bitdo.com *.8bitdo.cn *.8bitdo.cn:3001 *.8bitdo.cn:3000 *.8bitdo.cn:88 *.stripecdn.com *.google.com.hk *.cloudflareinsights.com *.google.com eapi.echatsoft.com *.paypal.com *.paypalobjects.com *.stripe.com *.vimeo.com *.vimeocdn.com;frame-ancestors 'self' blob: *.stripecdn.com *.stripe.com *.google.com;font-src 'self' data: *.gstatic.com; style-src 'self' 'unsafe-inline' *.googleapis.com *.google.com *.baidu.com *.8bitdo.cn:3001 *.8bitdo.cn:3000 *.8bitdo.cn:88 *.stripecdn.com *.8bitdo.com *.8bitdo.cn;connect-src 'self' 'unsafe-inline' *.google.com.hk *.cloudflareinsights.com analytics.google.com *.google-analytics.com *.google.com *.baidu.com *.8bitdo.hk *.8bitdo.com *.8bitdo.cn *.8bitdo.cn:3001 *.8bitdo.cn:3000 *.8bitdo.cn:88 *.stripecdn.com wss://*.8bitdo.cn:3001 wss://*.8bitdo.cn:3000 eapi.echatsoft.com *.paypal.com *.paypalobjects.com *.stripe.com *.vimeo.com *.vimeocdn.com;media-src 'self' data: blob: *.8bitdo.com *.8bitdo.cn; object-src 'self'; frame-src 'self' blob: *.paypal.com *.google.com *.paypalobjects.com *.stripe.com *.vimeo.com *.vimeocdn.com;
+cross-origin-resource-policy: cross-origin
+access-control-allow-origin: *
+access-control-allow-methods: GET, POST, OPTIONS, HEAD
+access-control-allow-headers: content-type, authorization, x-requested-with, cache-control
+accept-ranges: bytes
+cf-cache-status: BYPASS
+speculation-rules: "/cdn-cgi/speculation"
+report-to: {"group":"cf-nel","max_age":604800,"endpoints":[{"url":"https://a.nel.cloudflare.com/report/v4?s=iUtzcxdPmRezUSfvgxfyF%2Br8aDQLQOgv8rP0CFtdAhY9USuYuvZ8WyKIuMN9Bz2CSwTMT5NeOw6uPUD0dETqMdEd30WHDk%2FGPup2%2BicKpWRIItGJnkw5wMbM%2BNstuGGhOB0smYE%3D"}]}
+nel: {"report_to":"cf-nel","success_fraction":0.0,"max_age":604800}
+expect-ct: max-age=86400, enforce
+server: cloudflare
+cf-ray: a33e7df9bb7a1f3a-DEN
+alt-svc: h3=":443"; ma=86400
+

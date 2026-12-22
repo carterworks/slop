@@ -1,0 +1,8 @@
+*.exe
+*.zip
+.direnv/
+
+analysis/
+extracted/
+scratchpad_*.txt
+tools/ddc_probe

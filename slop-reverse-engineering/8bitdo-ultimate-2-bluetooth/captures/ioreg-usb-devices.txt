@@ -1,0 +1,23 @@
+# Selected fields from: ioreg -r -c IOUSBHostDevice -l -w 0
+
+8BitDo UM 2 Receiver
+  idVendor: 11720 (0x2dc8)
+  idProduct: 12555 (0x310b)
+  bcdUSB: 512 (0x0200)
+  bcdDevice: 256 (0x0100)
+  bDeviceClass: 0
+  bDeviceSubClass: 0
+  bDeviceProtocol: 0
+  bMaxPacketSize0: 64
+  bNumConfigurations: 1
+
+8BitDo Ultimate 2 Controller
+  idVendor: 11720 (0x2dc8)
+  idProduct: 24591 (0x600f)
+  bcdUSB: 512 (0x0200)
+  bcdDevice: 512 (0x0200)
+  bDeviceClass: 0
+  bDeviceSubClass: 0
+  bDeviceProtocol: 0
+  bMaxPacketSize0: 64
+  bNumConfigurations: 1

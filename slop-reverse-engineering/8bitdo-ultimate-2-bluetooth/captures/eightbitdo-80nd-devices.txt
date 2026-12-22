@@ -1,0 +1,2 @@
+adapter    2dc8:310b usage=ff7a:0001 8BitDo UM 2 Receiver
+controller 2dc8:600f usage=0001:0005 8BitDo Ultimate 2 Controller

@@ -1,0 +1,23 @@
+# Offline custom-image experiment
+
+Input app.bin modification:
+  offset 0x100: toggle bit 0
+
+Repacked .dat differences from official adapter 1.03:
+
+file offset  official  modified  role
+0x00401c     e9        97        encrypted app_area_head header CRC/data CRC
+0x00401d     a9        67        encrypted app_area_head header CRC/data CRC
+0x00401e     bd        15        encrypted app_area_head header CRC/data CRC
+0x00401f     9b        10        encrypted app_area_head header CRC/data CRC
+0x00403c     38        fb        encrypted app.bin entry header CRC/data CRC
+0x00403d     cd        7b        encrypted app.bin entry header CRC/data CRC
+0x00403e     30        bf        encrypted app.bin entry header CRC/data CRC
+0x00403f     a7        b5        encrypted app.bin entry header CRC/data CRC
+0x0041dc     69        68        modified app.bin byte
+
+Total changed bytes: 9
+
+The rebuilt image re-opened successfully, all nested JLFS CRCs validated, and
+the extracted app.bin reproduced the requested one-bit modification. No other
+header, bootloader, resource, trailer, MAC, or signature bytes changed.

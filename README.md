@@ -15,6 +15,7 @@ toolchain and lockfile, and its commands run from inside it.
 | [`minigame-bot-farming-game`](minigame-bot-farming-game) | Browser game about running an ad-fraud bot farm |
 | [`podmaker`](podmaker) | Turns YouTube videos into private podcast feeds |
 | [`rss.carter.works`](rss.carter.works) | Cloudflare Worker with feeds for sites that lack them |
+| [`slop-reverse-engineering`](slop-reverse-engineering) | Reverse-engineering notes and tools for devices I own |
 
 ## Git hooks
 

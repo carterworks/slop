@@ -1,0 +1,42 @@
+{
+  "captured_at": "2026-08-31T19:12:00Z",
+  "catalog_request": {
+    "url": "https://support.8bitdo.com/restapi/link/v1/client/firmware/select",
+    "method": "POST",
+    "body": {
+      "beta": 0,
+      "firmware_type": 98
+    },
+    "response": "../../api/current-select-98.json"
+  },
+  "legacy_catalog_request": {
+    "url": "http://dl.8bitdo.com:8080/firmware/select",
+    "method": "POST",
+    "headers": { "Beta": "1", "Type": "98" },
+    "response": "../../api/select-98.json"
+  },
+  "product": {
+    "name": "Ultimate 2 Bluetooth Controller Adapter",
+    "code": "80ND",
+    "firmware_type": 98,
+    "runtime_usb": {
+      "vid": "2dc8",
+      "pid": "310b",
+      "product": "8BitDo UM 2 Receiver"
+    }
+  },
+  "advertised_md5_semantics": "MD5 of the decimal size string, not content",
+  "releases": [
+    {
+      "version": "1.03",
+      "date": "2025-06-06",
+      "url": "https://support.8bitdo.com/bd-uploads/files/old/04e498a9-f9e7-4ad5-b9bd-4fcafe091b3c.dat",
+      "legacy_url": "http://dl.8bitdo.com:8080/firmwareFile/upload/5cf54134-d161-4bf6-b6bd-7edcc39d4348.dat",
+      "path": "1.03/04e498a9-f9e7-4ad5-b9bd-4fcafe091b3c.dat",
+      "size": 262172,
+      "advertised_md5": "efcc27aaaae2cc59e5ffd8e5be764dd3",
+      "actual_md5": "cdbfb97a31d6433ca7cc27bf1577d3d4",
+      "actual_sha256": "4e48804cacfd2baa436346b31aed3f6063855bcfb232a6cca3429a29939996d1"
+    }
+  ]
+}

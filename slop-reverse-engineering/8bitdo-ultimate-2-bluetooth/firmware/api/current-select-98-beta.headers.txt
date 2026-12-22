@@ -1,0 +1,26 @@
+HTTP/2 200 
+date: Mon, 31 Aug 2026 19:35:26 GMT
+content-type: application/json; charset=UTF-8
+x-robots-tag: noindex
+link: <https://support.8bitdo.com/restapi/>; rel="https://api.w.org/"
+x-content-type-options: nosniff
+access-control-expose-headers: X-WP-Total, X-WP-TotalPages, Link
+access-control-allow-headers: content-type, authorization, x-requested-with, cache-control
+x-wp-doingitwrong: rest_sanitize_value_from_schema（自 5.5.0；beta「type」模式描述关键字仅可以是下列内置类型之一：array 、 object 、 string 、 number 、 integer 、 boolean 和 null。）
+allow: POST
+x-frame-options: SAMEORIGIN
+x-xss-protection: 1; mode=block
+referrer-policy: same-origin
+permissions-policy: geolocation=(), camera=()
+content-security-policy: default-src 'self' data: blob:; script-src 'self' 'unsafe-inline' 'unsafe-eval' *.8bitdo.hk *.8bitdo.com *.8bitdo.cn *.8bitdo.cn:3001 *.8bitdo.cn:3000 *.8bitdo.cn:88 *.stripecdn.com *.google.com.hk *.cloudflareinsights.com analytics.google.com *.google-analytics.com *.googletagmanager.com *.google.com *.baidu.com eapi.echatsoft.com *.paypal.com *.stripe.com *.paypalobjects.com *.vimeo.com *.vimeocdn.com; img-src 'self' data: blob: *.gravatar.com *.baidu.com *.8bitdo.hk *.8bitdo.com *.8bitdo.cn *.8bitdo.cn:3001 *.8bitdo.cn:3000 *.8bitdo.cn:88 *.stripecdn.com *.google.com.hk *.cloudflareinsights.com *.google.com eapi.echatsoft.com *.paypal.com *.paypalobjects.com *.stripe.com *.vimeo.com *.vimeocdn.com;frame-ancestors 'self' blob: *.stripecdn.com *.stripe.com *.google.com;font-src 'self' data: *.gstatic.com; style-src 'self' 'unsafe-inline' *.googleapis.com *.google.com *.baidu.com *.8bitdo.cn:3001 *.8bitdo.cn:3000 *.8bitdo.cn:88 *.stripecdn.com *.8bitdo.com *.8bitdo.cn;connect-src 'self' 'unsafe-inline' *.google.com.hk *.cloudflareinsights.com analytics.google.com *.google-analytics.com *.google.com *.baidu.com *.8bitdo.hk *.8bitdo.com *.8bitdo.cn *.8bitdo.cn:3001 *.8bitdo.cn:3000 *.8bitdo.cn:88 *.stripecdn.com wss://*.8bitdo.cn:3001 wss://*.8bitdo.cn:3000 eapi.echatsoft.com *.paypal.com *.paypalobjects.com *.stripe.com *.vimeo.com *.vimeocdn.com;media-src 'self' data: blob: *.8bitdo.com *.8bitdo.cn; object-src 'self'; frame-src 'self' blob: *.paypal.com *.google.com *.paypalobjects.com *.stripe.com *.vimeo.com *.vimeocdn.com;
+cross-origin-resource-policy: cross-origin
+access-control-allow-origin: *
+access-control-allow-methods: GET, POST, OPTIONS, HEAD
+cf-cache-status: DYNAMIC
+report-to: {"group":"cf-nel","max_age":604800,"endpoints":[{"url":"https://a.nel.cloudflare.com/report/v4?s=Cap8lxWNLajHMnry9iQpUM24voKPA4p84TMsJtkymWhsGFiAtDE0%2FIZjby3cvhXF2l%2FJocXObQj%2BDhwcCIoaTRcr%2BquKPjHw2fmvJjl1SFLAkub1tHRqCENz%2FmUFgan7DK3BqbM%3D"}]}
+nel: {"report_to":"cf-nel","success_fraction":0.0,"max_age":604800}
+expect-ct: max-age=86400, enforce
+server: cloudflare
+cf-ray: a33e7a73d9d78b71-DEN
+alt-svc: h3=":443"; ma=86400
+

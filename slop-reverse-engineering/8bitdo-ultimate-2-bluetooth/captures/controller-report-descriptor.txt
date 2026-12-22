@@ -1,0 +1,17 @@
+# IORegistry HID report descriptor for 2dc8:600f, captured read-only 2026-08-31.
+
+05010905a1018503050115002507463b0195017504651409398142750195048101150026ff0009300931093209359504750881020502150026ff0009c409c5950275088102050919012918150025017501951881020506092015002564750895018102050f0970850515002564750895049102850209027508953f8103858109037508953f9183c0
+
+Top-level collection:
+  usage page 0x0001, usage 0x0005 (game pad)
+
+Reports:
+  0x03 input: 24 buttons, hat, axes and controller state, 12 bytes total
+  0x02 input: 63-byte updater/configuration response
+  0x05 output: 4-byte physical-interface control
+  0x81 output: 63-byte updater/configuration command
+
+IORegistry sizes:
+  MaxInputReportSize: 64 bytes including report ID
+  MaxOutputReportSize: 64 bytes including report ID
+  MaxFeatureReportSize: 1 byte

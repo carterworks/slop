@@ -1,0 +1,53 @@
+# Read-only comparison captured 2026-08-31.
+# Device: 2dc8:600f, installed version 1.04, internal PID 0x600f.
+# Command 0x00c3 computes CRC-16/MODBUS over active flash pages.
+# Local values cover component 0x600f from the downloaded 1.04 .dat file.
+
+offset   local  device  match
+00000000 2356   2356    yes
+00001000 462f   462f    yes
+00002000 3837   3837    yes
+00003000 0d7c   0d7c    yes
+00004000 9a56   9a56    yes
+00005000 caf6   caf6    yes
+00006000 97bb   97bb    yes
+00007000 af9c   af9c    yes
+00008000 f12e   f12e    yes
+00009000 59b2   59b2    yes
+0000a000 053c   053c    yes
+0000b000 cba5   cba5    yes
+0000c000 4602   4602    yes
+0000d000 ffd2   ffd2    yes
+0000e000 5c01   5c01    yes
+0000f000 643c   643c    yes
+00010000 7d7c   7d7c    yes
+00011000 e6e5   e6e5    yes
+00012000 d31f   d31f    yes
+00013000 0c5e   0c5e    yes
+00014000 c015   c015    yes
+00015000 79bd   79bd    yes
+00016000 6d17   6d17    yes
+00017000 7ea8   7ea8    yes
+00018000 ae42   ae42    yes
+00019000 62ef   62ef    yes
+0001a000 eb8d   eb8d    yes
+0001b000 c83a   c83a    yes
+0001c000 9788   9788    yes
+0001d000 d7cd   d7cd    yes
+0001e000 5508   5508    yes
+0001f000 71bb   71bb    yes
+
+Result: 32/32 pages match, 0 mismatches.
+
+Command 0x0005 readback probes:
+  logical address 0x00000000, length 16:  ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+  header address 0x01018000, length 16: ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+  metadata address 0x01017040, length 16: ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+
+Each read response contained CRC 0x80fe, equal to CRC-16/MODBUS of sixteen 0xff
+bytes. The requests were valid; runtime firmware masks direct flash reads while
+still exposing page CRC comparison.
+
+Secondary component probe:
+  command 0x00c3 at 0x40004000, length 4096: timed out
+  no component-initialization command was sent

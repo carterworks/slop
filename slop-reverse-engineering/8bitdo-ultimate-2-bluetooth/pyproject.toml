@@ -1,0 +1,27 @@
+[project]
+name = "eightbitdo-80nd"
+version = "0.1.0"
+description = "Independent firmware inspection and update utility for the 8BitDo 80ND"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+  "hidapi>=0.14.0.post4,<0.15",
+]
+
+[project.scripts]
+eightbitdo-80nd = "eightbitdo_80nd.cli:main"
+
+[dependency-groups]
+dev = [
+  "pytest>=8.4,<9",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100

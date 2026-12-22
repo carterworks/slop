@@ -1,0 +1,60 @@
+{
+  "captured_at": "2026-08-31T19:07:13Z",
+  "catalog_request": {
+    "url": "https://support.8bitdo.com/restapi/link/v1/client/firmware/select",
+    "method": "POST",
+    "body": {
+      "beta": 0,
+      "firmware_type": 97
+    },
+    "response": "../../api/current-select-97.json"
+  },
+  "legacy_catalog_request": {
+    "url": "http://dl.8bitdo.com:8080/firmware/select",
+    "method": "POST",
+    "headers": { "Beta": "1", "Type": "97" },
+    "response": "../../api/select-97.json"
+  },
+  "product": {
+    "name": "Ultimate 2 Bluetooth Controller",
+    "code": "80ND",
+    "firmware_type": 97
+  },
+  "advertised_md5_semantics": "MD5 of the decimal size string, not content",
+  "releases": [
+    {
+      "version": "2.01",
+      "beta": 3,
+      "date": "2025-11-21",
+      "url": "https://support.8bitdo.com/bd-uploads/files/2025-11/0bb717ccdfb5dbded3c8e4a24edd6c6b.dat",
+      "path": "2.01-beta3/0bb717ccdfb5dbded3c8e4a24edd6c6b.dat",
+      "size": 142392,
+      "advertised_md5": "e0e78a6e18c270370955b1aecb3e2b59",
+      "actual_md5": "98efb299abe9005302f0cef4b7d565e1",
+      "actual_sha256": "aba96563c21ad9f3d47506a47cab6f24eda4fe84080599cdbb79d80865ebf99b"
+    },
+    {
+      "version": "1.04",
+      "date": "2025-06-06",
+      "url": "https://support.8bitdo.com/bd-uploads/files/old/a04a0233-60f3-4fb9-874f-35878f8dcffd.dat",
+      "legacy_url": "http://dl.8bitdo.com:8080/firmwareFile/upload/4dcea64c-ea6f-4b8a-991b-1b3cc6ee4856.dat",
+      "path": "1.04/a04a0233-60f3-4fb9-874f-35878f8dcffd.dat",
+      "size": 139832,
+      "advertised_md5": "0de893743c0c48e168c95c81c58e2c5b",
+      "actual_md5": "22b12366ddd1ebb84e8f053a1aa852bf",
+      "actual_sha256": "7be7dc42f2deae0adbce2beaafc7473d9ffe279c3f5f31ee92ffc5a0b8381390"
+    },
+    {
+      "version": "2.00",
+      "date": "2025-10-16",
+      "legacy_catalog_date": "2025-10-09",
+      "url": "https://support.8bitdo.com/bd-uploads/files/2025-10/9f6028ffdc529bf958fedea0dc133bf2.dat",
+      "legacy_url": "http://dl.8bitdo.com:8080/firmwareFile/upload/bfe54205-6aae-4e9b-bd70-4e406a525133.dat",
+      "path": "2.00/9f6028ffdc529bf958fedea0dc133bf2.dat",
+      "size": 142392,
+      "advertised_md5": "e0e78a6e18c270370955b1aecb3e2b59",
+      "actual_md5": "2e5cd6028a8cd0464aa37e3c54ee8f72",
+      "actual_sha256": "bf9f4f56a16ca4adc74a07855781612383e3c77ed62ba3717154829c41ef9193"
+    }
+  ]
+}

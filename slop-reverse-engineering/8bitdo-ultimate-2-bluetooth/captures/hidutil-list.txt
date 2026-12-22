@@ -1,0 +1,11 @@
+Services:
+VendorID ProductID LocationID UsagePage Usage RegistryID  Transport Class                    Product                      UserClass               Built-In 
+0x2dc8   0x600f    0x100000   1         5     0x1000030f4 USB       AppleUserHIDEventService 8BitDo Ultimate 2 Controller AppleUserHIDEventDriver 0        
+0x2dc8   0x310b    0x20114000 1         6     0x100002bbc USB       AppleUserHIDEventService 8BitDo UM 2 Receiver         AppleUserHIDEventDriver 0        
+
+Devices:
+VendorID ProductID LocationID UsagePage Usage RegistryID  Transport Class              Product                      UserClass                 Built-In 
+0x2dc8   0x600f    0x100000   1         5     0x1000030ea USB       AppleUserHIDDevice 8BitDo Ultimate 2 Controller AppleUserUSBHostHIDDevice 0        
+0x2dc8   0x310b    0x20114000 65402     1     0x100002bb1 USB       AppleUserHIDDevice 8BitDo UM 2 Receiver         AppleUserUSBHostHIDDevice 0        
+0x2dc8   0x310b    0x20114000 1         6     0x100002bb0 USB       AppleUserHIDDevice 8BitDo UM 2 Receiver         AppleUserUSBHostHIDDevice 0        
+

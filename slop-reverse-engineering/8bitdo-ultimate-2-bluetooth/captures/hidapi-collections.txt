@@ -1,0 +1,15 @@
+# Selected output from hid.enumerate(0x2dc8, 0), captured 2026-08-31.
+# Paths and serial numbers omitted.
+
+controller 2dc8:600f, interface 0:
+  usage page 0x0001, usage 0x0005 (game pad)
+
+adapter 2dc8:310b, interface 1:
+  usage page 0x0001, usage 0x0006 (keyboard)
+  usage page 0x000c, usage 0x0001 (consumer control)
+  usage page 0x0001, usage 0x0002 (mouse)
+  usage page 0x0001, usage 0x0001 (pointer)
+
+adapter 2dc8:310b, interface 2:
+  usage page 0xff7a, usage 0x0001 (vendor command collection)
+  usage page 0xff7a, usage 0x0002 (vendor response collection)

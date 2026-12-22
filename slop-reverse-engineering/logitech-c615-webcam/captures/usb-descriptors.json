@@ -1,0 +1,325 @@
+{
+  "configurations": [
+    {
+      "attributes": 128,
+      "interfaces": [
+        {
+          "alternate_setting": 0,
+          "class": 1,
+          "endpoints": [],
+          "extension_units": [],
+          "number": 0,
+          "protocol": 0,
+          "subclass": 1
+        },
+        {
+          "alternate_setting": 0,
+          "class": 1,
+          "endpoints": [],
+          "extension_units": [],
+          "number": 1,
+          "protocol": 0,
+          "subclass": 2
+        },
+        {
+          "alternate_setting": 1,
+          "class": 1,
+          "endpoints": [
+            {
+              "address": 134,
+              "attributes": 5,
+              "interval": 4,
+              "max_packet_size": 36
+            }
+          ],
+          "extension_units": [],
+          "number": 1,
+          "protocol": 0,
+          "subclass": 2
+        },
+        {
+          "alternate_setting": 2,
+          "class": 1,
+          "endpoints": [
+            {
+              "address": 134,
+              "attributes": 5,
+              "interval": 4,
+              "max_packet_size": 52
+            }
+          ],
+          "extension_units": [],
+          "number": 1,
+          "protocol": 0,
+          "subclass": 2
+        },
+        {
+          "alternate_setting": 3,
+          "class": 1,
+          "endpoints": [
+            {
+              "address": 134,
+              "attributes": 5,
+              "interval": 4,
+              "max_packet_size": 68
+            }
+          ],
+          "extension_units": [],
+          "number": 1,
+          "protocol": 0,
+          "subclass": 2
+        },
+        {
+          "alternate_setting": 4,
+          "class": 1,
+          "endpoints": [
+            {
+              "address": 134,
+              "attributes": 5,
+              "interval": 4,
+              "max_packet_size": 100
+            }
+          ],
+          "extension_units": [],
+          "number": 1,
+          "protocol": 0,
+          "subclass": 2
+        },
+        {
+          "alternate_setting": 0,
+          "class": 14,
+          "endpoints": [
+            {
+              "address": 135,
+              "attributes": 3,
+              "interval": 8,
+              "max_packet_size": 16
+            }
+          ],
+          "extension_units": [
+            {
+              "controls": "3f03",
+              "guid": "e48e6769-0f41-db40-a850-7420d7d8240e",
+              "unit_id": 5
+            },
+            {
+              "controls": "ffff03",
+              "guid": "a94c5d1f-11de-8744-840d-50933c8ec8d1",
+              "unit_id": 6
+            },
+            {
+              "controls": "ff01",
+              "guid": "1502e449-34f4-fe47-b158-0e885023e51b",
+              "unit_id": 7
+            },
+            {
+              "controls": "0003",
+              "guid": "212de5ff-3080-2c4e-82d9-f587d00540bd",
+              "unit_id": 8
+            }
+          ],
+          "number": 2,
+          "protocol": 0,
+          "subclass": 1
+        },
+        {
+          "alternate_setting": 0,
+          "class": 14,
+          "endpoints": [],
+          "extension_units": [],
+          "number": 3,
+          "protocol": 0,
+          "subclass": 2
+        },
+        {
+          "alternate_setting": 1,
+          "class": 14,
+          "endpoints": [
+            {
+              "address": 129,
+              "attributes": 5,
+              "interval": 1,
+              "max_packet_size": 192
+            }
+          ],
+          "extension_units": [],
+          "number": 3,
+          "protocol": 0,
+          "subclass": 2
+        },
+        {
+          "alternate_setting": 2,
+          "class": 14,
+          "endpoints": [
+            {
+              "address": 129,
+              "attributes": 5,
+              "interval": 1,
+              "max_packet_size": 384
+            }
+          ],
+          "extension_units": [],
+          "number": 3,
+          "protocol": 0,
+          "subclass": 2
+        },
+        {
+          "alternate_setting": 3,
+          "class": 14,
+          "endpoints": [
+            {
+              "address": 129,
+              "attributes": 5,
+              "interval": 1,
+              "max_packet_size": 512
+            }
+          ],
+          "extension_units": [],
+          "number": 3,
+          "protocol": 0,
+          "subclass": 2
+        },
+        {
+          "alternate_setting": 4,
+          "class": 14,
+          "endpoints": [
+            {
+              "address": 129,
+              "attributes": 5,
+              "interval": 1,
+              "max_packet_size": 640
+            }
+          ],
+          "extension_units": [],
+          "number": 3,
+          "protocol": 0,
+          "subclass": 2
+        },
+        {
+          "alternate_setting": 5,
+          "class": 14,
+          "endpoints": [
+            {
+              "address": 129,
+              "attributes": 5,
+              "interval": 1,
+              "max_packet_size": 800
+            }
+          ],
+          "extension_units": [],
+          "number": 3,
+          "protocol": 0,
+          "subclass": 2
+        },
+        {
+          "alternate_setting": 6,
+          "class": 14,
+          "endpoints": [
+            {
+              "address": 129,
+              "attributes": 5,
+              "interval": 1,
+              "max_packet_size": 944
+            }
+          ],
+          "extension_units": [],
+          "number": 3,
+          "protocol": 0,
+          "subclass": 2
+        },
+        {
+          "alternate_setting": 7,
+          "class": 14,
+          "endpoints": [
+            {
+              "address": 129,
+              "attributes": 5,
+              "interval": 1,
+              "max_packet_size": 2688
+            }
+          ],
+          "extension_units": [],
+          "number": 3,
+          "protocol": 0,
+          "subclass": 2
+        },
+        {
+          "alternate_setting": 8,
+          "class": 14,
+          "endpoints": [
+            {
+              "address": 129,
+              "attributes": 5,
+              "interval": 1,
+              "max_packet_size": 2848
+            }
+          ],
+          "extension_units": [],
+          "number": 3,
+          "protocol": 0,
+          "subclass": 2
+        },
+        {
+          "alternate_setting": 9,
+          "class": 14,
+          "endpoints": [
+            {
+              "address": 129,
+              "attributes": 5,
+              "interval": 1,
+              "max_packet_size": 3040
+            }
+          ],
+          "extension_units": [],
+          "number": 3,
+          "protocol": 0,
+          "subclass": 2
+        },
+        {
+          "alternate_setting": 10,
+          "class": 14,
+          "endpoints": [
+            {
+              "address": 129,
+              "attributes": 5,
+              "interval": 1,
+              "max_packet_size": 5056
+            }
+          ],
+          "extension_units": [],
+          "number": 3,
+          "protocol": 0,
+          "subclass": 2
+        },
+        {
+          "alternate_setting": 11,
+          "class": 14,
+          "endpoints": [
+            {
+              "address": 129,
+              "attributes": 5,
+              "interval": 1,
+              "max_packet_size": 5116
+            }
+          ],
+          "extension_units": [],
+          "number": 3,
+          "protocol": 0,
+          "subclass": 2
+        }
+      ],
+      "max_power_ma": 500,
+      "value": 1
+    }
+  ],
+  "device_class": 239,
+  "device_protocol": 1,
+  "device_release_bcd": 17,
+  "device_subclass": 2,
+  "manufacturer": null,
+  "product": "HD Webcam C615",
+  "product_id": 2092,
+  "serial_number": "80EC2840",
+  "usb_version_bcd": 512,
+  "vendor_id": 1133
+}

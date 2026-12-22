@@ -1,0 +1,29 @@
+# Confirmed YC3121-L startup plaintext and effective protection mask
+
+component: 0x600f
+payload offset: 0x0000
+flash destination: 0x01018000
+length: 22 bytes
+
+ciphertext:
+080a28b318d22b566442812dcbf74739e897ee4b74e0
+
+plaintext:
+494800474948004700bf4948004700bf4848004700bf
+
+effective XOR mask:
+414228f4519a2b1164fdc865cbb04786a0dfee0c745f
+
+Plaintext provenance:
+  public NIIMBOT B1 YC3121-L firmware
+  public YiChip/RT-Thread YC3121 startup code
+
+The same ciphertext prefix appears in protected 8BitDo YiChip images for Zero
+2, Pro 2, Pro 2 Wired, Ultimate, Lite SE, Lite 2, Pro 3, Hitbox, and 80ND.
+This establishes a shared address/protection domain rather than a per-build IV.
+
+For an XOR-equivalent byte position with known original plaintext:
+  custom_cipher = original_cipher XOR original_plain XOR custom_plain
+
+Only these 22 bytes are currently proven. This is insufficient for a useful
+custom firmware patch and does not bypass possible RSA secure boot.

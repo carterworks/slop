@@ -1,0 +1,43 @@
+{
+  "nodes": {
+    "ghidra-jieli": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1707252175,
+        "narHash": "sha256-TNekr8W/TM1A0+tEJl3Fw3OqLEO9orXlJD2NSs/Qvy0=",
+        "owner": "kagaimiq",
+        "repo": "ghidra-jieli",
+        "rev": "b5e60122b6cd3e6b615387035994b8bed0ea1a26",
+        "type": "github"
+      },
+      "original": {
+        "owner": "kagaimiq",
+        "repo": "ghidra-jieli",
+        "rev": "b5e60122b6cd3e6b615387035994b8bed0ea1a26",
+        "type": "github"
+      }
+    },
+    "nixpkgs": {
+      "locked": {
+        "lastModified": 1787962033,
+        "narHash": "sha256-u6z9VTZA4Kf3RkHQo9sQI7NI4Ei/uiU9vrMqOiwWP1Y=",
+        "rev": "c5c4a43b0e8056328ec4529f735cabdb8f1942bb",
+        "revCount": 1012930,
+        "type": "tarball",
+        "url": "https://api.flakehub.com/f/pinned/NixOS/nixpkgs/0.2605.1012930%2Brev-c5c4a43b0e8056328ec4529f735cabdb8f1942bb/01a053c0-7061-7382-b001-102e9148a5b5/source.tar.gz"
+      },
+      "original": {
+        "type": "tarball",
+        "url": "https://flakehub.com/f/NixOS/nixpkgs/0"
+      }
+    },
+    "root": {
+      "inputs": {
+        "ghidra-jieli": "ghidra-jieli",
+        "nixpkgs": "nixpkgs"
+      }
+    }
+  },
+  "root": "root",
+  "version": 7
+}

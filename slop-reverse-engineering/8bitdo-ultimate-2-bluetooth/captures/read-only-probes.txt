@@ -1,0 +1,16 @@
+Captured 2026-08-31 with `uv run eightbitdo-80nd probe <device>`.
+
+controller:
+  command: 0x0008 (read internal product ID)
+  input report ID: 0x02
+  normalized response:
+    05000008000400032e04000000000000000f600000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+  decoded internal product ID: 0x600f
+  installed version from command 0x0100: 1.04, beta 0
+
+adapter:
+  command 0x0008: timeout after 3000 ms
+  fallback command: 0x0100 (read-only app device/version query)
+  decoded internal product ID: 0x6011
+  installed version from command 0x0100: 1.03, beta 0
+  no state change command was attempted

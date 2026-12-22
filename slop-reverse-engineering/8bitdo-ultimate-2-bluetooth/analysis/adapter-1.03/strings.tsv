@@ -1,0 +1,43 @@
+address	value	references
+01e10580	audio_dec	
+01e1058a	audio_enc	
+01e1059c	usb_audio	
+01e105a6	mic_src	
+01e105b2	vbat_check	01e292f0
+01e105bd	audio_demo	01e292f8
+01e1060d	audio_mc_device	01e29300
+01e10621	sys_event	
+01e10632	hi_systimer	01e29310
+01e1068f	btctrler	
+01e10698	H4_Controller	01e14558,01e1067c
+01e106a6	hci_controller	
+01e106bb	Generic C	
+01e10ec4	timer	
+01e10eca	dongle	
+01e10ed1	sdfile	
+01e1101c	btstack	
+01e110ad	BTstack 	
+01e110b6	app_core	01e10748
+01e110bf	systimer	
+01e11118	mnt/sdfile	01e11054
+01e11123	link_layer	
+01e1119c	000000000003	
+01e111c5	Pro Controller	
+01e11294	upgrade success	
+01e112b4	8BitDo Pro 2(JL)	
+01e11365	mnt/sdfile/app/btif	
+01e11379	mnt/sdfile/app/LINKEY	
+01e113a8	USBAudio2.0	
+01e11426	mnt/sdfile/app/cfg_tool.bin	
+01e114fe	Pro Controller	
+01e1151e	Wireless Controller	
+01e115c1	Nintendo.Co.Ltd.	
+01e11c6e	*DeDevIceInterfaceGUIDss	
+01e124df	Xbox Bluetooth Gamepad	
+01e124fb	Gamepad	
+01e12508	Microsoft Corporation	
+01e12fac	ddddddddddddddddddddddddeeeeeeeeeeeeeeeeeeeeeeeeffffffffffffffffffffffffggggggggg	
+01e18f42	autotest	
+01e30e6e	000000000003	
+01e31048	JIELI678BIN 	
+01e3122e	PNO NAME    FAT32   	

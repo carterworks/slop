@@ -1,0 +1,18 @@
+2026-08-31 15:08:21.561 c615-read-info[97572:758750] openDevice deviceInfo.path: 0x20113400046d082c
+VCIDevices=0
+in Destructor ~LVCCMDevice{
+  "eeprom" : {
+    "Major" : 52,
+    "Minor" : 2
+  },
+  "firmware_crc" : 13662,
+  "firmware_version" : {
+    "BuildNo" : 1208,
+    "Major" : 7,
+    "Minor" : 0
+  },
+  "name" : "Logitech HD Webcam C615",
+  "product_id" : 2092,
+  "revision_id" : 17,
+  "vendor_id" : 1133
+}
