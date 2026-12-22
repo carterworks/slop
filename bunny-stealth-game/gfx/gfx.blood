@@ -124,6 +124,7 @@ pub struct Gfx {
     pub verts: [Vert; 65536]
     pub faces: [Face; 49152]
     pub seen: [Vv; 8192]
+    pub outside: [u8; 8192]
 }
 
 pub const CAM0: Cam = Cam {
@@ -153,14 +154,28 @@ pub fn Cam.project(c: Cam, p: m.V3) -> m.V3 {
     m.v3(240.0 + v.x * k, 135.0 - v.y * k, v.z)
 }
 
+/// How far the view spreads sideways and upward for each metre of depth.
+fn Cam.slopes(c: Cam) -> (f32, f32) { (240.0 / 135.0 / c.zoom, 1.0 / c.zoom) }
+
 pub fn Cam.sees(c: Cam, lo: m.V3, hi: m.V3, far: f32) -> bool {
     let mid = c.view(lo.lerp(hi, 0.5))
     let r = hi.sub(lo).len() * 0.5
-    let slope_x = 240.0 / 135.0 / c.zoom
-    let slope_y = 1.0 / c.zoom
+    let (slope_x, slope_y) = c.slopes()
     let nx = (1.0 + slope_x * slope_x).sqrt()
     let ny = (1.0 + slope_y * slope_y).sqrt()
     mid.z > -r && mid.z < far + r && mid.x.abs() - mid.z * slope_x < r * nx && mid.y.abs() - mid.z * slope_y < r * ny
+}
+
+/// A bit for each edge of the view that the point lies beyond. A face whose corners share one is
+/// off screen.
+@inline fn beyond(q: m.V3, wide: f32, tall: f32) -> u8 {
+    let c: u8 = 0
+    if q.x > q.z * wide { c |= 1 }
+    if -q.x > q.z * wide { c |= 2 }
+    if q.y > q.z * tall { c |= 4 }
+    if -q.y > q.z * tall { c |= 8 }
+    if q.z < NEAR { c |= 16 }
+    c
 }
 
 /// The host hands over zeroed memory; this fills in what must not be zero.
@@ -173,9 +188,10 @@ pub fn Gfx.init(mut g: Gfx) {
 }
 
 pub fn Gfx.clear(mut g: Gfx, color: u32) {
-    for i: u64 in 0..PIXELS {
-        g.fb[i] = color
-        g.depth[i] = 0.0
+    let (c, z) = (std.simd.u32x4.splat(color), std.simd.f32x4.splat(0.0))
+    for i: u64 in 0..PIXELS / 4 {
+        std.simd.u32x4.store_slice(c, mut g.fb, i * 4)
+        std.simd.f32x4.store_slice(z, mut g.depth, i * 4)
     }
     g.tris_drawn = 0
 }
@@ -219,12 +235,14 @@ fn spot_light(spots: [Spot], p: m.V3, n: m.V3) -> m.V3 {
 /// Draws with per-vertex light from `light`, posing each vertex by its bone.
 pub fn Gfx.draw(mut g: Gfx, model: Model, bones: [m.Xf], light: Light) {
     let v0 = model.v0.to_u64()
+    let (wide, tall) = g.cam.slopes()
     for i: u64 in 0..model.nv.to_u64() {
         let s = g.verts[v0 + i]
         let t = bones[s.bone.to_u64()]
         let q = g.cam.view(t.point(s.p))
         let nl = m.clamp01(t.dir(s.n).norm().dot(light.to_key))
         let l = light.ambient.add(light.key.scale(nl))
+        g.outside[i] = beyond(q, wide, tall)
         g.seen[i] = Vv {
             x: q.x, y: q.y, z: q.z, u: 0.0, v: 0.0,
             r: chan(s.tint, 0) * l.x,
@@ -239,10 +257,12 @@ pub fn Gfx.draw(mut g: Gfx, model: Model, bones: [m.Xf], light: Light) {
 pub fn Gfx.draw_baked(mut g: Gfx, model: Model) {
     let v0 = model.v0.to_u64()
     let ns = g.nspots.to_u64()
+    let (wide, tall) = g.cam.slopes()
     for i: u64 in 0..model.nv.to_u64() {
         let s = g.verts[v0 + i]
         let q = g.cam.view(s.p)
-        let l = spot_light(g.spots[0..ns], s.p, s.n)
+        g.outside[i] = beyond(q, wide, tall)
+        let l = if ns == 0 { m.ZERO } else { spot_light(g.spots[0..ns], s.p, s.n) }
         g.seen[i] = Vv {
             x: q.x, y: q.y, z: q.z, u: 0.0, v: 0.0,
             r: chan(s.tint, 0) * (chan(s.lit, 0) / 128.0 + l.x),
@@ -253,11 +273,14 @@ pub fn Gfx.draw_baked(mut g: Gfx, model: Model) {
     g.faces_of(model)
 }
 
+@overflow(wrap)
 fn Gfx.faces_of(mut g: Gfx, model: Model) {
     let f0 = model.f0.to_u64()
     let v0 = model.v0.to_u64()
     for i: u64 in 0..model.nf.to_u64() {
         let f = g.faces[f0 + i]
+        let (oa, oc) = (g.outside[f.a.to_u64()], g.outside[f.c.to_u64()])
+        if oa & g.outside[f.b.to_u64()] & oc & g.outside[f.d.to_u64()] != 0 { continue }
         let a = corner(g.seen[f.a.to_u64()], f.ab)
         let b = corner(g.seen[f.b.to_u64()], f.ab >> 16)
         let c = corner(g.seen[f.c.to_u64()], f.cd)
@@ -299,6 +322,7 @@ fn cut(a: Vv, b: Vv) -> Vv {
 }
 
 /// Front faces are clockwise on screen.
+@overflow(wrap)
 pub fn Gfx.tri(mut g: Gfx, a: Vv, b: Vv, c: Vv, mat: u32) {
     let ia = a.z >= NEAR
     let ib = b.z >= NEAR
@@ -333,6 +357,7 @@ fn Cam.snap(c: Cam, v: Vv) -> Vv {
     Vv { x: (240.0 + v.x * k).floor(), y: (135.0 - v.y * k).floor(), z: 1.0 / v.z, ..v }
 }
 
+@overflow(wrap)
 fn Gfx.fill(mut g: Gfx, a: Vv, b: Vv, c: Vv, mat: u32) {
     let pa = g.cam.snap(a)
     let pb = g.cam.snap(b)
@@ -345,6 +370,7 @@ fn Gfx.fill(mut g: Gfx, a: Vv, b: Vv, c: Vv, mat: u32) {
     let min_y = std.f32.min(pa.y, std.f32.min(pb.y, pc.y))
     let max_y = std.f32.max(pa.y, std.f32.max(pb.y, pc.y))
     if max_x < 0.0 || min_x >= 480.0 || max_y < 0.0 || min_y >= 270.0 { return }
+    if min_y == max_y { return }
     g.tris_drawn += 1
     let inv = 1.0 / area
     let e1x = pb.x - pa.x
@@ -352,46 +378,11 @@ fn Gfx.fill(mut g: Gfx, a: Vv, b: Vv, c: Vv, mat: u32) {
     let e2x = pc.x - pa.x
     let e2y = pc.y - pa.y
     let slope: Slopes = Slopes { e1x: e1x * inv, e1y: e1y * inv, e2x: e2x * inv, e2y: e2y * inv }
-    let z = slope.plane(pa.z, pb.z, pc.z)
-    let u = slope.fixed(pa.u, pb.u, pc.u)
-    let v = slope.fixed(pa.v, pb.v, pc.v)
-    let r = slope.fixed(pa.r, pb.r, pc.r)
-    let gr = slope.fixed(pa.g, pb.g, pc.g)
-    let bl = slope.fixed(pa.b, pb.b, pc.b)
-    let y0 = std.f32.max(min_y, 0.0).to_u64()
-    let y1 = std.f32.min(max_y, 270.0).to_u64()
     let page: u64 = (mat & 7).to_u64() << 16
-    for y: u64 in y0..y1 {
-        let fy = y.to_f32() + 0.5
-        let left: f32 = 480.0
-        let right: f32 = 0.0
-        edge(pa, pb, fy, mut left, mut right)
-        edge(pb, pc, fy, mut left, mut right)
-        edge(pc, pa, fy, mut left, mut right)
-        let x0 = std.f32.max((left - 0.5).ceil(), 0.0).to_u64()
-        let x1 = std.f32.min((right - 0.5).ceil(), 480.0)
-        if x1 > x0.to_f32() {
-            let n = x1.to_u64() - x0
-            let at = y * W + x0
-            let dx = x0.to_f32() + 0.5 - pa.x
-            let dy = fy - pa.y
-            let span = Span {
-                z: pa.z + z.dx * dx + z.dy * dy,
-                dz: z.dx,
-                u: start(pa.u, u, dx, dy), du: u.dx.to_i32(),
-                v: start(pa.v, v, dx, dy), dv: v.dx.to_i32(),
-                r: start(pa.r, r, dx, dy), dr: r.dx.to_i32(),
-                g: start(pa.g, gr, dx, dy), dg: gr.dx.to_i32(),
-                b: start(pa.b, bl, dx, dy), db: bl.dx.to_i32(),
-            }
-            let texels = g.tex[page..page + 65536]
-            if mat & SUBTRACT == 0 {
-                span.opaque(mut g.fb[at..at + n], mut g.depth[at..at + n], texels)
-            } else {
-                span.mixed(mut g.fb[at..at + n], g.depth[at..at + n], texels, mat & SUBTRACT)
-            }
-        }
-    }
+    let sides = [Edge.of(pa, pb), Edge.of(pb, pc), Edge.of(pc, pa)]
+    let y0 = std.f32.max(min_y, 0.0).to_i32()
+    let y1 = std.f32.min(max_y, 270.0).to_i32()
+    raster(pa, sides, slope, pb, pc, y0, y1, mat & SUBTRACT, mut g.fb, mut g.depth, g.tex[page..page + 65536])
 }
 
 @derive(Copy)
@@ -410,94 +401,19 @@ struct Plane { dx: f32, dy: f32 }
     s.plane(a * 65536.0, b * 65536.0, c * 65536.0)
 }
 
-@inline fn start(a: f32, p: Plane, dx: f32, dy: f32) -> i32 { (a * 65536.0 + p.dx * dx + p.dy * dy).to_i32() }
+/// One side of a triangle: the rows it crosses, and its x on each.
+@derive(Copy)
+struct Edge { top: f32, bottom: f32, x: f32, dx: f32 }
 
-@inline fn edge(p: Vv, q: Vv, y: f32, mut left: f32, mut right: f32) {
-    if (p.y <= y) != (q.y <= y) {
-        let x = p.x + (y - p.y) * (q.x - p.x) / (q.y - p.y)
+@inline fn Edge.of(p: Vv, q: Vv) -> Edge {
+    let dx = if p.y == q.y { 0.0 } else { (q.x - p.x) / (q.y - p.y) }
+    Edge { top: std.f32.min(p.y, q.y), bottom: std.f32.max(p.y, q.y), x: p.x - p.y * dx, dx }
+}
+
+@inline fn Edge.bound(e: Edge, y: f32, mut left: f32, mut right: f32) {
+    if y >= e.top && y < e.bottom {
+        let x = e.x + y * e.dx
         left = std.f32.min(left, x)
         right = std.f32.max(right, x)
-    }
-}
-
-@derive(Copy)
-struct Span {
-    z: f32
-    dz: f32
-    u: i32
-    du: i32
-    v: i32
-    dv: i32
-    r: i32
-    dr: i32
-    g: i32
-    dg: i32
-    b: i32
-    db: i32
-}
-
-@inline @overflow(wrap)
-fn Span.texel(s: Span, texels: [u32]) -> u32 {
-    texels[(((s.v >> 8) & 0xff00) | ((s.u >> 16) & 0xff)).to_u64()]
-}
-
-@inline @overflow(wrap)
-fn Span.advance(mut s: Span) {
-    s.z += s.dz
-    s.u += s.du
-    s.v += s.dv
-    s.r += s.dr
-    s.g += s.dg
-    s.b += s.db
-}
-
-/// Interpolating past a corner by half a pixel can leave 0..255, hence the clamps.
-@inline @overflow(wrap)
-fn lit(texel: u32, light: i32) -> u32 {
-    let l = std.num.clamp(light >> 16, 0, 255).to_u32()
-    std.num.min((texel & 255) * l >> 7, 255)
-}
-
-@overflow(wrap)
-fn Span.opaque(move s: Span, mut fb: [u32], mut depth: [f32], texels: [u32]) {
-    for i: u64 in 0..fb.len() {
-        if s.z > depth[i] {
-            let t = s.texel(texels)
-            if t >> 24 != 0 {
-                depth[i] = s.z
-                fb[i] = 0xff000000 | (lit(t >> 16, s.b) << 16) | (lit(t >> 8, s.g) << 8) | lit(t, s.r)
-            }
-        }
-        s.advance()
-    }
-}
-
-@overflow(wrap)
-fn Span.mixed(move s: Span, mut fb: [u32], depth: [f32], texels: [u32], how: u32) {
-    for i: u64 in 0..fb.len() {
-        if s.z > depth[i] {
-            let t = s.texel(texels)
-            if t >> 24 != 0 {
-                let r = lit(t, s.r)
-                let g = lit(t >> 8, s.g)
-                let b = lit(t >> 16, s.b)
-                fb[i] = mix_pixel(fb[i], r, g, b, how)
-            }
-        }
-        s.advance()
-    }
-}
-
-@inline @overflow(wrap)
-fn mix_pixel(under: u32, r: u32, g: u32, b: u32, how: u32) -> u32 {
-    let ur = under & 255
-    let ug = (under >> 8) & 255
-    let ub = (under >> 16) & 255
-    if how == ADD {
-        rgb(std.num.min(ur + r, 255), std.num.min(ug + g, 255), std.num.min(ub + b, 255))
-    } else if how == AVERAGE {
-        rgb((ur + r) >> 1, (ug + g) >> 1, (ub + b) >> 1)
-    } else {
-        rgb(ur - std.num.min(ur, r), ug - std.num.min(ug, g), ub - std.num.min(ub, b))
     }
 }

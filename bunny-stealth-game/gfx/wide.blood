@@ -1,0 +1,134 @@
+namespace gfx
+
+@inline @overflow(wrap)
+fn bits_of(v: simd<i32, 4>) -> simd<u32, 4> {
+    let a = std.simd.i32x4.to_array(v)
+    std.simd.u32x4.from_array([a[0].to_u32(), a[1].to_u32(), a[2].to_u32(), a[3].to_u32()])
+}
+
+@inline @overflow(wrap)
+fn ints_of(v: simd<u32, 4>) -> simd<i32, 4> {
+    let a = std.simd.u32x4.to_array(v)
+    std.simd.i32x4.from_array([a[0].to_i32(), a[1].to_i32(), a[2].to_i32(), a[3].to_i32()])
+}
+
+@inline fn all4(x: i32) -> simd<i32, 4> { std.simd.i32x4.splat(x) }
+
+@inline fn lanes(m: simd<bool, 4>) -> simd<i32, 4> { std.simd.i32x4.select(m, all4(-1), all4(0)) }
+
+@inline @overflow(wrap)
+fn run4(a: i32, d: i32) -> simd<i32, 4> { std.simd.i32x4.from_array([a, a + d, a + d * 2, a + d * 3]) }
+
+/// One attribute in 16.16 fixed point: its value at the first corner, its steps, and the same step
+/// laid out for a block of four pixels.
+@derive(Copy)
+struct Ramp { a: i32, dx: i32, dy: i32, lanes: simd<i32, 4>, block: simd<i32, 4> }
+
+@inline @overflow(wrap)
+fn Ramp.of(at: f32, p: Plane) -> Ramp {
+    let (dx, dy) = (p.dx.to_i32(), p.dy.to_i32())
+    Ramp { a: (at * 65536.0).to_i32() + (dx >> 1) + (dy >> 1), dx, dy, lanes: all4(dx) * run4(0, 1), block: all4(dx * 4) }
+}
+
+@inline @overflow(wrap)
+fn Ramp.at(r: Ramp, x: i32, y: i32) -> simd<i32, 4> { all4(r.a + r.dx * x + r.dy * y) + r.lanes }
+
+/// Fills rows y0..y1 between the triangle's sides. `fb` and `depth` hold the whole screen, whose
+/// width is a multiple of four, so aligned blocks never leave a row; stray pixels are masked off.
+@overflow(wrap)
+fn raster(a: Vv, sides: [Edge; 3], slope: Slopes, b: Vv, c: Vv, y0: i32, y1: i32, how: u32, mut fb: [u32], mut depth: [f32], texels: [u32]) {
+    let depths = slope.plane(a.z, b.z, c.z)
+    let ru = Ramp.of(a.u, slope.fixed(a.u, b.u, c.u))
+    let rv = Ramp.of(a.v, slope.fixed(a.v, b.v, c.v))
+    let rr = Ramp.of(a.r, slope.fixed(a.r, b.r, c.r))
+    let rg = Ramp.of(a.g, slope.fixed(a.g, b.g, c.g))
+    let rb = Ramp.of(a.b, slope.fixed(a.b, b.b, c.b))
+    let z_lanes = std.simd.f32x4.from_array([0.0, depths.dx, depths.dx * 2.0, depths.dx * 3.0])
+    let dz = std.simd.f32x4.splat(depths.dx * 4.0)
+    let (ax, ay) = (a.x.to_i32(), a.y.to_i32())
+    let low8 = all4(255)
+    for y: i32 in y0..y1 {
+        let fy = y.to_f32() + 0.5
+        let left: f32 = 480.0
+        let right: f32 = 0.0
+        sides[0].bound(fy, mut left, mut right)
+        sides[1].bound(fy, mut left, mut right)
+        sides[2].bound(fy, mut left, mut right)
+        let x0 = std.f32.max((left - 0.5).ceil(), 0.0).to_i32()
+        let x1 = std.f32.min((right - 0.5).ceil(), 480.0).to_i32()
+        if x1 <= x0 { continue }
+        let first = x0 & -4
+        let z = std.simd.f32x4.splat(a.z + depths.dx * ((first - ax).to_f32() + 0.5) + depths.dy * (fy - a.y)) + z_lanes
+        let u = ru.at(first - ax, y - ay)
+        let v = rv.at(first - ax, y - ay)
+        let r = rr.at(first - ax, y - ay)
+        let g = rg.at(first - ax, y - ay)
+        let b = rb.at(first - ax, y - ay)
+        let (lo, hi) = (all4(x0 - 1), all4(x1))
+        let at = all4(first) + run4(0, 1)
+        let x = first
+        while x < x1 {
+            let i = (y * 480 + x).to_u64()
+            let was_z = std.simd.f32x4.load_slice(depth, i)
+            let mask = lanes(z > was_z) & lanes(at > lo) & lanes(at < hi)
+            if std.simd.boolx4.any(mask != all4(0)) {
+                let place = std.simd.i32x4.to_array(((v >> all4(8)) & all4(0xff00)) | ((u >> all4(16)) & low8))
+                let t = std.simd.i32x4.from_array([
+                    texels[(place[0] & 0xffff).to_u64()].to_i32(),
+                    texels[(place[1] & 0xffff).to_u64()].to_i32(),
+                    texels[(place[2] & 0xffff).to_u64()].to_i32(),
+                    texels[(place[3] & 0xffff).to_u64()].to_i32(),
+                ])
+                let mask = mask & lanes((t & all4(-16777216)) != all4(0))
+                let cr = lit4(t & low8, r)
+                let cg = lit4((t >> all4(8)) & low8, g)
+                let cb = lit4((t >> all4(16)) & low8, b)
+                let under = ints_of(std.simd.u32x4.load_slice(fb, i))
+                if how == 0 {
+                    std.simd.f32x4.store_slice(std.simd.f32x4.select(mask != all4(0), z, was_z), mut depth, i)
+                } else {
+                    cr = mix4(under & low8, cr, how)
+                    cg = mix4((under >> all4(8)) & low8, cg, how)
+                    cb = mix4((under >> all4(16)) & low8, cb, how)
+                }
+                let c = all4(-16777216) | (cb << all4(16)) | (cg << all4(8)) | cr
+                std.simd.u32x4.store_slice(bits_of((c & mask) | (under & (mask ^ all4(-1)))), mut fb, i)
+            }
+            z = z + dz
+            u = u + ru.block
+            v = v + rv.block
+            r = r + rr.block
+            g = g + rg.block
+            b = b + rb.block
+            at = at + all4(4)
+            x += 4
+        }
+    }
+}
+
+/// Interpolating past a corner by half a pixel can leave 0..255, hence the clamp.
+@inline @overflow(wrap)
+fn lit4(texel: simd<i32, 4>, light: simd<i32, 4>) -> simd<i32, 4> {
+    let l = std.simd.i32x4.min(std.simd.i32x4.max(light >> all4(16), all4(0)), all4(255))
+    std.simd.i32x4.min((texel * l) >> all4(7), all4(255))
+}
+
+@inline @overflow(wrap)
+fn mix4(under: simd<i32, 4>, over: simd<i32, 4>, how: u32) -> simd<i32, 4> {
+    if how == ADD {
+        std.simd.i32x4.min(under + over, all4(255))
+    } else if how == AVERAGE {
+        (under + over) >> all4(1)
+    } else {
+        std.simd.i32x4.max(under - over, all4(0))
+    }
+}
+
+@inline @overflow(wrap)
+fn toward4(c: simd<i32, 4>, to: i32, f: simd<i32, 4>) -> simd<i32, 4> { c + (((all4(to) - c) * f) >> all4(8)) }
+
+@inline @overflow(wrap)
+fn to15x4(c: simd<i32, 4>, d: simd<i32, 4>) -> simd<i32, 4> {
+    let q = std.simd.i32x4.min(std.simd.i32x4.max(c + d, all4(0)), all4(255)) & all4(0xf8)
+    q | (q >> all4(5))
+}
