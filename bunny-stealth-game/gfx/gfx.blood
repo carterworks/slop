@@ -125,6 +125,7 @@ pub struct Gfx {
     pub faces: [Face; 49152]
     pub seen: [Vv; 8192]
     pub outside: [u8; 8192]
+    pub flat: [Flat; 8192]
 }
 
 pub const CAM0: Cam = Cam {
@@ -243,6 +244,7 @@ pub fn Gfx.draw(mut g: Gfx, model: Model, bones: [m.Xf], light: Light) {
         let nl = m.clamp01(t.dir(s.n).norm().dot(light.to_key))
         let l = light.ambient.add(light.key.scale(nl))
         g.outside[i] = beyond(q, wide, tall)
+        g.flat[i] = g.cam.flatten(q)
         g.seen[i] = Vv {
             x: q.x, y: q.y, z: q.z, u: 0.0, v: 0.0,
             r: chan(s.tint, 0) * l.x,
@@ -279,6 +281,7 @@ pub fn Gfx.draw_baked(mut g: Gfx, model: Model) {
         let s = g.verts[v0 + i]
         let q = g.cam.view(s.p)
         g.outside[i] = beyond(q, wide, tall)
+        g.flat[i] = g.cam.flatten(q)
         let l = if ns == 0 { m.ZERO } else { spot_light(near[0..ns], s.p, s.n) }
         g.seen[i] = Vv {
             x: q.x, y: q.y, z: q.z, u: 0.0, v: 0.0,
@@ -298,19 +301,28 @@ fn Gfx.faces_of(mut g: Gfx, model: Model) {
         let f = g.faces[f0 + i]
         let (oa, oc) = (g.outside[f.a.to_u64()], g.outside[f.c.to_u64()])
         if oa & g.outside[f.b.to_u64()] & oc & g.outside[f.d.to_u64()] != 0 { continue }
+        let (fa, fb) = (g.flat[f.a.to_u64()], g.flat[f.b.to_u64()])
+        let (fc, fd) = (g.flat[f.c.to_u64()], g.flat[f.d.to_u64()])
+        let whole = fa.iz > 0.0 && fb.iz > 0.0 && fc.iz > 0.0 && fd.iz > 0.0
+        let (first, second) = (turn(fa, fb, fc), turn(fa, fc, fd))
+        if whole && first <= 0.0 && second <= 0.0 && (f.mat & TWO_SIDED == 0 || (first == 0.0 && second == 0.0)) { continue }
         let a = corner(g.seen[f.a.to_u64()], f.ab)
         let b = corner(g.seen[f.b.to_u64()], f.ab >> 16)
         let c = corner(g.seen[f.c.to_u64()], f.cd)
+        let d = corner(g.seen[f.d.to_u64()], f.cd >> 16)
         if f.mat & UNLIT != 0 {
             tint_as(mut a, g.verts[v0 + f.a.to_u64()].tint)
             tint_as(mut b, g.verts[v0 + f.b.to_u64()].tint)
             tint_as(mut c, g.verts[v0 + f.c.to_u64()].tint)
+            tint_as(mut d, g.verts[v0 + f.d.to_u64()].tint)
         }
-        g.tri(a, b, c, f.mat)
-        if f.d != f.c {
-            let d = corner(g.seen[f.d.to_u64()], f.cd >> 16)
-            if f.mat & UNLIT != 0 { tint_as(mut d, g.verts[v0 + f.d.to_u64()].tint) }
-            g.tri(a, c, d, f.mat)
+        if whole {
+            let (sa, sc) = (fa.of(a), fc.of(c))
+            g.paint(sa, fb.of(b), sc, f.mat)
+            if f.d != f.c { g.paint(sa, sc, fd.of(d), f.mat) }
+        } else {
+            g.tri(a, b, c, f.mat)
+            if f.d != f.c { g.tri(a, c, d, f.mat) }
         }
     }
 }
@@ -368,17 +380,29 @@ pub fn Gfx.tri(mut g: Gfx, a: Vv, b: Vv, c: Vv, mat: u32) {
     if n == 4 { g.fill(poly[0], poly[2], poly[3], mat) }
 }
 
+/// A corner on the screen and one over its depth, which is 0 when it lies behind the near plane.
+@repr(C) @derive(Copy)
+pub struct Flat { x: f32, y: f32, iz: f32 }
+
 /// Whole-pixel corners, like the PlayStation's geometry unit: this is where the wobble comes from.
-fn Cam.snap(c: Cam, v: Vv) -> Vv {
-    let k = c.zoom * 135.0 / v.z
-    Vv { x: (240.0 + v.x * k).floor(), y: (135.0 - v.y * k).floor(), z: 1.0 / v.z, ..v }
+@inline fn Cam.flatten(c: Cam, p: m.V3) -> Flat {
+    if p.z < NEAR { return Flat { x: 0.0, y: 0.0, iz: 0.0 } }
+    let iz = 1.0 / p.z
+    let k = c.zoom * 135.0 * iz
+    Flat { x: (240.0 + p.x * k).floor(), y: (135.0 - p.y * k).floor(), iz }
 }
 
+@inline fn Flat.of(f: Flat, v: Vv) -> Vv { Vv { x: f.x, y: f.y, z: f.iz, ..v } }
+
+@inline fn turn(a: Flat, b: Flat, c: Flat) -> f32 { (b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y) }
+
+fn Cam.snap(c: Cam, v: Vv) -> Vv { c.flatten(m.v3(v.x, v.y, v.z)).of(v) }
+
+fn Gfx.fill(mut g: Gfx, a: Vv, b: Vv, c: Vv, mat: u32) { g.paint(g.cam.snap(a), g.cam.snap(b), g.cam.snap(c), mat) }
+
+/// Fills a triangle whose corners are already on the screen.
 @overflow(wrap)
-fn Gfx.fill(mut g: Gfx, a: Vv, b: Vv, c: Vv, mat: u32) {
-    let pa = g.cam.snap(a)
-    let pb = g.cam.snap(b)
-    let pc = g.cam.snap(c)
+fn Gfx.paint(mut g: Gfx, pa: Vv, pb: Vv, pc: Vv, mat: u32) {
     let area = (pb.x - pa.x) * (pc.y - pa.y) - (pc.x - pa.x) * (pb.y - pa.y)
     if area == 0.0 { return }
     if area < 0.0 && mat & TWO_SIDED == 0 { return }
