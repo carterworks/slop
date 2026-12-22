@@ -1,0 +1,260 @@
+namespace cast
+
+/// Both characters share these bone slots; 21 to 23 belong to each one.
+pub const HIPS: u64 = 0
+pub const SPINE: u64 = 1
+pub const CHEST: u64 = 2
+pub const HEAD: u64 = 3
+pub const EAR_R: u64 = 4
+pub const EAR_L: u64 = 5
+pub const ARM_R: u64 = 6
+pub const HAND_R: u64 = 8
+pub const ARM_L: u64 = 9
+pub const HAND_L: u64 = 11
+pub const LEG_R: u64 = 12
+pub const LEG_L: u64 = 16
+pub const TAIL: u64 = 20
+
+/// `at` is the spot on the ground under the ball of the foot. Positive `pitch` lifts the heel.
+@derive(Copy)
+pub struct Foot { pub at: m.V3, pub pitch: f32 = 0.0, pub yaw: f32 = 0.0, pub toe: f32 = 0.0, pub knee: f32 = 0.0 }
+
+/// `at` is the wrist in the chest's space, or in the model's where `ground` is 1. `turn` bends the
+/// wrist; `elbow` lifts the elbow outwards.
+@derive(Copy)
+pub struct Grip { pub at: m.V3, pub turn: m.V3 = m.ZERO, pub ground: f32 = 0.0, pub elbow: f32 = 0.5 }
+
+/// A keyframe: the body by its angles, the limbs by where their ends go.
+@derive(Copy)
+pub struct Stance {
+    pub at: m.V3 = m.ZERO
+    pub hips: m.V3 = m.ZERO
+    pub spine: m.V3 = m.ZERO
+    pub chest: m.V3 = m.ZERO
+    pub head: m.V3 = m.ZERO
+    pub tail: m.V3 = m.ZERO
+    pub ears: m.V3 = m.ZERO
+    pub tips: m.V3 = m.ZERO
+    pub foot_r: Foot
+    pub foot_l: Foot
+    pub hand_r: Grip
+    pub hand_l: Grip
+    /// The rifle's grip and aim. `carry` 1 makes the right hand follow it, `both` the left hand too.
+    pub gun: Grip = Grip { at: m.ZERO }
+    pub carry: f32 = 0.0
+    pub both: f32 = 0.0
+}
+
+fn Foot.lerp(a: Foot, b: Foot, t: f32) -> Foot {
+    Foot {
+        at: a.at.lerp(b.at, t), pitch: m.mix(a.pitch, b.pitch, t), yaw: m.mix(a.yaw, b.yaw, t),
+        toe: m.mix(a.toe, b.toe, t), knee: m.mix(a.knee, b.knee, t),
+    }
+}
+
+fn Grip.lerp(a: Grip, b: Grip, t: f32) -> Grip {
+    Grip {
+        at: a.at.lerp(b.at, t), turn: a.turn.lerp(b.turn, t),
+        ground: m.mix(a.ground, b.ground, t), elbow: m.mix(a.elbow, b.elbow, t),
+    }
+}
+
+pub fn Stance.lerp(a: Stance, b: Stance, t: f32) -> Stance {
+    Stance {
+        at: a.at.lerp(b.at, t),
+        hips: a.hips.lerp(b.hips, t),
+        spine: a.spine.lerp(b.spine, t),
+        chest: a.chest.lerp(b.chest, t),
+        head: a.head.lerp(b.head, t),
+        tail: a.tail.lerp(b.tail, t),
+        ears: a.ears.lerp(b.ears, t),
+        tips: a.tips.lerp(b.tips, t),
+        foot_r: a.foot_r.lerp(b.foot_r, t),
+        foot_l: a.foot_l.lerp(b.foot_l, t),
+        hand_r: a.hand_r.lerp(b.hand_r, t),
+        hand_l: a.hand_l.lerp(b.hand_l, t),
+        gun: a.gun.lerp(b.gun, t),
+        carry: m.mix(a.carry, b.carry, t),
+        both: m.mix(a.both, b.both, t),
+    }
+}
+
+@derive(Copy, Eq)
+pub enum Ease { Smooth, Strike, Settle }
+
+@derive(Copy)
+pub struct Key { pub t: f32, pub ease: Ease, pub to: Stance }
+
+/// Plays timed keyframes and holds the last one. `ease` shapes the way into a key.
+pub fn play(keys: [Key], t: f32) -> Stance {
+    for i: u64 in 1..keys.len() {
+        let b = keys[i]
+        if t < b.t {
+            let a = keys[i - 1]
+            let u = m.clamp01((t - a.t) / (b.t - a.t))
+            let k = match b.ease {
+                .Smooth => m.smooth(u),
+                .Strike => u * u,
+                .Settle => 1.0 - (1.0 - u) * (1.0 - u),
+            }
+            return a.to.lerp(b.to, k)
+        }
+    }
+    keys[keys.len() - 1].to
+}
+
+/// Plays keyframes spaced over one cycle on a curve, so nothing stops at a key.
+pub fn cycle(keys: [Key], t: f32) -> Stance {
+    let n = keys.len()
+    let u = t - t.floor()
+    let i: u64 = 0
+    while i + 1 < n && keys[i + 1].t <= u { i += 1 }
+    let before = keys[(i + n - 1) % n]
+    let a = keys[i]
+    let b = keys[(i + 1) % n]
+    let after = keys[(i + 2) % n]
+    let t0 = before.t - if i == 0 { 1.0f32 } else { 0.0f32 }
+    let t2 = b.t + if i + 1 >= n { 1.0f32 } else { 0.0f32 }
+    let t3 = after.t + if i + 2 >= n { 1.0f32 } else { 0.0f32 }
+    let mid = a.to.lerp(b.to, (u - a.t) / (t2 - a.t))
+    let into = before.to.lerp(a.to, (u - t0) / (a.t - t0)).lerp(mid, (u - t0) / (t2 - t0))
+    let out = mid.lerp(b.to.lerp(after.to, (u - t2) / (t3 - t2)), (u - a.t) / (t3 - a.t))
+    into.lerp(out, (u - a.t) / (t2 - a.t))
+}
+
+/// Rises to 1 and falls back to 0 between `from` and `to`.
+pub fn swell(t: f32, from: f32, to: f32) -> f32 {
+    if t <= from || t >= to { 0.0 } else { std.f32.sin((t - from) / (to - from) * std.f32.PI) }
+}
+
+/// Eases up to 1 after `from` and back to 0 before `to`.
+pub fn hold(t: f32, from: f32, to: f32, ramp: f32) -> f32 {
+    m.smooth((t - from) / ramp) * m.smooth((to - t) / ramp)
+}
+
+pub fn wave(t: f32) -> f32 { std.f32.sin(t * std.f32.TAU) }
+
+/// One foot's path: planted for `duty` of the cycle while the ground slides `len` under it.
+@derive(Copy)
+pub struct Gait { pub len: f32, pub duty: f32, pub lift: f32, pub width: f32, pub ahead: f32, pub roll: f32 }
+
+pub fn Gait.foot(s: Gait, phase: f32, side: f32) -> Foot {
+    let u = phase - phase.floor()
+    let x = side * s.width
+    if u < s.duty {
+        let k = u / s.duty
+        let pitch = if k < 0.2 { -0.4 * (1.0 - k * 5.0) } else { m.smooth((k - 0.55) / 0.45) }
+        return Foot { at: m.v3(x, 0.0, s.ahead + s.len * (0.5 - k)), pitch: pitch * s.roll, yaw: side * 0.1 }
+    }
+    let k = (u - s.duty) / (1.0 - s.duty)
+    let pitch = m.mix(1.0, -0.4, m.smooth(k)) + wave(k * 0.5) * 0.35
+    Foot {
+        at: m.v3(x, wave(k * 0.5) * s.lift, s.ahead + s.len * (m.smooth(k) - 0.5)),
+        pitch: pitch * s.roll, toe: wave(k * 0.5) * 0.5 * s.roll, yaw: side * 0.1,
+    }
+}
+
+fn basis(along: m.V3, hinge: m.V3) -> m.Xf {
+    let side = hinge.sub(along.scale(hinge.dot(along))).norm()
+    m.Xf { x: side, y: along, z: side.cross(along), p: m.ZERO }
+}
+
+/// The turn of `r` as seen from inside `frame`.
+fn turn_within(frame: m.Xf, r: m.Xf) -> m.V3 {
+    turn_of(m.Xf {
+        x: m.v3(frame.x.dot(r.x), frame.y.dot(r.x), frame.z.dot(r.x)),
+        y: m.v3(frame.x.dot(r.y), frame.y.dot(r.y), frame.z.dot(r.y)),
+        z: m.v3(frame.x.dot(r.z), frame.y.dot(r.z), frame.z.dot(r.z)),
+        p: m.ZERO,
+    })
+}
+
+fn aligned(rest: m.V3, along: m.V3, hinge: m.V3) -> m.Xf {
+    let from = basis(rest.norm(), m.v3(1.0, 0.0, 0.0))
+    let to = basis(along, hinge)
+    m.Xf {
+        x: to.x.scale(from.x.x).add(to.y.scale(from.y.x)).add(to.z.scale(from.z.x)),
+        y: to.x.scale(from.x.y).add(to.y.scale(from.y.y)).add(to.z.scale(from.z.y)),
+        z: to.x.scale(from.x.z).add(to.y.scale(from.y.z)).add(to.z.scale(from.z.z)),
+        p: m.ZERO,
+    }
+}
+
+/// Bends a two-bone limb so that its third joint lands on `goal`, with the middle joint pushed
+/// towards `fold`. `bend` is 1 for knees and -1 for elbows. Returns the lower bone's frame.
+fn Pose.reach(mut p: Pose, rig: [Joint], bones: [m.Xf], first: u64, goal: m.V3, fold: m.V3, bend: f32) -> m.Xf {
+    let holder = bones[rig[first].parent]
+    let from = holder.point(rig[first].at)
+    let upper = rig[first + 1].at
+    let lower = rig[first + 2].at
+    let (a, b) = (upper.len(), lower.len())
+    let gap = goal.sub(from)
+    let d = m.clamp(gap.len(), (a - b).abs() + 0.01, (a + b) * 0.998)
+    let w = gap.norm()
+    let along = (a * a - b * b + d * d) / (2.0 * d)
+    let high = std.f32.max(a * a - along * along, 0.0).sqrt()
+    let n = fold.sub(w.scale(fold.dot(w))).norm()
+    let elbow = from.add(w.scale(along)).add(n.scale(high))
+    let hinge = n.cross(w).scale(bend)
+    let top = aligned(upper, elbow.sub(from).norm(), hinge)
+    let low = aligned(lower, from.add(w.scale(d)).sub(elbow).norm(), hinge)
+    p.turn[first] = turn_within(holder, top)
+    p.turn[first + 1] = turn_within(top, low)
+    m.Xf { p: from.add(w.scale(d)), ..low }
+}
+
+fn Pose.plant(mut p: Pose, rig: [Joint], bones: [m.Xf], first: u64, foot: Foot, side: f32) {
+    let ball = rig[first + 3].at
+    let heel_drop = std.f32.sin(std.f32.max(-foot.pitch, 0.0)) * (ball.z + 0.04)
+    let turned = m.rot_y(foot.yaw).rx(foot.pitch)
+    let drop = -(ball.y + rig[first].at.y + rig[first + 1].at.y + rig[first + 2].at.y + rig[0].at.y)
+    let ankle = foot.at.add(m.v3(0.0, heel_drop - drop, 0.0)).sub(turned.dir(ball))
+    let front = m.heading(foot.yaw + side * foot.knee)
+    let shin = p.reach(rig, bones, first, ankle, front.add(m.v3(0.0, 0.15, 0.0)), 1.0)
+    p.turn[first + 2] = turn_within(shin, turned)
+    p.turn[first + 3] = m.v3(foot.toe - std.f32.max(foot.pitch, 0.0), 0.0, 0.0)
+}
+
+fn Pose.grab(mut p: Pose, rig: [Joint], bones: [m.Xf], first: u64, grip: Grip, side: f32) {
+    let chest = bones[CHEST]
+    let goal = chest.point(grip.at).lerp(grip.at, grip.ground)
+    let fold = chest.dir(m.v3(side * grip.elbow, -0.45, -0.75))
+    p.reach(rig, bones, first, goal, fold, -1.0)
+    p.turn[first + 2] = grip.turn
+}
+
+/// Turns a stance into joint angles for a rig.
+pub fn Stance.solve(s: Stance, rig: [Joint]) -> Pose {
+    let p = Pose { root: s.at, ..REST }
+    p.turn[HIPS] = s.hips
+    p.turn[SPINE] = s.spine
+    p.turn[CHEST] = s.chest
+    p.turn[HEAD] = s.head
+    p.turn[TAIL] = s.tail
+    p.turn[EAR_R] = s.ears
+    p.turn[EAR_L] = m.v3(s.ears.x, -s.ears.y, -s.ears.z)
+    let bones = p.bones(rig, m.IDENT)
+    p.plant(rig, bones, LEG_R, s.foot_r, 1.0)
+    p.plant(rig, bones, LEG_L, s.foot_l, -1.0)
+    p.grab(rig, bones, ARM_R, s.hand_r, 1.0)
+    p.grab(rig, bones, ARM_L, s.hand_l, -1.0)
+    p
+}
+
+fn across(v: m.V3) -> m.V3 { m.v3(-v.x, v.y, v.z) }
+fn turned_over(t: m.V3) -> m.V3 { m.v3(t.x, -t.y, -t.z) }
+fn Grip.mirrored(g: Grip) -> Grip { Grip { at: across(g.at), turn: turned_over(g.turn), ..g } }
+
+fn lowest_ball(bones: [m.Xf; 24]) -> f32 { std.f32.min(bones[LEG_R + 3].p.y, bones[LEG_L + 3].p.y) }
+
+test "someone is always standing on the ground" {
+    for i: u64 in 0..20 {
+        let t = i.to_f32() / 20.0
+        for move_ in [BunnyMove.Idle, .Walk, .Crouch, .Sneak, .Land, .Thump, .Throw, .Pick, .Arrange, .Drag, .Eat, .Hurt] {
+            assert (lowest_ball(bunny_bones(bunny_pose(move_, t), m.IDENT)) - 0.025).abs() < 0.03
+        }
+        for move_ in [FoxMove.Idle, .Walk, .Look, .Aim, .Shoot, .Radio] {
+            assert (lowest_ball(fox_bones(fox_pose(move_, t), m.IDENT)) - 0.035).abs() < 0.03
+        }
+    }
+}
