@@ -1,0 +1,15 @@
+namespace cast
+
+const STAND: Stance = Stance {
+    at: m.V3 { x: 0.0, y: -0.035, z: 0.0 },
+    foot_r: Foot { at: m.V3 { x: 0.085, y: 0.0, z: 0.07 }, yaw: 0.2 },
+    foot_l: Foot { at: m.V3 { x: -0.085, y: 0.0, z: 0.1 }, yaw: -0.12 },
+    hand_r: Grip { at: m.V3 { x: 0.17, y: -0.11, z: 0.05 } },
+    hand_l: Grip { at: m.V3 { x: -0.17, y: -0.11, z: 0.05 } },
+}
+
+pub fn bunny_pose(move_: BunnyMove, t: f32) -> Pose {
+    let p = STAND.solve(BUNNY_RIG)
+    p.turn[GOGGLES].x = GOGGLES_UP
+    p
+}

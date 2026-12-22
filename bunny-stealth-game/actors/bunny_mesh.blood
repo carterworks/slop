@@ -1,0 +1,163 @@
+namespace cast
+
+fn bunny_mesh(mut g: gfx.Gfx) -> gfx.Model {
+    let pen = g.pen()
+    let o = m.IDENT
+    limb(mut g, mut pen, HIPS, o, [
+        gfx.ring(0.075, 0.092, 0.074, 0.72),
+        gfx.ring(0.0, 0.112, 0.096, 0.86).shift(0.0, -0.006),
+        gfx.ring(-0.06, 0.088, 0.078, 0.97),
+        gfx.ring(-0.1, 0.02, 0.02, 1.0),
+    ], 8, B_SUIT)
+    limb(mut g, mut pen, SPINE, o, [
+        gfx.ring(0.09, 0.094, 0.074, 0.58),
+        gfx.ring(-0.02, 0.09, 0.072, 0.76),
+    ], 8, B_SUIT)
+    limb(mut g, mut pen, CHEST, o, [
+        gfx.ring(0.19, 0.046, 0.046, 0.0).shift(0.0, 0.012),
+        gfx.ring(0.152, 0.07, 0.056, 0.08).shift(0.0, 0.004),
+        gfx.ring(0.118, 0.112, 0.074, 0.19),
+        gfx.ring(0.045, 0.116, 0.09, 0.42).shift(0.0, 0.004),
+        gfx.ring(-0.03, 0.095, 0.075, 0.64),
+    ], 8, B_SUIT)
+    limb(mut g, mut pen, HIPS, o, [gfx.ring(0.052, 0.112, 0.094, 0.0), gfx.ring(0.018, 0.12, 0.104, 1.0)], 8, B_BELT)
+    bunny_pouches(mut g, mut pen)
+    bunny_head(mut g, mut pen)
+    bunny_limbs(mut g, mut pen, 1.0)
+    bunny_limbs(mut g, mut pen, -1.0)
+    limb(mut g, mut pen, TAIL, m.move_to(m.v3(0.0, 0.01, -0.035)).rx(-0.4), [
+        gfx.ring(0.07, 0.012, 0.012, 0.0),
+        gfx.ring(0.042, 0.052, 0.05, 0.25),
+        gfx.ring(-0.015, 0.064, 0.06, 0.65),
+        gfx.ring(-0.06, 0.02, 0.02, 1.0),
+    ], 6, B_TAIL)
+    bunny_goggles_mesh(mut g, mut pen)
+    g.done(pen)
+}
+
+fn bunny_pouches(mut g: gfx.Gfx, mut pen: gfx.Pen) {
+    pen.bone = HIPS.to_u32()
+    let spots: [m.V3; 5] = [
+        m.v3(0.45, 0.108, 0.03), m.v3(-0.45, 0.108, 0.03), m.v3(-1.45, 0.116, 0.036),
+        m.v3(2.35, 0.106, 0.034), m.v3(-2.35, 0.106, 0.034),
+    ]
+    for s in spots {
+        pen.xf = m.rot_y(s.x).moved(m.v3(0.0, 0.0, s.y))
+        g.crate(mut pen, m.v3(-s.z, -0.03, -0.012), m.v3(s.z, 0.034, 0.03), B_POUCH, B_POUCH, B_POUCH_SIDE, B_POUCH_SIDE)
+    }
+    pen.bone = CHEST.to_u32()
+    pen.xf = m.move_to(m.v3(0.0, 0.0, -0.078))
+    g.crate(mut pen, m.v3(-0.046, -0.02, -0.036), m.v3(0.046, 0.1, 0.0), B_PACK, B_PACK, B_POUCH_SIDE, B_POUCH_SIDE)
+    pen.bone = LEG_R.to_u32()
+    pen.xf = m.move_to(m.v3(0.062, -0.07, 0.0))
+    g.crate(mut pen, m.v3(-0.006, -0.05, -0.03), m.v3(0.026, 0.04, 0.03), B_POUCH, B_POUCH, B_POUCH, B_POUCH_SIDE)
+}
+
+fn bunny_head(mut g: gfx.Gfx, mut pen: gfx.Pen) {
+    limb(mut g, mut pen, HEAD, m.IDENT, [
+        gfx.ring(0.278, 0.025, 0.03, 0.0).shift(0.0, -0.02),
+        gfx.ring(0.25, 0.074, 0.09, 0.12).shift(0.0, -0.008),
+        gfx.ring(0.185, 0.108, 0.13, 0.34).shift(0.0, 0.002),
+        gfx.ring(0.095, 0.13, 0.142, 0.64).shift(0.0, 0.012),
+        gfx.ring(0.03, 0.108, 0.112, 0.87).shift(0.0, 0.018),
+        gfx.ring(-0.015, 0.05, 0.055, 1.0).shift(0.0, 0.006),
+    ], 10, B_HEAD)
+    limb(mut g, mut pen, HEAD, forward(m.v3(0.0, 0.074, 0.0)), [
+        gfx.ring(-0.1, 0.086, 0.066, 0.0).shift(0.0, 0.004),
+        gfx.ring(-0.158, 0.07, 0.056, 0.4).shift(0.0, -0.002),
+        gfx.ring(-0.19, 0.042, 0.038, 0.78).shift(0.0, 0.002),
+        gfx.ring(-0.196, 0.004, 0.004, 1.0).shift(0.0, 0.006),
+    ], 6, B_MUZZLE)
+    for side: u64 in 0..2 {
+        let k = if side == 0 { 1.0f32 } else { -1.0f32 }
+        let splay = m.rot_y(k * 0.35).rz(k * -0.06)
+        limb(mut g, mut pen, EAR_R + side, splay, [
+            gfx.ring(0.2, 0.052, 0.021, 0.48),
+            gfx.ring(0.09, 0.046, 0.024, 0.76),
+            gfx.ring(-0.03, 0.022, 0.02, 1.0),
+        ], 4, B_EAR)
+        limb(mut g, mut pen, EAR_TIP_R + side, splay, [
+            gfx.ring(0.215, 0.003, 0.003, 0.0),
+            gfx.ring(0.13, 0.038, 0.015, 0.2),
+            gfx.ring(0.0, 0.052, 0.021, 0.48),
+            gfx.ring(-0.03, 0.04, 0.014, 0.54),
+        ], 4, B_EAR)
+    }
+    limb(mut g, mut pen, HEAD, m.move_to(m.v3(0.0, 0.185, 0.0)).rx(-0.32), [
+        gfx.ring(0.016, 0.122, 0.14, 0.0), gfx.ring(-0.016, 0.13, 0.147, 1.0),
+    ], 10, B_BAND)
+    pen.xf = m.move_to(m.v3(0.0, 0.138, -0.134)).rx(0.15)
+    g.crate(mut pen, m.v3(-0.036, -0.022, -0.022), m.v3(0.036, 0.022, 0.012), B_BATTERY, B_BATTERY, B_METAL, B_METAL)
+    pen.xf = m.move_to(m.v3(0.0, 0.143, -0.158)).ry(3.1415927)
+    dome(mut g, mut pen, 0.012, 0.004, 4, B_LAMP)
+}
+
+fn bunny_limbs(mut g: gfx.Gfx, mut pen: gfx.Pen, side: f32) {
+    let arm = if side > 0.0 { ARM_R } else { ARM_L }
+    let leg = if side > 0.0 { LEG_R } else { LEG_L }
+    let o = m.IDENT
+    limb(mut g, mut pen, arm, o, [
+        gfx.ring(0.038, 0.018, 0.02, 0.0),
+        gfx.ring(0.008, 0.044, 0.045, 0.14),
+        gfx.ring(-0.135, 0.03, 0.032, 0.5),
+    ], 6, B_ARM)
+    limb(mut g, mut pen, arm + 1, o, [
+        gfx.ring(0.018, 0.028, 0.031, 0.42),
+        gfx.ring(-0.045, 0.034, 0.035, 0.62),
+        gfx.ring(-0.12, 0.027, 0.027, 1.0),
+    ], 6, B_ARM)
+    limb(mut g, mut pen, arm + 2, o, [
+        gfx.ring(0.012, 0.024, 0.026, 0.0),
+        gfx.ring(-0.035, 0.022, 0.036, 0.5),
+        gfx.ring(-0.085, 0.014, 0.022, 1.0),
+    ], 5, B_HAND)
+    limb(mut g, mut pen, leg, o, [
+        gfx.ring(0.05, 0.05, 0.056, 0.0),
+        gfx.ring(-0.04, 0.074, 0.09, 0.22),
+        gfx.ring(-0.175, 0.045, 0.048, 0.52),
+    ], 6, B_LEG)
+    limb(mut g, mut pen, leg + 1, o, [
+        gfx.ring(0.03, 0.042, 0.046, 0.46),
+        gfx.ring(-0.06, 0.044, 0.048, 0.72),
+        gfx.ring(-0.165, 0.034, 0.036, 1.0),
+    ], 6, B_LEG)
+    limb(mut g, mut pen, leg + 2, forward(m.v3(0.0, -0.065, 0.0)), [
+        gfx.ring(0.055, 0.028, 0.024, 0.0).shift(0.0, 0.024),
+        gfx.ring(0.01, 0.046, 0.042, 0.25).shift(0.0, 0.042),
+        gfx.ring(-0.108, 0.058, 0.032, 0.7).shift(0.0, 0.032),
+    ], 6, B_FOOT)
+    limb(mut g, mut pen, leg + 3, forward(m.v3(0.0, -0.025, 0.0)), [
+        gfx.ring(0.012, 0.055, 0.03, 0.66).shift(0.0, 0.031),
+        gfx.ring(-0.066, 0.058, 0.028, 0.92).shift(0.0, 0.029),
+        gfx.ring(-0.1, 0.026, 0.01, 1.0).shift(0.0, 0.014),
+    ], 6, B_FOOT)
+}
+
+fn bunny_goggles_mesh(mut g: gfx.Gfx, mut pen: gfx.Pen) {
+    pen.bone = GOGGLES.to_u32()
+    pen.xf = m.move_to(m.v3(0.0, -0.002, 0.118))
+    g.crate(mut pen, m.v3(-0.1, -0.026, -0.03), m.v3(0.1, 0.032, 0.026), B_VISOR, B_VISOR, B_METAL, B_METAL)
+    for side: u64 in 0..2 {
+        let k = if side == 0 { 1.0f32 } else { -1.0f32 }
+        pen.xf = m.move_to(m.v3(k * 0.112, 0.004, 0.05))
+        g.crate(mut pen, m.v3(-0.01, -0.012, -0.055), m.v3(0.01, 0.014, 0.055), B_METAL, B_METAL, B_METAL, B_METAL)
+    }
+    let lenses: [m.Xf; 3] = [
+        m.move_to(m.v3(0.064, -0.004, 0.148)).ry(0.26),
+        m.move_to(m.v3(-0.064, -0.004, 0.148)).ry(-0.26),
+        m.move_to(m.v3(0.0, 0.034, 0.15)).rx(-0.12),
+    ]
+    for l in lenses {
+        limb(mut g, mut pen, GOGGLES, l.mul(forward(m.ZERO)), [
+            gfx.ring(0.03, 0.038, 0.038, 0.0), gfx.ring(-0.028, 0.041, 0.041, 1.0),
+        ], 6, B_METAL)
+    }
+    for l in lenses {
+        pen.xf = l.moved(m.v3(0.0, 0.0, 0.024))
+        dome(mut g, mut pen, 0.037, 0.014, 6, B_LENS)
+    }
+    for l in lenses {
+        pen.xf = l.moved(m.v3(0.0, 0.0, 0.042))
+        g.quad(mut pen, m.v3(0.09, 0.09, 0.0), m.v3(-0.09, 0.09, 0.0), m.v3(-0.09, -0.09, 0.0), m.v3(0.09, -0.09, 0.0), B_GLOW)
+    }
+}

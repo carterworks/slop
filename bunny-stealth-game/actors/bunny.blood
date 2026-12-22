@@ -3,26 +3,67 @@ namespace cast
 @repr(C, u8) @derive(Copy, Eq)
 pub enum BunnyMove { Idle, Walk, Run, Crouch, Sneak, Leap, Land, Kick, Thump, Throw, Pick, Arrange, Drag, Eat, Hurt, Down }
 
-const BUNNY_RIG: [Joint; 1] = [Joint { parent: 0, at: m.V3 { x: 0.0, y: 0.5, z: 0.0 } }]
+pub const EAR_TIP_R: u64 = 21
+pub const EAR_TIP_L: u64 = 22
+pub const GOGGLES: u64 = 23
+
+const GOGGLES_UP: f32 = -0.86
+
+pub const BUNNY_RIG: [Joint; 24] = [
+    Joint { parent: 0, at: m.V3 { x: 0.0, y: 0.42, z: 0.0 } },
+    Joint { parent: 0, at: m.V3 { x: 0.0, y: 0.08, z: -0.005 } },
+    Joint { parent: 1, at: m.V3 { x: 0.0, y: 0.1, z: 0.0 } },
+    Joint { parent: 2, at: m.V3 { x: 0.0, y: 0.175, z: 0.015 } },
+    Joint { parent: 3, at: m.V3 { x: 0.05, y: 0.235, z: -0.035 } },
+    Joint { parent: 3, at: m.V3 { x: -0.05, y: 0.235, z: -0.035 } },
+    Joint { parent: 2, at: m.V3 { x: 0.108, y: 0.112, z: -0.005 } },
+    Joint { parent: 6, at: m.V3 { x: 0.0, y: -0.125, z: 0.0 } },
+    Joint { parent: 7, at: m.V3 { x: 0.0, y: -0.12, z: 0.0 } },
+    Joint { parent: 2, at: m.V3 { x: -0.108, y: 0.112, z: -0.005 } },
+    Joint { parent: 9, at: m.V3 { x: 0.0, y: -0.125, z: 0.0 } },
+    Joint { parent: 10, at: m.V3 { x: 0.0, y: -0.12, z: 0.0 } },
+    Joint { parent: 0, at: m.V3 { x: 0.066, y: -0.02, z: 0.0 } },
+    Joint { parent: 12, at: m.V3 { x: 0.0, y: -0.17, z: 0.0 } },
+    Joint { parent: 13, at: m.V3 { x: 0.0, y: -0.165, z: 0.0 } },
+    Joint { parent: 14, at: m.V3 { x: 0.0, y: -0.04, z: 0.1 } },
+    Joint { parent: 0, at: m.V3 { x: -0.066, y: -0.02, z: 0.0 } },
+    Joint { parent: 16, at: m.V3 { x: 0.0, y: -0.17, z: 0.0 } },
+    Joint { parent: 17, at: m.V3 { x: 0.0, y: -0.165, z: 0.0 } },
+    Joint { parent: 18, at: m.V3 { x: 0.0, y: -0.04, z: 0.1 } },
+    Joint { parent: 0, at: m.V3 { x: 0.0, y: -0.005, z: -0.09 } },
+    Joint { parent: 4, at: m.V3 { x: 0.0, y: 0.2, z: 0.0 } },
+    Joint { parent: 5, at: m.V3 { x: 0.0, y: 0.2, z: 0.0 } },
+    Joint { parent: 3, at: m.V3 { x: 0.0, y: 0.15, z: 0.0 } },
+]
 
 pub fn bunny_build(mut g: gfx.Gfx) -> gfx.Model {
-    let pen = g.pen()
-    pen.tint = 0xffb0a090
-    g.loft(mut pen, [
-        gfx.ring(0.35, 0.02, 0.02, 0.0),
-        gfx.ring(0.25, 0.2, 0.18, 0.2),
-        gfx.ring(0.0, 0.25, 0.22, 0.5),
-        gfx.ring(-0.5, 0.2, 0.2, 1.0),
-    ], 8, gfx.PLAIN)
-    pen.tint = 0xff2040c0
-    g.block(mut pen, m.v3(-0.1, 0.05, 0.15), m.v3(0.1, 0.15, 0.3), gfx.PLAIN)
-    g.done(pen)
-}
-
-pub fn bunny_pose(move_: BunnyMove, t: f32) -> Pose {
-    let p = REST
-    if move_ == .Walk { p.turn[0].z = std.f32.sin(t * std.f32.TAU) * 0.1 }
-    p
+    bunny_paint(mut g)
+    bunny_mesh(mut g)
 }
 
 pub fn bunny_bones(p: Pose, base: m.Xf) -> [m.Xf; 24] { p.bones(BUNNY_RIG, base) }
+
+pub fn bunny_look(mut p: Pose, yaw: f32, pitch: f32) {
+    p.turn[HEAD].y += yaw * 0.7
+    p.turn[HEAD].x += pitch * 0.8
+    p.turn[CHEST].y += yaw * 0.3
+    p.turn[CHEST].x += pitch * 0.2
+}
+
+/// 0 rests the goggles on the forehead, 1 pulls them over the eyes.
+pub fn bunny_goggles(mut p: Pose, down: f32) { p.turn[GOGGLES].x = GOGGLES_UP * (1.0 - down) }
+
+/// -1 lays the ears flat along the back, 0 leaves them, 1 stands them straight up.
+pub fn bunny_ears(mut p: Pose, perk: f32) {
+    let k = perk.abs()
+    let ear = if perk < 0.0 { m.v3(-1.75, 0.0, 0.0) } else { m.v3(0.04, 0.0, -0.08) }
+    let tip = if perk < 0.0 { m.v3(-0.25, 0.0, 0.0) } else { m.v3(0.0, 0.0, 0.0) }
+    p.turn[EAR_R] = p.turn[EAR_R].lerp(ear, k)
+    p.turn[EAR_L] = p.turn[EAR_L].lerp(m.v3(ear.x, -ear.y, -ear.z), k)
+    p.turn[EAR_TIP_R] = p.turn[EAR_TIP_R].lerp(tip, k)
+    p.turn[EAR_TIP_L] = p.turn[EAR_TIP_L].lerp(tip, k)
+}
+
+pub fn bunny_hand(bones: [m.Xf; 24]) -> m.Xf { bones[HAND_R].moved(m.v3(0.0, -0.05, 0.01)) }
+
+pub fn bunny_back(bones: [m.Xf; 24]) -> m.Xf { bones[CHEST].moved(m.v3(0.0, 0.04, -0.15)) }

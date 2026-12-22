@@ -1,0 +1,220 @@
+namespace cast
+
+/// Both characters share these bone slots; 21 to 23 belong to each one.
+pub const HIPS: u64 = 0
+pub const SPINE: u64 = 1
+pub const CHEST: u64 = 2
+pub const HEAD: u64 = 3
+pub const EAR_R: u64 = 4
+pub const EAR_L: u64 = 5
+pub const ARM_R: u64 = 6
+pub const HAND_R: u64 = 8
+pub const ARM_L: u64 = 9
+pub const HAND_L: u64 = 11
+pub const LEG_R: u64 = 12
+pub const LEG_L: u64 = 16
+pub const TAIL: u64 = 20
+
+/// `at` is the spot on the ground under the ball of the foot. Positive `pitch` lifts the heel.
+@derive(Copy)
+pub struct Foot { pub at: m.V3, pub pitch: f32 = 0.0, pub yaw: f32 = 0.0, pub toe: f32 = 0.0, pub knee: f32 = 0.0 }
+
+/// `at` is the wrist in the chest's space, or in the model's where `ground` is 1. `turn` bends the
+/// wrist; `elbow` lifts the elbow outwards.
+@derive(Copy)
+pub struct Grip { pub at: m.V3, pub turn: m.V3 = m.ZERO, pub ground: f32 = 0.0, pub elbow: f32 = 0.5 }
+
+/// A keyframe: the body by its angles, the limbs by where their ends go.
+@derive(Copy)
+pub struct Stance {
+    pub at: m.V3 = m.ZERO
+    pub hips: m.V3 = m.ZERO
+    pub spine: m.V3 = m.ZERO
+    pub chest: m.V3 = m.ZERO
+    pub head: m.V3 = m.ZERO
+    pub tail: m.V3 = m.ZERO
+    pub ears: m.V3 = m.ZERO
+    pub tips: m.V3 = m.ZERO
+    pub foot_r: Foot
+    pub foot_l: Foot
+    pub hand_r: Grip
+    pub hand_l: Grip
+}
+
+fn Foot.lerp(a: Foot, b: Foot, t: f32) -> Foot {
+    Foot {
+        at: a.at.lerp(b.at, t), pitch: m.mix(a.pitch, b.pitch, t), yaw: m.mix(a.yaw, b.yaw, t),
+        toe: m.mix(a.toe, b.toe, t), knee: m.mix(a.knee, b.knee, t),
+    }
+}
+
+fn Grip.lerp(a: Grip, b: Grip, t: f32) -> Grip {
+    Grip {
+        at: a.at.lerp(b.at, t), turn: a.turn.lerp(b.turn, t),
+        ground: m.mix(a.ground, b.ground, t), elbow: m.mix(a.elbow, b.elbow, t),
+    }
+}
+
+pub fn Stance.lerp(a: Stance, b: Stance, t: f32) -> Stance {
+    Stance {
+        at: a.at.lerp(b.at, t),
+        hips: a.hips.lerp(b.hips, t),
+        spine: a.spine.lerp(b.spine, t),
+        chest: a.chest.lerp(b.chest, t),
+        head: a.head.lerp(b.head, t),
+        tail: a.tail.lerp(b.tail, t),
+        ears: a.ears.lerp(b.ears, t),
+        tips: a.tips.lerp(b.tips, t),
+        foot_r: a.foot_r.lerp(b.foot_r, t),
+        foot_l: a.foot_l.lerp(b.foot_l, t),
+        hand_r: a.hand_r.lerp(b.hand_r, t),
+        hand_l: a.hand_l.lerp(b.hand_l, t),
+    }
+}
+
+@derive(Copy, Eq)
+pub enum Ease { Smooth, Strike, Settle }
+
+@derive(Copy)
+pub struct Key { pub t: f32, pub ease: Ease, pub to: Stance }
+
+/// Plays timed keyframes and holds the last one. `ease` shapes the way into a key.
+pub fn play(keys: [Key], t: f32) -> Stance {
+    for i: u64 in 1..keys.len() {
+        let b = keys[i]
+        if t < b.t {
+            let a = keys[i - 1]
+            let u = m.clamp01((t - a.t) / (b.t - a.t))
+            let k = match b.ease {
+                .Smooth => m.smooth(u),
+                .Strike => u * u,
+                .Settle => 1.0 - (1.0 - u) * (1.0 - u),
+            }
+            return a.to.lerp(b.to, k)
+        }
+    }
+    keys[keys.len() - 1].to
+}
+
+/// Plays keyframes spaced over one cycle, passing smoothly through each.
+pub fn cycle(keys: [Key], t: f32) -> Stance {
+    let u = t - t.floor()
+    let n = keys.len()
+    for i: u64 in 0..n {
+        let a = keys[i]
+        let last = i + 1 == n
+        let b = keys[if last { 0 } else { i + 1 }]
+        let end = if last { 1.0f32 } else { b.t }
+        if u >= a.t && u < end {
+            let k = (u - a.t) / (end - a.t)
+            return match b.ease {
+                .Smooth => a.to.lerp(b.to, m.smooth(k)),
+                .Strike => a.to.lerp(b.to, k * k),
+                .Settle => a.to.lerp(b.to, k * (2.0 - k)),
+            }
+        }
+    }
+    keys[0].to
+}
+
+fn basis(along: m.V3, hinge: m.V3) -> m.Xf {
+    let side = hinge.sub(along.scale(hinge.dot(along))).norm()
+    m.Xf { x: side, y: along, z: side.cross(along), p: m.ZERO }
+}
+
+/// The turn of `r` as seen from inside `frame`.
+fn turn_within(frame: m.Xf, r: m.Xf) -> m.V3 {
+    turn_of(m.Xf {
+        x: m.v3(frame.x.dot(r.x), frame.y.dot(r.x), frame.z.dot(r.x)),
+        y: m.v3(frame.x.dot(r.y), frame.y.dot(r.y), frame.z.dot(r.y)),
+        z: m.v3(frame.x.dot(r.z), frame.y.dot(r.z), frame.z.dot(r.z)),
+        p: m.ZERO,
+    })
+}
+
+fn aligned(rest: m.V3, along: m.V3, hinge: m.V3) -> m.Xf {
+    let from = basis(rest.norm(), m.v3(1.0, 0.0, 0.0))
+    let to = basis(along, hinge)
+    m.Xf {
+        x: to.x.scale(from.x.x).add(to.y.scale(from.y.x)).add(to.z.scale(from.z.x)),
+        y: to.x.scale(from.x.y).add(to.y.scale(from.y.y)).add(to.z.scale(from.z.y)),
+        z: to.x.scale(from.x.z).add(to.y.scale(from.y.z)).add(to.z.scale(from.z.z)),
+        p: m.ZERO,
+    }
+}
+
+/// Bends a two-bone limb so that its third joint lands on `goal`, with the middle joint pushed
+/// towards `fold`. `bend` is 1 for knees and -1 for elbows. Returns the lower bone's frame.
+fn Pose.reach(mut p: Pose, rig: [Joint], bones: [m.Xf], first: u64, goal: m.V3, fold: m.V3, bend: f32) -> m.Xf {
+    let holder = bones[rig[first].parent]
+    let from = holder.point(rig[first].at)
+    let upper = rig[first + 1].at
+    let lower = rig[first + 2].at
+    let (a, b) = (upper.len(), lower.len())
+    let gap = goal.sub(from)
+    let d = m.clamp(gap.len(), (a - b).abs() + 0.01, (a + b) * 0.998)
+    let w = gap.norm()
+    let along = (a * a - b * b + d * d) / (2.0 * d)
+    let high = std.f32.max(a * a - along * along, 0.0).sqrt()
+    let n = fold.sub(w.scale(fold.dot(w))).norm()
+    let elbow = from.add(w.scale(along)).add(n.scale(high))
+    let hinge = n.cross(w).scale(bend)
+    let top = aligned(upper, elbow.sub(from).norm(), hinge)
+    let low = aligned(lower, from.add(w.scale(d)).sub(elbow).norm(), hinge)
+    p.turn[first] = turn_within(holder, top)
+    p.turn[first + 1] = turn_within(top, low)
+    m.Xf { p: from.add(w.scale(d)), ..low }
+}
+
+fn Pose.plant(mut p: Pose, rig: [Joint], bones: [m.Xf], first: u64, foot: Foot, side: f32) {
+    let ball = rig[first + 3].at
+    let heel_drop = std.f32.sin(std.f32.max(-foot.pitch, 0.0)) * (ball.z + 0.04)
+    let turned = m.rot_y(foot.yaw).rx(foot.pitch)
+    let drop = -(ball.y + rig[first].at.y + rig[first + 1].at.y + rig[first + 2].at.y + rig[0].at.y)
+    let ankle = foot.at.add(m.v3(0.0, heel_drop - drop, 0.0)).sub(turned.dir(ball))
+    let front = m.heading(foot.yaw + side * foot.knee)
+    let shin = p.reach(rig, bones, first, ankle, front.add(m.v3(0.0, 0.15, 0.0)), 1.0)
+    p.turn[first + 2] = turn_within(shin, turned)
+    p.turn[first + 3] = m.v3(foot.toe - std.f32.max(foot.pitch, 0.0), 0.0, 0.0)
+}
+
+fn Pose.grab(mut p: Pose, rig: [Joint], bones: [m.Xf], first: u64, grip: Grip, side: f32) {
+    let chest = bones[CHEST]
+    let goal = chest.point(grip.at).lerp(grip.at, grip.ground)
+    let fold = chest.dir(m.v3(side * grip.elbow, -0.45, -0.75))
+    p.reach(rig, bones, first, goal, fold, -1.0)
+    p.turn[first + 2] = grip.turn
+}
+
+/// Turns a stance into joint angles for a rig.
+pub fn Stance.solve(s: Stance, rig: [Joint]) -> Pose {
+    let p = Pose { root: s.at, ..REST }
+    p.turn[HIPS] = s.hips
+    p.turn[SPINE] = s.spine
+    p.turn[CHEST] = s.chest
+    p.turn[HEAD] = s.head
+    p.turn[TAIL] = s.tail
+    p.turn[EAR_R] = s.ears
+    p.turn[EAR_L] = m.v3(s.ears.x, -s.ears.y, -s.ears.z)
+    let bones = p.bones(rig, m.IDENT)
+    p.plant(rig, bones, LEG_R, s.foot_r, 1.0)
+    p.plant(rig, bones, LEG_L, s.foot_l, -1.0)
+    p.grab(rig, bones, ARM_R, s.hand_r, 1.0)
+    p.grab(rig, bones, ARM_L, s.hand_l, -1.0)
+    p
+}
+
+/// The same stance with left and right swapped.
+pub fn Stance.mirrored(s: Stance) -> Stance {
+    Stance {
+        at: across(s.at), hips: turned_over(s.hips), spine: turned_over(s.spine), chest: turned_over(s.chest),
+        head: turned_over(s.head), tail: turned_over(s.tail), ears: s.ears, tips: s.tips,
+        foot_r: s.foot_l.mirrored(), foot_l: s.foot_r.mirrored(),
+        hand_r: s.hand_l.mirrored(), hand_l: s.hand_r.mirrored(),
+    }
+}
+
+fn across(v: m.V3) -> m.V3 { m.v3(-v.x, v.y, v.z) }
+fn turned_over(t: m.V3) -> m.V3 { m.v3(t.x, -t.y, -t.z) }
+fn Foot.mirrored(f: Foot) -> Foot { Foot { at: across(f.at), yaw: -f.yaw, ..f } }
+fn Grip.mirrored(g: Grip) -> Grip { Grip { at: across(g.at), turn: turned_over(g.turn), ..g } }

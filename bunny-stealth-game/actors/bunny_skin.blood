@@ -1,0 +1,277 @@
+namespace cast
+
+const B_HEAD: gfx.Area = gfx.Area { mat: 3, u: 0, v: 0, w: 159, h: 63 }
+const B_MUZZLE: gfx.Area = gfx.Area { mat: 3, u: 160, v: 0, w: 47, h: 31 }
+const B_EAR: gfx.Area = gfx.Area { mat: 3, u: 208, v: 0, w: 47, h: 63 }
+const B_SUIT: gfx.Area = gfx.Area { mat: 3, u: 0, v: 64, w: 127, h: 111 }
+const B_LEG: gfx.Area = gfx.Area { mat: 3, u: 128, v: 64, w: 47, h: 79 }
+const B_ARM: gfx.Area = gfx.Area { mat: 3, u: 176, v: 64, w: 47, h: 79 }
+const B_HAND: gfx.Area = gfx.Area { mat: 3, u: 160, v: 32, w: 39, h: 31 }
+const B_FOOT: gfx.Area = gfx.Area { mat: 3, u: 128, v: 144, w: 47, h: 47 }
+const B_TAIL: gfx.Area = gfx.Area { mat: 3, u: 176, v: 144, w: 47, h: 31 }
+const B_POUCH: gfx.Area = gfx.Area { mat: 3, u: 224, v: 64, w: 15, h: 15 }
+const B_POUCH_SIDE: gfx.Area = gfx.Area { mat: 3, u: 240, v: 64, w: 15, h: 15 }
+const B_PACK: gfx.Area = gfx.Area { mat: 3, u: 224, v: 80, w: 31, h: 39 }
+const B_BELT: gfx.Area = gfx.Area { mat: 3, u: 0, v: 176, w: 127, h: 7 }
+const B_BAND: gfx.Area = gfx.Area { mat: 3, u: 0, v: 184, w: 119, h: 7 }
+const B_METAL: gfx.Area = gfx.Area { mat: 3, u: 0, v: 192, w: 31, h: 15 }
+const B_VISOR: gfx.Area = gfx.Area { mat: 3, u: 32, v: 192, w: 47, h: 15 }
+const B_BATTERY: gfx.Area = gfx.Area { mat: 3, u: 80, v: 192, w: 23, h: 15 }
+const B_LENS: gfx.Area = gfx.Area { mat: 67, u: 112, v: 192, w: 15, h: 15 }
+const B_LAMP: gfx.Area = gfx.Area { mat: 67, u: 104, v: 192, w: 7, h: 7 }
+const B_GLOW: gfx.Area = gfx.Area { mat: 107, u: 128, v: 192, w: 31, h: 31 }
+
+const FUR_DARK: u32 = 0xff34444e
+const FUR_MID: u32 = 0xff5c7488
+const FUR_LIGHT: u32 = 0xff90a8b8
+const FUR_PALE: u32 = 0xffbcccd6
+const COTTON: u32 = 0xfff0f4f6
+const SUIT: u32 = 0xff4a3d36
+const SUIT_LIGHT: u32 = 0xff6a5a50
+const SUIT_DARK: u32 = 0xff241c18
+const RUBBER: u32 = 0xff2c2826
+const WEBBING: u32 = 0xff465056
+const STEEL: u32 = 0xff98a09c
+
+const EYE_INK: [u32; 9] = [
+    0xff14181c, 0xff28343c, 0xff1c5c94, 0xff3490cc, 0xffc8d4d8, 0xfff8fcff, 0xff48606e, 0xff6c8494, 0xffa8c0cc,
+]
+
+/// One heavy-lidded eye, nose to the right.
+const EYE_ART: [str; 13] = [
+    "..bbbbb...........",
+    ".bbbbbbbbbb.......",
+    "bbggggggbbbbbb....",
+    "bgghhhhgggggbbbbb.",
+    ".gghhhhhhhhggggbbb",
+    ".aaaaaaaahhhhhggb.",
+    "aaaaaaaaaaaaahhg..",
+    ".adaaacdeaaaaaag..",
+    ".edcaaacdeeaaa....",
+    "..edcaacdeea.ii...",
+    "..iaddddeaaii.....",
+    "...iaaaaaii.......",
+    "....iiiiii........",
+]
+
+const NOSE_INK: [u32; 5] = [0xff20282e, 0xff4a5088, 0xff6c74a8, 0xff343c50, 0xffa0a8c8]
+
+const NOSE_ART: [str; 9] = [
+    "..bbbbbbbb..",
+    ".bccceeccb..",
+    "bbcccccccbb.",
+    "babbcccbbab.",
+    ".bababbabab.",
+    "..bbbbbbbb..",
+    "...dbbbbd...",
+    "....daad....",
+    ".....aa.....",
+]
+
+fn bunny_paint(mut g: gfx.Gfx) {
+    paint_bunny_head(mut g)
+    paint_bunny_ear(mut g)
+    paint_suit(mut g)
+    paint_bunny_limbs(mut g)
+    paint_kit(mut g)
+}
+
+fn paint_bunny_head(mut g: gfx.Gfx) {
+    let head = patch(B_HEAD)
+    head.fur(mut g, FUR_MID, FUR_MID, 0.5, 11)
+    head.oval(mut g, 80.0, 4.0, 60.0, 22.0, gfx.shade(FUR_MID, 0.8), 0.8)
+    head.oval(mut g, 80.0, 62.0, 44.0, 26.0, FUR_LIGHT, 0.9)
+    head.oval(mut g, 80.0, 66.0, 26.0, 16.0, FUR_PALE, 0.7)
+    head.oval(mut g, 0.0, 34.0, 26.0, 26.0, gfx.shade(FUR_MID, 0.82), 0.9)
+    for i: i32 in 0..160 {
+        for j: i32 in 40..64 {
+            if m.hash2(i, j / 3, 31) > 0.72 { head.tone(mut g, i, j, 1, 1, 0.84) }
+        }
+    }
+    for side: i32 in 0..2 {
+        let flip = side == 1
+        let s = if flip { 1.0f32 } else { -1.0f32 }
+        head.oval(mut g, 80.0 + s * 20.0, 32.0, 15.0, 13.0, FUR_LIGHT, 0.55)
+        head.stamp(mut g, if flip { 91 } else { 51 }, 24, EYE_ART, EYE_INK, flip)
+        head.line(mut g, 80.0 + s * 8.0, 26.0, 80.0 + s * 26.0, 17.0, 2, FUR_DARK)
+        head.line(mut g, 80.0 + s * 4.0, 27.0, 80.0 + s * 2.0, 18.0, 1, FUR_DARK)
+        head.line(mut g, 80.0 + s * 30.0, 44.0, 80.0 + s * 40.0, 54.0, 1, gfx.shade(FUR_MID, 0.75))
+    }
+    let muzzle = patch(B_MUZZLE)
+    muzzle.fur(mut g, FUR_LIGHT, FUR_PALE, 0.35, 23)
+    muzzle.oval(mut g, 24.0, 0.0, 9.0, 24.0, FUR_MID, 0.8)
+    muzzle.stamp(mut g, 18, 19, NOSE_ART, NOSE_INK, false)
+    muzzle.box(mut g, 0, 24, 2, 8, 0xff20282e)
+    muzzle.box(mut g, 47, 24, 1, 8, 0xff20282e)
+    for s in [1.0f32, -1.0f32] {
+        muzzle.line(mut g, 0.5 + s, 24.0, 0.5 + s * 6.0, 14.0, 2, 0xff20282e)
+        muzzle.line(mut g, 0.5 + s * 6.0, 14.0, 0.5 + s * 7.0, 8.0, 1, 0xff303c44)
+    }
+    muzzle.tone(mut g, -12, 0, 25, 23, 0.78)
+    for i: i32 in 0..4 {
+        muzzle.set(mut g, 11 + (i % 2) * 2, 9 + i * 3, FUR_DARK)
+        muzzle.set(mut g, 36 - (i % 2) * 2, 9 + i * 3, FUR_DARK)
+    }
+}
+
+fn paint_bunny_ear(mut g: gfx.Gfx) {
+    let ear = patch(B_EAR)
+    ear.fur(mut g, FUR_MID, FUR_MID, 0.45, 41)
+    ear.tone(mut g, 0, 0, 47, 7, 0.5)
+    ear.tone(mut g, 0, 7, 47, 5, 0.75)
+    ear.oval(mut g, 23.5, 34.0, 10.0, 32.0, 0xff7078a0, 0.4)
+    ear.oval(mut g, 23.5, 36.0, 5.0, 26.0, 0xff4c547c, 0.6)
+    ear.line(mut g, 13.0, 8.0, 13.0, 60.0, 1, FUR_PALE)
+    ear.line(mut g, 34.0, 8.0, 34.0, 60.0, 1, FUR_PALE)
+    ear.line(mut g, 0.0, 6.0, 0.0, 60.0, 1, gfx.shade(FUR_MID, 0.7))
+}
+
+fn paint_suit(mut g: gfx.Gfx) {
+    let suit = patch(B_SUIT)
+    suit.wash(mut g, SUIT, gfx.shade(SUIT, 0.9), 0.22, 51)
+    suit.box(mut g, 0, 0, 128, 9, RUBBER)
+    for i: i32 in 0..4 { suit.box(mut g, 0, 1 + i * 2, 128, 1, gfx.shade(RUBBER, 1.5)) }
+    suit.oval(mut g, 52.0, 34.0, 12.0, 13.0, SUIT_LIGHT, 0.7)
+    suit.oval(mut g, 76.0, 34.0, 12.0, 13.0, SUIT_LIGHT, 0.7)
+    for i: i32 in 0..4 {
+        let y = (58 + i * 7).to_f32()
+        suit.line(mut g, 48.0, y, 63.0, y + 3.0, 1, SUIT_DARK)
+        suit.line(mut g, 80.0, y, 64.0, y + 3.0, 1, SUIT_DARK)
+        suit.line(mut g, 50.0, y + 1.0, 62.0, y + 4.0, 1, SUIT_LIGHT)
+        suit.line(mut g, 78.0, y + 1.0, 66.0, y + 4.0, 1, SUIT_LIGHT)
+    }
+    suit.line(mut g, 64.0, 9.0, 64.0, 111.0, 1, SUIT_DARK)
+    for side: i32 in 0..2 {
+        let s = if side == 0 { 1.0f32 } else { -1.0f32 }
+        suit.box(mut g, if side == 0 { 27 } else { 91 }, 40, 10, 72, gfx.shade(SUIT, 0.72))
+        suit.line(mut g, 64.0 + s * 27.0, 30.0, 64.0 + s * 27.0, 111.0, 1, SUIT_DARK)
+        suit.line(mut g, 64.0 + s * 37.0, 30.0, 64.0 + s * 37.0, 111.0, 1, SUIT_DARK)
+        suit.strap(mut g, 64.0 + s * 26.0, 10.0, 64.0 + s * 15.0, 44.0, 5, WEBBING)
+        suit.strap(mut g, 64.0 + s * 15.0, 44.0, 64.0 + s * 18.0, 90.0, 5, WEBBING)
+        suit.strap(mut g, s * 34.0, 10.0, s * 3.0, 48.0, 6, WEBBING)
+        suit.strap(mut g, s * 3.0, 48.0, s * 20.0, 90.0, 5, WEBBING)
+        suit.box(mut g, 61 + (s * 16.0).to_i32(), 40, 7, 5, STEEL)
+        suit.box(mut g, 62 + (s * 16.0).to_i32(), 41, 5, 3, RUBBER)
+        suit.line(mut g, s * 10.0, 62.0, s * 26.0, 70.0, 1, SUIT_LIGHT)
+    }
+    suit.strap(mut g, 34.0, 50.0, 94.0, 50.0, 4, WEBBING)
+    suit.box(mut g, 60, 47, 9, 7, STEEL)
+    suit.box(mut g, 62, 49, 5, 3, RUBBER)
+    suit.tone(mut g, 0, 96, 128, 16, 0.8)
+    suit.tone(mut g, 0, 104, 128, 8, 0.75)
+    suit.oval(mut g, 0.0, 103.0, 11.0, 7.0, SUIT_DARK, 0.4)
+}
+
+fn paint_bunny_limbs(mut g: gfx.Gfx) {
+    let leg = patch(B_LEG)
+    leg.wash(mut g, SUIT, gfx.shade(SUIT, 0.92), 0.22, 61)
+    leg.line(mut g, 12.0, 0.0, 12.0, 79.0, 1, SUIT_DARK)
+    leg.line(mut g, 36.0, 0.0, 36.0, 79.0, 1, SUIT_DARK)
+    leg.oval(mut g, 24.0, 16.0, 9.0, 14.0, SUIT_LIGHT, 0.8)
+    for i: i32 in 0..3 {
+        leg.line(mut g, 40.0, (30 + i * 4).to_f32(), 54.0, (32 + i * 4).to_f32(), 1, SUIT_DARK)
+        leg.line(mut g, 41.0, (31 + i * 4).to_f32(), 54.0, (33 + i * 4).to_f32(), 1, SUIT_LIGHT)
+    }
+    leg.strap(mut g, 0.0, 22.0, 47.0, 22.0, 4, WEBBING)
+    leg.box(mut g, 15, 38, 18, 15, RUBBER)
+    leg.box(mut g, 16, 39, 16, 12, 0xff4c4844)
+    leg.box(mut g, 18, 40, 12, 2, 0xff78746e)
+    leg.box(mut g, 18, 46, 12, 1, RUBBER)
+    leg.box(mut g, 0, 70, 48, 10, RUBBER)
+    leg.strap(mut g, 0.0, 73.0, 47.0, 73.0, 3, WEBBING)
+    leg.box(mut g, 21, 71, 6, 5, STEEL)
+
+    let arm = patch(B_ARM)
+    arm.wash(mut g, SUIT, gfx.shade(SUIT, 0.92), 0.22, 71)
+    arm.oval(mut g, 12.0, 9.0, 14.0, 11.0, SUIT_LIGHT, 0.7)
+    arm.oval(mut g, 36.0, 9.0, 14.0, 11.0, SUIT_LIGHT, 0.7)
+    arm.line(mut g, 0.0, 17.0, 47.0, 17.0, 1, SUIT_DARK)
+    arm.line(mut g, 0.0, 18.0, 47.0, 18.0, 1, SUIT_LIGHT)
+    arm.box(mut g, -7, 34, 14, 12, RUBBER)
+    arm.box(mut g, -6, 35, 12, 9, 0xff4c4844)
+    for i: i32 in 0..3 { arm.line(mut g, 14.0, (34 + i * 3).to_f32(), 34.0, (35 + i * 3).to_f32(), 1, SUIT_DARK) }
+    arm.box(mut g, 0, 66, 48, 14, RUBBER)
+    arm.strap(mut g, 0.0, 69.0, 47.0, 69.0, 3, WEBBING)
+
+    let hand = patch(B_HAND)
+    hand.fur(mut g, FUR_MID, FUR_LIGHT, 0.4, 81)
+    hand.box(mut g, 0, 0, 40, 19, RUBBER)
+    hand.box(mut g, 0, 17, 40, 2, gfx.shade(RUBBER, 1.7))
+    hand.box(mut g, 14, 4, 12, 9, 0xff4c4844)
+    for i: i32 in 0..10 { hand.line(mut g, (i * 4).to_f32(), 21.0, (i * 4).to_f32(), 31.0, 1, FUR_DARK) }
+
+    let foot = patch(B_FOOT)
+    foot.fur(mut g, FUR_MID, gfx.shade(FUR_LIGHT, 0.85), 0.45, 91)
+    foot.oval(mut g, 24.0, 46.0, 12.0, 9.0, FUR_PALE, 0.8)
+    for i: i32 in 0..4 { foot.line(mut g, (15 + i * 6).to_f32(), 36.0, (15 + i * 6).to_f32(), 47.0, 1, FUR_DARK) }
+    foot.box(mut g, -11, 0, 23, 48, gfx.shade(FUR_MID, 0.55))
+    foot.oval(mut g, 0.0, 34.0, 7.0, 9.0, 0xff50587c, 0.3)
+    foot.tone(mut g, 0, 0, 48, 5, 0.75)
+
+    let tail = patch(B_TAIL)
+    tail.fur(mut g, COTTON, 0xffc4ccd4, 0.28, 95)
+    tail.tone(mut g, 0, 25, 48, 7, 0.8)
+}
+
+fn paint_kit(mut g: gfx.Gfx) {
+    for t in [B_POUCH, B_POUCH_SIDE] {
+        let pouch = patch(t)
+        pouch.wash(mut g, WEBBING, gfx.shade(WEBBING, 0.8), 0.2, 101)
+        pouch.box(mut g, 0, 0, 16, 1, gfx.shade(WEBBING, 1.5))
+        pouch.box(mut g, 0, 14, 16, 2, gfx.shade(WEBBING, 0.5))
+    }
+    let flap = patch(B_POUCH)
+    flap.box(mut g, 0, 0, 16, 7, gfx.shade(WEBBING, 1.2))
+    flap.box(mut g, 0, 7, 16, 1, gfx.shade(WEBBING, 0.45))
+    flap.box(mut g, 6, 5, 4, 4, STEEL)
+    flap.box(mut g, 0, 0, 1, 16, gfx.shade(WEBBING, 0.6))
+    flap.box(mut g, 15, 0, 1, 16, gfx.shade(WEBBING, 0.6))
+
+    let pack = patch(B_PACK)
+    pack.wash(mut g, gfx.shade(WEBBING, 1.05), gfx.shade(WEBBING, 0.75), 0.2, 111)
+    for i: i32 in 0..3 {
+        pack.box(mut g, 2, 10 + i * 9, 28, 3, gfx.shade(WEBBING, 1.45))
+        pack.box(mut g, 2, 13 + i * 9, 28, 1, gfx.shade(WEBBING, 0.45))
+        for j: i32 in 0..4 { pack.box(mut g, 5 + j * 7, 10 + i * 9, 1, 3, gfx.shade(WEBBING, 0.6)) }
+    }
+    pack.box(mut g, 0, 0, 32, 2, gfx.shade(WEBBING, 1.6))
+    pack.box(mut g, 0, 38, 32, 3, gfx.shade(WEBBING, 0.5))
+    pack.box(mut g, 11, 3, 10, 5, STEEL)
+    pack.box(mut g, 12, 4, 8, 3, RUBBER)
+
+    let belt = patch(B_BELT)
+    belt.wash(mut g, gfx.shade(WEBBING, 1.3), gfx.shade(WEBBING, 0.8), 0.15, 121)
+    belt.box(mut g, 0, 0, 128, 1, RUBBER)
+    belt.box(mut g, 0, 7, 128, 1, RUBBER)
+    belt.box(mut g, 58, 0, 13, 8, STEEL)
+    belt.box(mut g, 60, 2, 9, 4, RUBBER)
+    let band = patch(B_BAND)
+    band.wash(mut g, 0xff3c3a38, 0xff282624, 0.1, 131)
+    band.box(mut g, 0, 3, 120, 1, 0xff605c58)
+
+    let metal = patch(B_METAL)
+    metal.wash(mut g, 0xff6a6660, 0xff302e2c, 0.12, 141)
+    metal.box(mut g, 0, 0, 32, 2, 0xffa09c94)
+    metal.box(mut g, 0, 13, 32, 3, 0xff1c1a18)
+    let visor = patch(B_VISOR)
+    visor.wash(mut g, 0xff56524e, 0xff2c2a28, 0.12, 143)
+    visor.box(mut g, 0, 0, 48, 1, 0xff8c8880)
+    for i: i32 in 0..6 { visor.box(mut g, 4 + i * 8, 4, 2, 2, 0xff181614) }
+    visor.box(mut g, 0, 13, 48, 3, 0xff1c1a18)
+    let battery = patch(B_BATTERY)
+    battery.wash(mut g, 0xff5c5854, 0xff34322e, 0.12, 147)
+    battery.box(mut g, 0, 0, 24, 1, 0xff908c86)
+    battery.box(mut g, 2, 10, 20, 1, RUBBER)
+    battery.box(mut g, 2, 12, 20, 1, RUBBER)
+
+    let lens = patch(B_LENS)
+    lens.box(mut g, 0, 0, 16, 16, 0xff28c030)
+    lens.oval(mut g, 8.0, 8.0, 7.5, 7.5, 0xff50ff60, 0.3)
+    lens.oval(mut g, 8.0, 8.0, 5.0, 5.0, 0xffc0ffc8, 0.7)
+    let lamp = patch(B_LAMP)
+    lamp.box(mut g, 0, 0, 8, 8, 0xff40f050)
+    lamp.box(mut g, 2, 2, 4, 4, 0xffc0ffc8)
+    let glow = patch(B_GLOW)
+    glow.box(mut g, 0, 0, 32, 32, 0xff000000)
+    glow.oval(mut g, 16.0, 16.0, 16.0, 16.0, 0xff186c1c, 1.0)
+}
