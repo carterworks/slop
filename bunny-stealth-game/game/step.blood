@@ -3,6 +3,8 @@ namespace sim
 pub const EYE_REACH: f32 = 10.0
 pub const EYE_HALF: f32 = 0.42
 
+const CAM_GIRTH: f32 = 0.25
+
 pub const ALERT_HOLD: f32 = 7.0
 pub const EVADE_FOR: f32 = 18.0
 pub const CAUTION_FOR: f32 = 25.0
@@ -118,18 +120,21 @@ fn Game.step_camera(mut g: Game, input: Input, dt: f32) {
     let ahead = m.heading(g.cam_yaw)
     let side = m.v3(ahead.z, 0.0, -ahead.x)
     let tall = if b.low { 0.75f32 } else { 1.0 }
-    let focus = m.v3(b.at.x, b.at.y + tall, b.at.z).add(side.scale(if close { 0.42 } else { 0.0 }))
+    let over = m.v3(b.at.x, b.at.y + tall, b.at.z)
+    let shoulder = if !close { 0.0f32 } else if g.tall_at(over.add(side.scale(0.7))) > b.at.y { -0.42 } else { 0.42 }
+    g.cam_side = m.damp(g.cam_side, shoulder, 12.0, dt)
+    let focus = over.add(side.scale(g.cam_side))
     let want = if close { 2.2 } else { g.cam_dist }
     let enough = std.f32.min(want, 2.6)
     let lift: f32 = 0.0
-    let free = g.room_behind(focus, ahead, side, g.cam_pitch, want)
-    while free < enough && g.cam_pitch + lift < 1.2 && !close {
+    let free = g.room_behind(focus, ahead, g.cam_pitch, want)
+    while free < enough && g.cam_pitch + lift < 1.36 && !close {
         lift += 0.12
-        free = g.room_behind(focus, ahead, side, g.cam_pitch + lift, want)
+        free = g.room_behind(focus, ahead, g.cam_pitch + lift, want)
     }
     g.cam_lift = m.damp(g.cam_lift, lift, 7.0, dt)
     let pitch = m.clamp(g.cam_pitch + g.cam_lift, -0.35, 1.4)
-    let now = g.room_behind(focus, ahead, side, pitch, want)
+    let now = g.room_behind(focus, ahead, pitch, want)
     g.cam_pull = if now < g.cam_pull { m.damp(g.cam_pull, now, 25.0, dt) } else { m.damp(g.cam_pull, now, 5.0, dt) }
     let (s, c) = std.f32.sin_cos(pitch)
     let back = m.v3(-ahead.x * c, s, -ahead.z * c)
@@ -138,17 +143,37 @@ fn Game.step_camera(mut g: Game, input: Input, dt: f32) {
     g.cam = gfx.look_at(eye, focus.add(m.v3(0.0, 0.25, 0.0)), if close { 1.95 } else { 1.65 })
 }
 
-/// How far the camera can back away from `focus` before something is in the way.
-fn Game.room_behind(g: Game, focus: m.V3, ahead: m.V3, side: m.V3, pitch: f32, want: f32) -> f32 {
+/// Turns the camera as little as it must to start with room behind it.
+pub fn Game.open_view(mut g: Game) {
+    let head = g.bunny.at.add(m.UP)
+    let best: f32 = 0.0
+    for i: i32 in 0..9 {
+        let step = ((i + 1) / 2 * if i % 2 == 0 { 1 } else { -1 }).to_f32()
+        let yaw = g.bunny.yaw + step * 0.45
+        let room = g.room_behind(head, m.heading(yaw), g.cam_pitch, g.cam_dist)
+        if room > best + 0.3 && best < 2.4 {
+            best = room
+            g.cam_yaw = m.wrap_angle(yaw)
+        }
+    }
+}
+
+/// How far the camera can back away from `focus` before something is in the way. It is as wide as
+/// the bunny, so it can follow wherever the bunny can stand.
+fn Game.room_behind(g: Game, focus: m.V3, ahead: m.V3, pitch: f32, want: f32) -> f32 {
     let (s, c) = std.f32.sin_cos(pitch)
     let back = m.v3(-ahead.x * c, s, -ahead.z * c)
-    let edge = side.scale(0.14)
     for i: u64 in 1..48 {
         let r = i.to_f32() * 0.2
         if r > want { break }
         let p = focus.add(back.scale(r))
-        let top = std.f32.max(g.tall_at(p), std.f32.max(g.tall_at(p.add(edge)), g.tall_at(p.sub(edge))))
-        if p.y < 0.15 || top > p.y - 0.12 { return std.f32.max(r - 0.3, 0.4) }
+        if p.y < 0.2 { return std.f32.max(r - 0.2, 0.4) }
+        for (ox, oz) in [(CAM_GIRTH, CAM_GIRTH), (-CAM_GIRTH, CAM_GIRTH), (CAM_GIRTH, -CAM_GIRTH), (-CAM_GIRTH, -CAM_GIRTH)] {
+            let q = p.add(m.v3(ox, 0.0, oz))
+            let leafy = if g.level.cell_at(q) == .Hedge { 0.35f32 } else { 0.12 }
+            let top = g.tall_at(q)
+            if top > 0.0 && top + leafy > p.y { return std.f32.max(r - 0.2, 0.4) }
+        }
     }
     want
 }

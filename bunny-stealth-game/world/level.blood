@@ -49,6 +49,8 @@ pub fn Cell.loudness(c: Cell) -> f32 {
         .Gravel | .Water => 1.0,
         .Tile | .Crate => 0.7,
         .Carpet => 0.15,
+        .Glass => 1.0,
+        .Hedge => 0.75,
         .Tall => 0.45,
         _ => 0.35,
     }
@@ -83,6 +85,8 @@ pub struct Level {
     pub w: u32
     pub h: u32
     pub cells: [Cell; 4096]
+    /// Ground height in steps of a quarter metre. Anyone can walk up one step; a bunny can leap five.
+    pub rise: [u8; 4096]
     pub lamps: [Lamp; 24]
     pub nlamps: u32
     pub props: [Prop; 96]
@@ -96,6 +100,7 @@ pub const EMPTY: Level = Level {
     w: 0,
     h: 0,
     cells: [Cell.Void; 4096],
+    rise: [0; 4096],
     lamps: [NO_LAMP; 24],
     nlamps: 0,
     props: [NO_PROP; 96],
@@ -122,6 +127,29 @@ pub fn Level.set_cells(mut l: Level, map: str) {
     }
     l.h = (if x > 0 { z + 1 } else { z }).to_u32()
 }
+
+/// One character per cell: `0` to `9`, then `a` for 10 and so on. A dot is 0.
+pub fn Level.set_rise(mut l: Level, map: str) {
+    let b: [u8] = map
+    let x: u64 = 0
+    let z: u64 = 0
+    for c in b {
+        if c == '\n' {
+            if x > 0 { z += 1 }
+            x = 0
+        } else {
+            l.rise[z * SIDE + x] = if c == '.' { 0 } else if c >= 'a' { c - 'a' + 10 } else { c - '0' }
+            x += 1
+        }
+    }
+}
+
+@inline pub fn Level.ground(l: Level, x: i32, z: i32) -> f32 {
+    if x < 0 || z < 0 || x >= 64 || z >= 64 { return 0.0 }
+    l.rise[(z * 64 + x).to_u64()].to_f32() * 0.25
+}
+
+@inline pub fn Level.ground_at(l: Level, p: m.V3) -> f32 { l.ground(p.x.floor().to_i32(), p.z.floor().to_i32()) }
 
 @inline pub fn Level.cell(l: Level, x: i32, z: i32) -> Cell {
     if x < 0 || z < 0 || x >= 64 || z >= 64 { return .Void }
@@ -167,7 +195,7 @@ pub fn Level.clear(l: Level, a: m.V3, b: m.V3) -> bool {
         left -= 1
         let leave = std.f32.min(std.f32.min(next_x, next_z), 1.0)
         let low = std.f32.min(m.mix(a.y, b.y, enter), m.mix(a.y, b.y, leave))
-        if low < l.cell(x, z).shade_height() { return false }
+        if low < l.ground(x, z) + l.cell(x, z).shade_height() { return false }
     }
     true
 }
@@ -207,6 +235,15 @@ test "walls block sight, low planters only when you are down, glass never" {
     }
     assert l.clear(m.v3(1.2, 0.5, 0.3), m.v3(6.8, 0.5, 4.6)) == false
     assert l.clear(m.v3(0.5, 0.5, 0.5), m.v3(7.5, 0.5, 0.5))
+}
+
+test "a terrace hides what stands behind it, and a ledge does not hide what stands on it" {
+    let l = EMPTY
+    l.set_cells("........\n........")
+    l.set_rise("...44...\n........")
+    assert l.clear(m.v3(0.5, 0.5, 0.5), m.v3(7.5, 0.5, 0.5)) == false
+    assert l.clear(m.v3(0.5, 1.6, 0.5), m.v3(3.5, 1.5, 0.5))
+    assert l.clear(m.v3(0.5, 0.5, 1.5), m.v3(7.5, 0.5, 1.5))
 }
 
 test "a lamp lights what it can see" {

@@ -1,0 +1,128 @@
+namespace gfx
+
+/// Strokes on a grid 8 wide and 12 tall: each point is a column digit and a row in hex. A space
+/// lifts the pen.
+fn strokes(c: u8) -> str {
+    match c {
+        'A' => "0c033050838c 0787",
+        'B' => "0c0060828466 0666888a6c0c",
+        'C' => "826020020a2c6c8a",
+        'D' => "005083895c0c00",
+        'E' => "80000c8c 0666",
+        'F' => "80000c 0666",
+        'G' => "826020020a2c6c8a8757",
+        'H' => "000c 808c 0686",
+        'I' => "404c",
+        'J' => "808a6c2c0a",
+        'K' => "000c 802606 268c",
+        'L' => "000c8c",
+        'M' => "0c0046808c",
+        'N' => "0c008c80",
+        'O' | '0' => "4020020a2c6c8a82604020",
+        'P' => "0c006082856707",
+        'Q' => "4020020a2c6c8a82604020 588c",
+        'R' => "0c006082856707 478c",
+        'S' => "82602002042666888a6c2c0a",
+        'T' => "0080 404c",
+        'U' => "000a2c6c8a80",
+        'V' => "004c80",
+        'W' => "002c456c80",
+        'X' => "008c 800c",
+        'Y' => "004680 464c",
+        'Z' => "00800c8c",
+        '1' => "22404c",
+        '2' => "0220608285 850b0c8c",
+        '3' => "02206082846636 66888a6c2c0a",
+        '4' => "6c600888",
+        '5' => "80000565878a6c2c0a",
+        '6' => "826020020a2c6c8a886606",
+        '7' => "00803c",
+        '8' => "260402206082846626080a2c6c8a8866",
+        '9' => "0a2c6c8a82602002042686",
+        '?' => "022060828447484a 4b4c",
+        _ => "",
+    }
+}
+
+@inline fn nib(c: u8) -> f32 { (if c >= 'a' { c - 'a' + 10 } else { c - '0' }).to_f32() }
+
+@derive(Copy)
+struct Stroke { x: f32, y: f32, dx: f32, dy: f32, len: f32, head: f32, tail: f32 }
+
+@derive(Copy)
+pub struct Lettering { strokes: [Stroke; 16], n: u64, half: f32 }
+
+/// A letter in a box `w` by `h`, measured along the middle of its strokes.
+pub fn lettering(c: u8, w: f32, h: f32, thick: f32) -> Lettering {
+    let path: [u8] = strokes(c)
+    let out = Lettering { strokes: [Stroke { x: 0.0, y: 0.0, dx: 0.0, dy: 0.0, len: 0.0, head: 0.0, tail: 0.0 }; 16], n: 0, half: thick * 0.5 }
+    let i: u64 = 0
+    let joined = false
+    while i + 3 < path.len() {
+        if path[i + 2] == ' ' {
+            i += 3
+            joined = false
+        } else {
+            let x = nib(path[i]) * w / 8.0
+            let y = nib(path[i + 1]) * h / 12.0
+            let dx = nib(path[i + 2]) * w / 8.0 - x
+            let dy = nib(path[i + 3]) * h / 12.0 - y
+            let len = (dx * dx + dy * dy).sqrt()
+            if len > 0.01 && out.n < 16 {
+                let square = if dx == 0.0 || dy == 0.0 { 1.0f32 } else { 0.4 }
+                let s = Stroke { x, y, dx: dx / len, dy: dy / len, len, head: square, tail: square }
+                if joined {
+                    let last = out.strokes[out.n - 1]
+                    let along = last.dx * s.dx + last.dy * s.dy
+                    let fit = std.f32.min(((1.0 - along) / std.f32.max(1.0 + along, 0.1)).sqrt(), 1.0)
+                    s.head = fit
+                    out.strokes[out.n - 1].tail = fit
+                }
+                out.strokes[out.n] = s
+                out.n += 1
+                joined = true
+            }
+            i += 2
+        }
+    }
+    out
+}
+
+/// How much of the pixel around `x`, `y` the letter covers.
+pub fn Lettering.cover(l: Lettering, x: f32, y: f32) -> f32 {
+    let best: f32 = 0.0
+    for i: u64 in 0..l.n {
+        let s = l.strokes[i]
+        let px = x - s.x
+        let py = y - s.y
+        let along = px * s.dx + py * s.dy
+        let across = (px * s.dy - py * s.dx).abs()
+        let ends = std.f32.min(along + s.head * l.half, s.len + s.tail * l.half - along)
+        best = std.f32.max(best, std.f32.min(m.clamp01(l.half - across + 0.5), m.clamp01(ends + 0.5)))
+    }
+    best
+}
+
+/// One large letter, shaded from `top` down to `foot`.
+pub fn Gfx.letter(mut g: Gfx, c: u8, x: f32, y: f32, w: f32, h: f32, thick: f32, top: u32, foot: u32, alpha: f32) {
+    let l = lettering(c, w, h, thick)
+    let pad = (thick * 0.5).ceil().to_i32() + 1
+    let x0 = x.floor().to_i32()
+    let y0 = y.floor().to_i32()
+    for py: i32 in y0 - pad..y0 + h.ceil().to_i32() + pad + 1 {
+        let color = mix_color(top, foot, (m.clamp01((py.to_f32() - y) / h) * 256.0).to_u32())
+        for px: i32 in x0 - pad..x0 + w.ceil().to_i32() + pad + 1 {
+            let cover = l.cover(px.to_f32() + 0.5 - x, py.to_f32() + 0.5 - y)
+            if cover > 0.0 { g.tint(px, py, color, cover * alpha) }
+        }
+    }
+}
+
+pub fn heading_width(s: str, w: f32, gap: f32) -> f32 { s.len().to_f32() * (w + gap) - gap }
+
+pub fn Gfx.heading(mut g: Gfx, s: str, x: f32, y: f32, w: f32, h: f32, thick: f32, gap: f32, top: u32, foot: u32, alpha: f32) {
+    let bytes: [u8] = s
+    for i: u64 in 0..bytes.len() {
+        g.letter(bytes[i], x + i.to_f32() * (w + gap), y, w, h, thick, top, foot, alpha)
+    }
+}

@@ -4,17 +4,17 @@ const TORCH: m.Xf = m.Xf {
     x: m.V3 { x: 1.0, y: 0.0, z: 0.0 },
     y: m.V3 { x: 0.0, y: 0.995, z: 0.0998 },
     z: m.V3 { x: 0.0, y: -0.0998, z: 0.995 },
-    p: m.V3 { x: 0.098, y: 0.165, z: 0.17 },
+    p: m.V3 { x: 0.082, y: 0.15, z: 0.165 },
 }
 
 fn fox_mesh(mut g: gfx.Gfx) -> gfx.Model {
     let pen = g.pen()
     let o = m.IDENT
     limb(mut g, mut pen, HIPS, o, [
-        gfx.ring(0.09, 0.118, 0.088, 0.7),
-        gfx.ring(-0.01, 0.142, 0.108, 0.84),
-        gfx.ring(-0.1, 0.112, 0.092, 0.96),
-        gfx.ring(-0.14, 0.03, 0.03, 1.0),
+        gfx.ring(0.09, 0.12, 0.09, 0.7),
+        gfx.ring(-0.02, 0.15, 0.118, 0.84),
+        gfx.ring(-0.15, 0.172, 0.142, 0.99),
+        gfx.ring(-0.12, 0.09, 0.075, 1.0),
     ], 8, F_COAT)
     limb(mut g, mut pen, SPINE, o, [
         gfx.ring(0.14, 0.13, 0.092, 0.52),
@@ -41,30 +41,22 @@ fn fox_mesh(mut g: gfx.Gfx) -> gfx.Model {
     limb(mut g, mut pen, TAIL + 2, o, [
         gfx.ring(0.01, 0.093, 0.089, 0.7), gfx.ring(-0.1, 0.066, 0.062, 0.86), gfx.ring(-0.22, 0.004, 0.004, 1.0),
     ], 6, F_TAIL)
-    dart_rifle(mut g, mut pen)
+    fox_lids(mut g, mut pen)
+    catch_net(mut g, mut pen)
     fox_light(mut g, mut pen)
     g.done(pen)
 }
 
 fn fox_gear(mut g: gfx.Gfx, mut pen: gfx.Pen) {
     pen.bone = CHEST.to_u32()
-    pen.xf = m.IDENT
-    for i: u64 in 0..3 {
-        pen.xf = m.rot_y((i.to_f32() - 1.0) * 0.55).moved(m.v3(0.0, -0.01, 0.104))
-        pocket(mut g, mut pen, m.v3(-0.036, -0.055, -0.01), m.v3(0.036, 0.05, 0.034), F_POUCH, F_CLOTH)
-    }
-    pen.xf = m.move_to(m.v3(-0.098, 0.13, 0.1)).rx(-0.12)
+    pen.xf = m.move_to(m.v3(-0.088, 0.12, 0.096)).rx(-0.12)
     pocket(mut g, mut pen, m.v3(-0.026, -0.045, -0.02), m.v3(0.026, 0.05, 0.03), F_RADIO, F_STEEL)
     let antenna = gfx.Area { mat: 4 | gfx.TWO_SIDED, ..F_STEEL }
     g.quad(mut pen, m.v3(0.02, 0.18, 0.0), m.v3(0.012, 0.18, 0.0), m.v3(0.01, 0.05, 0.0), m.v3(0.022, 0.05, 0.0), antenna)
     g.quad(mut pen, m.v3(0.016, 0.18, -0.004), m.v3(0.016, 0.18, 0.004), m.v3(0.016, 0.05, 0.006), m.v3(0.016, 0.05, -0.006), antenna)
-    pen.xf = m.move_to(m.v3(0.0, 0.0, -0.09)).ry(3.1415927)
-    pocket(mut g, mut pen, m.v3(-0.1, -0.05, 0.0), m.v3(0.1, 0.17, 0.1), F_PACK, F_CLOTH)
     pen.bone = HIPS.to_u32()
-    for side in [1.0f32, -1.0f32] {
-        pen.xf = m.rot_y(side * 1.5).moved(m.v3(0.0, 0.03, 0.142))
-        pocket(mut g, mut pen, m.v3(-0.045, -0.06, -0.012), m.v3(0.045, 0.045, 0.04), F_POUCH, F_CLOTH)
-    }
+    pen.xf = m.rot_y(-1.95).moved(m.v3(0.0, -0.04, 0.145)).rx(-0.12)
+    g.crate(mut pen, m.v3(-0.105, -0.1, -0.02), m.v3(0.105, 0.08, 0.055), F_SATCHEL, F_LEATHER, F_LEATHER, F_LEATHER)
 }
 
 fn fox_head(mut g: gfx.Gfx, mut pen: gfx.Pen) {
@@ -88,6 +80,9 @@ fn fox_head(mut g: gfx.Gfx, mut pen: gfx.Pen) {
         gfx.ring(-0.012, 0.114, 0.122, 1.0),
     ], 8, F_CAP)
     pen.bone = HEAD.to_u32()
+    pen.xf = m.move_to(m.v3(0.06, 0.268, 0.134)).ry(0.42).rx(-0.12)
+    let badge = gfx.Area { u: F_ARM.u + 4, v: F_ARM.v + 13, w: 14, h: 12, ..F_ARM }
+    g.quad(mut pen, m.v3(0.03, 0.028, 0.0), m.v3(-0.03, 0.028, 0.0), m.v3(-0.03, -0.024, 0.0), m.v3(0.03, -0.024, 0.0), badge)
     pen.xf = m.IDENT
     for s in [1.0f32, -1.0f32] {
         let root = m.v3(s * 0.088, 0.17, 0.036)
@@ -132,34 +127,60 @@ fn fox_limbs(mut g: gfx.Gfx, mut pen: gfx.Pen, side: f32) {
     ], 6, F_LEG)
     limb(mut g, mut pen, leg + 1, o, [
         gfx.ring(0.04, 0.052, 0.057, 0.42),
-        gfx.ring(-0.12, 0.056, 0.064, 0.6),
-        gfx.ring(-0.19, 0.06, 0.064, 0.69),
+        gfx.ring(-0.09, 0.066, 0.072, 0.58),
+        gfx.ring(-0.12, 0.06, 0.066, 0.62),
         gfx.ring(-0.41, 0.045, 0.052, 1.0),
     ], 6, F_LEG)
     limb(mut g, mut pen, leg + 2, forward(m.v3(0.0, -0.09, 0.0)), [
         gfx.ring(0.075, 0.034, 0.034, 0.0).shift(0.0, 0.034),
         gfx.ring(0.02, 0.05, 0.056, 0.22).shift(0.0, 0.056),
-        gfx.ring(-0.13, 0.052, 0.034, 0.62).shift(0.0, 0.034),
-    ], 6, F_BOOT)
-    limb(mut g, mut pen, leg + 3, forward(m.v3(0.0, -0.035, 0.0)), [
-        gfx.ring(0.015, 0.05, 0.032, 0.58).shift(0.0, 0.033),
-        gfx.ring(-0.06, 0.05, 0.03, 0.85).shift(0.0, 0.031),
-        gfx.ring(-0.095, 0.022, 0.012, 1.0).shift(0.0, 0.016),
+        gfx.ring(-0.12, 0.054, 0.036, 0.62).shift(0.0, 0.036),
+        gfx.ring(-0.185, 0.05, 0.03, 0.85).shift(0.0, 0.031),
+        gfx.ring(-0.215, 0.022, 0.012, 1.0).shift(0.0, 0.018),
     ], 6, F_BOOT)
 }
 
-fn dart_rifle(mut g: gfx.Gfx, mut pen: gfx.Pen) {
-    pen.bone = RIFLE.to_u32()
-    pen.xf = m.rot_x(QUARTER)
-    g.crate(mut pen, m.v3(-0.02, -0.012, -0.08), m.v3(0.02, 0.052, 0.17), F_STEEL, F_STEEL, F_GUN, F_GUN)
-    g.crate(mut pen, m.v3(-0.016, -0.05, -0.27), m.v3(0.016, 0.042, -0.08), F_STEEL, F_STEEL, F_STEEL, F_STEEL)
-    g.crate(mut pen, m.v3(-0.023, -0.006, 0.17), m.v3(0.023, 0.044, 0.34), F_STEEL, F_STEEL, F_GUN, F_STEEL)
-    g.crate(mut pen, m.v3(-0.014, 0.066, -0.05), m.v3(0.014, 0.096, 0.13), F_STEEL, F_STEEL, F_STEEL, F_STEEL)
-    g.crate(mut pen, m.v3(-0.012, -0.1, 0.06), m.v3(0.012, -0.01, 0.105), F_GUN, F_GUN, F_GUN, F_GUN)
-    limb(mut g, mut pen, RIFLE, m.rot_x(QUARTER).mul(forward(m.v3(0.0, 0.022, 0.0))), [
-        gfx.ring(-0.33, 0.011, 0.011, 0.0), gfx.ring(-0.42, 0.011, 0.011, 0.3),
-        gfx.ring(-0.43, 0.02, 0.02, 0.4), gfx.ring(-0.59, 0.02, 0.02, 1.0),
-    ], 4, F_STEEL)
+fn catch_net(mut g: gfx.Gfx, mut pen: gfx.Pen) {
+    limb(mut g, mut pen, NET, forward(m.ZERO), [
+        gfx.ring(0.5, 0.017, 0.017, 0.0), gfx.ring(-0.92, 0.015, 0.015, 0.94), gfx.ring(-0.985, 0.022, 0.022, 1.0),
+    ], 5, F_POLE)
+    pen.xf = m.move_to(m.v3(0.0, 0.0, HOOP))
+    let r: f32 = 0.225
+    let w: f32 = 0.013
+    for i: u64 in 0..10 {
+        let (s0, c0) = std.f32.sin_cos(i.to_f32() / 10.0 * std.f32.TAU)
+        let (s1, c1) = std.f32.sin_cos((i.to_f32() + 1.0) / 10.0 * std.f32.TAU)
+        let a = m.v3(s0, 0.0, c0)
+        let b = m.v3(s1, 0.0, c1)
+        g.quad(mut pen, a.scale(r + w), b.scale(r + w), b.scale(r - w), a.scale(r - w), F_HOOP)
+        let lift = m.v3(0.0, w, 0.0)
+        g.quad(mut pen, a.scale(r).add(lift), b.scale(r).add(lift), b.scale(r).sub(lift), a.scale(r).sub(lift), F_HOOP)
+    }
+    g.loft(mut pen, [gfx.ring(0.13, 0.185, 0.185, 0.48), gfx.ring(0.0, 0.225, 0.225, 0.0)], 8, F_MESH)
+    limb(mut g, mut pen, NET_BAG, m.IDENT, [
+        gfx.ring(0.24, 0.02, 0.02, 1.0), gfx.ring(0.15, 0.115, 0.115, 0.82), gfx.ring(0.0, 0.185, 0.185, 0.48),
+    ], 8, F_MESH)
+}
+
+fn lid_spot(side: f32, along: f32, y: f32) -> m.V3 {
+    let k = (0.225 - y) / 0.085
+    let (rx, rz) = (m.mix(0.106, 0.116, k) * 1.05, m.mix(0.112, 0.122, k) * 1.05)
+    let corner = m.v3(side * 0.7071 * rx, y, 0.7071 * rz)
+    let p = if along < 1.0 { m.v3(0.0, y, rz).lerp(corner, along) } else { corner.lerp(m.v3(side * rx, y, 0.0), along - 1.0) }
+    p.sub(m.v3(0.0, 0.155, 0.0))
+}
+
+fn fox_lids(mut g: gfx.Gfx, mut pen: gfx.Pen) {
+    pen.bone = LIDS.to_u32()
+    pen.xf = m.IDENT
+    let inner = gfx.Area { w: 15, ..F_LID }
+    let outer = gfx.Area { u: F_LID.u + 16, w: 15, ..F_LID }
+    for side in [1.0f32, -1.0f32] {
+        let (a, b, c) = (lid_spot(side, 0.18, 0.19), lid_spot(side, 1.0, 0.19), lid_spot(side, 1.42, 0.185))
+        let (d, e, f) = (lid_spot(side, 0.18, 0.12), lid_spot(side, 1.0, 0.12), lid_spot(side, 1.42, 0.125))
+        g.quad(mut pen, a, b, e, d, inner)
+        g.quad(mut pen, b, c, f, e, outer)
+    }
 }
 
 fn fox_light(mut g: gfx.Gfx, mut pen: gfx.Pen) {

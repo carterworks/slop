@@ -11,9 +11,9 @@ pub struct Stage {
     pub ears: f32
 }
 
-/// Starts `mission` from the top.
-@export("app_mission") pub fn app_mission(mut a: App, mission: u32) {
+fn App.stage_mission(mut a: App, mission: u32) {
     a.game.load(mission)
+    a.hud = hud.Hud { pad: a.hud.pad, ..hud.FRESH }
     a.kit.load(mut a.gfx, a.game.level)
     a.stage.bunny = cast.bunny_pose(.Idle, 0.0)
     for i: u64 in 0..16 { a.stage.foxes[i] = cast.fox_pose(.Idle, 0.0) }
@@ -28,16 +28,12 @@ pub struct Stage {
     a.stage.held = held
 }
 
-@export("app_frame") pub fn app_frame(mut a: App, dt: f32) {
-    a.game.nstings = 0
-    a.game.step(a.stage.input, dt)
+fn App.play(mut a: App, input: sim.Input, dt: f32) {
+    a.game.step(input, dt)
     if a.game.relight {
         a.game.relight = false
         a.kit.relight(mut a.gfx, a.game.level)
     }
-    a.draw_world(dt)
-    a.gfx.finish()
-    hud.draw(mut a.gfx, a.game)
 }
 
 /// Four floats per sound: cue, gain, pan, pitch. Returns how many sounds this frame made.
@@ -57,6 +53,7 @@ pub struct Stage {
 
 @export("app_mood") pub fn app_mood(a: App) -> u32 {
     let mood: snd.Mood = match a.game.ending {
+        _ if a.desk.scene == .Title || a.desk.scene == .Select => .Title,
         .Won => .Win,
         .Caught => .Lose,
         .Playing => match a.game.phase {
@@ -115,8 +112,8 @@ fn App.draw_world(mut a: App, dt: f32) {
         fog_near: 8.0,
         fog_far: m.mix(34.0, 50.0, night),
         night_vision: night,
-        flash: m.clamp01(1.0 - b.netted_t * 3.0) * 0.5,
-        fade: if a.game.ending == .Playing { 0.0 } else { m.clamp01(a.game.ending_t - 2.0) * 0.6 },
+        flash: m.clamp01(1.0 - (if a.game.ending == .Playing { b.netted_t } else { b.netted_t + a.game.ending_t }) * 3.0) * 0.5,
+        fade: if a.game.ending == .Playing { 0.0 } else { m.clamp01(a.game.ending_t - 1.0) * 0.6 },
         grain: a.gfx.look.grain,
     }
     a.gfx.clear(0xff1c0f0a)
@@ -141,6 +138,7 @@ fn App.draw_world(mut a: App, dt: f32) {
     a.stage.ears = m.damp(a.stage.ears, a.perk(), 8.0, dt)
     if a.game.cam.eye.sub(b.chest()).len() > 0.75 { a.draw_bunny() }
     a.draw_effects()
+    hud.marks(mut a.gfx, a.game)
 }
 
 fn App.draw_bunny(mut a: App) {
@@ -150,10 +148,11 @@ fn App.draw_bunny(mut a: App) {
     if !b.busy() && b.grounded { cast.bunny_ears(mut pose, a.stage.ears) }
     if b.aiming { cast.bunny_look(mut pose, 0.0, m.clamp(a.game.cam_pitch - 0.4, -0.5, 0.5)) }
     let bones = cast.bunny_bones(pose, m.move_to(b.at).ry(b.yaw))
-    let light = a.light_on(b.chest())
+    let lit = a.light_on(b.chest())
+    let light = gfx.Light { ambient: lit.ambient.add(m.v3(0.09, 0.1, 0.12)), ..lit }
     a.gfx.draw(a.bunny, bones, light)
     a.draw_bouquet(cast.bunny_back(bones), light)
-    if b.busy() && b.act == .Eat { a.kit.show(mut a.gfx, .Sandwich, cast.bunny_hand(bones).scaled(m.v3(0.6, 0.6, 0.6)), 0, light) }
+    if b.busy() && (b.act == .Eat || b.act == .Give && b.act_t < 0.35) { a.kit.show(mut a.gfx, .Sandwich, cast.bunny_hand(bones).scaled(m.v3(0.6, 0.6, 0.6)), 0, light) }
 }
 
 /// Ears flatten when something is close to noticing the bunny and lift when it listens.
@@ -209,7 +208,7 @@ fn App.draw_things(mut a: App) {
         }
     }
     for s in a.game.baits {
-        if s.life > 0.0 { a.kit.show(mut a.gfx, .Sandwich, m.move_to(s.at), 0, a.light_on(s.at.add(m.v3(0.0, 0.3, 0.0)))) }
+        if s.life >= 1.0 { a.kit.show(mut a.gfx, .Sandwich, m.move_to(s.at), 0, a.light_on(s.at.add(m.v3(0.0, 0.3, 0.0)))) }
     }
     a.kit.show(mut a.gfx, .Exit, m.move_to(a.game.exit), if a.game.exit_open { 1 } else { 0 }, a.light_on(a.game.exit.add(m.v3(0.0, 0.6, 0.0))))
     for i: u64 in 0..a.game.shots.len() {
@@ -224,7 +223,13 @@ fn App.draw_foxes(mut a: App, dt: f32) {
         let cyclic = f.act == .Walk || f.act == .Run || f.act == .Dragged
         let goal = cast.fox_pose(f.act, if cyclic { f.cycle } else { f.act_t })
         a.stage.foxes[i] = a.stage.foxes[i].mix(goal, 1.0 - std.f32.exp(-16.0 * dt))
+        if f.up() && f.at.flat_dist(a.game.cam.eye) < 0.9 { continue }
         let bones = cast.fox_bones(a.stage.foxes[i], m.move_to(f.at).ry(f.yaw))
-        a.gfx.draw(a.fox, bones, a.light_on(f.at.add(m.v3(0.0, 1.0, 0.0))))
+        let light = a.light_on(f.at.add(m.v3(0.0, 1.0, 0.0)))
+        a.gfx.draw(a.fox, bones, light)
+        if f.act == .Munch {
+            let left = m.mix(0.35, 0.7, a.game.baits[f.bait.to_u64()].life)
+            a.kit.show(mut a.gfx, .Sandwich, cast.fox_hand(bones).scaled(m.v3(left, left, left)), 0, light)
+        }
     }
 }

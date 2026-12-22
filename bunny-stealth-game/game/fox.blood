@@ -63,7 +63,8 @@ fn Game.sight(g: Game, f: Fox) -> f32 {
     if d > range || g.ending == .Won || off_axis(f.at, f.gaze(), g.bunny.at) > half { return 0.0 }
     let sharp = if g.phase == .Hidden { 1.0f32 } else if g.phase == .Caution { 1.35 } else { 3.0 }
     let sharp = if f.mind == .Munching { 0.3 } else { sharp }
-    g.exposure(f.eye(), d) * m.mix(3.6, 0.5, d / range) * sharp
+    let near = 1.0 - d / range
+    g.exposure(f.eye(), d) * m.mix(0.3, 3.4, near * near) * sharp
 }
 
 pub fn Game.enter(mut g: Game, phase: Phase) {
@@ -211,7 +212,7 @@ pub fn Game.step_fox(mut g: Game, i: u64, dt: f32) {
         }
         .Munching => {
             Game.halt(mut f, dt)
-            f.start(.Look)
+            f.start(.Munch)
             let i = f.bait.to_u64()
             g.baits[i].life = std.f32.max(g.baits[i].life - dt / 5.0, 0.0)
             if (f.t / 0.8).floor() != ((f.t - dt) / 0.8).floor() { g.say(.Munch, f.at, 0.6) }
@@ -290,7 +291,7 @@ fn Game.notice(mut g: Game, i: u64) {
             }
         }
     }
-    if f.mind != .Patrol { return }
+    if f.mind == .Munching || f.bait >= 0 { return }
     for j: u64 in 0..g.baits.len() {
         let s = g.baits[j]
         let d = f.at.flat_dist(s.at)
@@ -300,6 +301,7 @@ fn Game.notice(mut g: Game, i: u64) {
             return
         }
     }
+    if f.mind != .Patrol { return }
     let first = if g.npetals > 48 { g.npetals - 48 } else { 0 }
     for s: u32 in first..g.npetals {
         let p = g.petals[(s % 48).to_u64()]

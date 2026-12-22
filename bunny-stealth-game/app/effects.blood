@@ -42,20 +42,4 @@ fn App.draw_effects(mut a: App) {
             scene.glow(mut a.gfx, v.at.add(m.v3(0.0, 1.3, 0.0)), 2.2, gfx.shade(VASE_HINT[v.color.to_u64()], beat * 1.6))
         }
     }
-    let first = if s.npetals > 48 { s.npetals - 48 } else { 0 }
-    for i: u32 in first..s.npetals {
-        let p = s.petals[(i % 48).to_u64()]
-        if p.age < 40.0 { scene.glow(mut a.gfx, p.at.add(m.v3(0.0, 0.04, 0.0)), 0.2, gfx.shade(p.color, 1.0 - p.age / 40.0)) }
-    }
-    for b in s.bits {
-        if b.age < b.span {
-            let left = 1.0 - b.age / b.span
-            match b.kind {
-                .Pollen => scene.puff(mut a.gfx, b.at, 0.25 + (1.0 - left) * 0.7, left, b.color),
-                .Dust => scene.puff(mut a.gfx, b.at, 0.2 + (1.0 - left) * 0.4, left * 0.7, b.color),
-                .Ring => {}
-                _ => scene.glow(mut a.gfx, b.at, 0.14, gfx.shade(b.color, left)),
-            }
-        }
-    }
 }
