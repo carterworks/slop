@@ -1,0 +1,27 @@
+{
+  "name": "rss.carter.works",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.21.0",
+  "devEngines": {
+    "packageManager": {
+      "name": "pnpm",
+      "version": "12.21.0",
+      "onFail": "download"
+    }
+  },
+  "scripts": {
+    "test": "node --test",
+    "check": "tsc --noEmit",
+    "deploy": "alchemy deploy"
+  },
+  "devDependencies": {
+    "@alchemy.run/cloudflare": "2.0.0-beta.88",
+    "@effect/platform-node": "4.2.0",
+    "@types/node": "25.9.3",
+    "alchemy": "2.0.0-beta.88",
+    "effect": "4.2.0",
+    "typescript": "6.0.3"
+  }
+}

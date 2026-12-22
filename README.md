@@ -11,3 +11,4 @@ toolchain and lockfile, and its commands run from inside it.
 | [`koreader-kweb`](koreader-kweb) | KOReader plugin that serves a web UI from a Kindle |
 | [`minecraft-for-robots`](minecraft-for-robots) | Minecraft server and harness for a fleet of LLM-driven bots |
 | [`podmaker`](podmaker) | Turns YouTube videos into private podcast feeds |
+| [`rss.carter.works`](rss.carter.works) | Cloudflare Worker with feeds for sites that lack them |

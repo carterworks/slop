@@ -1,0 +1,9 @@
+packages:
+  - .
+
+allowBuilds:
+  esbuild: true
+  workerd: true
+
+overrides:
+  "@effect/platform-node-shared": 4.2.0
