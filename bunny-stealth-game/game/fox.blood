@@ -115,7 +115,7 @@ fn Game.walk(mut g: Game, mut f: Fox, goal: m.V3, speed: f32, dt: f32) -> bool {
     f.look = m.damp(f.look, 0.0, 5.0, dt)
     f.start(if speed > 3.0 { .Run } else { .Walk })
     let was = f.cycle
-    f.cycle += f.speed * dt / (if speed > 3.0 { 2.6 } else { 1.5 })
+    f.cycle += f.speed * dt / (if speed > 3.0 { 2.4 } else { 1.2 })
     if (f.cycle * 2.0).floor() != (was * 2.0).floor() {
         g.say(.FoxStep, f.at, 0.35 + 0.4 * g.level.cell_at(f.at).loudness())
     }
