@@ -51,17 +51,19 @@ fn fox_gear(mut g: gfx.Gfx, mut pen: gfx.Pen) {
     pen.xf = m.IDENT
     for i: u64 in 0..3 {
         pen.xf = m.rot_y((i.to_f32() - 1.0) * 0.55).moved(m.v3(0.0, -0.01, 0.104))
-        g.crate(mut pen, m.v3(-0.036, -0.055, -0.01), m.v3(0.036, 0.05, 0.034), F_POUCH, F_POUCH, F_CLOTH, F_CLOTH)
+        pocket(mut g, mut pen, m.v3(-0.036, -0.055, -0.01), m.v3(0.036, 0.05, 0.034), F_POUCH, F_CLOTH)
     }
     pen.xf = m.move_to(m.v3(-0.098, 0.13, 0.1)).rx(-0.12)
-    g.crate(mut pen, m.v3(-0.026, -0.045, -0.02), m.v3(0.026, 0.05, 0.03), F_RADIO, F_RADIO, F_STEEL, F_STEEL)
-    g.block(mut pen, m.v3(0.012, 0.05, -0.006), m.v3(0.02, 0.18, 0.002), F_STEEL)
-    pen.xf = m.move_to(m.v3(0.0, 0.0, -0.105))
-    g.crate(mut pen, m.v3(-0.1, -0.05, -0.085), m.v3(0.1, 0.17, 0.0), F_PACK, F_PACK, F_CLOTH, F_CLOTH)
+    pocket(mut g, mut pen, m.v3(-0.026, -0.045, -0.02), m.v3(0.026, 0.05, 0.03), F_RADIO, F_STEEL)
+    let antenna = gfx.Area { mat: 4 | gfx.TWO_SIDED, ..F_STEEL }
+    g.quad(mut pen, m.v3(0.02, 0.18, 0.0), m.v3(0.012, 0.18, 0.0), m.v3(0.01, 0.05, 0.0), m.v3(0.022, 0.05, 0.0), antenna)
+    g.quad(mut pen, m.v3(0.016, 0.18, -0.004), m.v3(0.016, 0.18, 0.004), m.v3(0.016, 0.05, 0.006), m.v3(0.016, 0.05, -0.006), antenna)
+    pen.xf = m.move_to(m.v3(0.0, 0.0, -0.09)).ry(3.1415927)
+    pocket(mut g, mut pen, m.v3(-0.1, -0.05, 0.0), m.v3(0.1, 0.17, 0.1), F_PACK, F_CLOTH)
     pen.bone = HIPS.to_u32()
     for side in [1.0f32, -1.0f32] {
         pen.xf = m.rot_y(side * 1.5).moved(m.v3(0.0, 0.03, 0.142))
-        g.crate(mut pen, m.v3(-0.045, -0.06, -0.012), m.v3(0.045, 0.045, 0.04), F_POUCH, F_POUCH, F_CLOTH, F_CLOTH)
+        pocket(mut g, mut pen, m.v3(-0.045, -0.06, -0.012), m.v3(0.045, 0.045, 0.04), F_POUCH, F_CLOTH)
     }
 }
 

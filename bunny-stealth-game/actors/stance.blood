@@ -241,19 +241,8 @@ pub fn Stance.solve(s: Stance, rig: [Joint]) -> Pose {
     p
 }
 
-/// The same stance with left and right swapped.
-pub fn Stance.mirrored(s: Stance) -> Stance {
-    Stance {
-        at: across(s.at), hips: turned_over(s.hips), spine: turned_over(s.spine), chest: turned_over(s.chest),
-        head: turned_over(s.head), tail: turned_over(s.tail), ears: s.ears, tips: s.tips,
-        foot_r: s.foot_l.mirrored(), foot_l: s.foot_r.mirrored(),
-        hand_r: s.hand_l.mirrored(), hand_l: s.hand_r.mirrored(), gun: s.gun, carry: s.carry, both: s.both,
-    }
-}
-
 fn across(v: m.V3) -> m.V3 { m.v3(-v.x, v.y, v.z) }
 fn turned_over(t: m.V3) -> m.V3 { m.v3(t.x, -t.y, -t.z) }
-fn Foot.mirrored(f: Foot) -> Foot { Foot { at: across(f.at), yaw: -f.yaw, ..f } }
 fn Grip.mirrored(g: Grip) -> Grip { Grip { at: across(g.at), turn: turned_over(g.turn), ..g } }
 
 fn lowest_ball(bones: [m.Xf; 24]) -> f32 { std.f32.min(bones[LEG_R + 3].p.y, bones[LEG_L + 3].p.y) }

@@ -110,6 +110,20 @@ pub fn limb(mut g: gfx.Gfx, mut pen: gfx.Pen, bone: u64, at: m.Xf, rings: [gfx.R
     g.loft(mut pen, rings, sides, t)
 }
 
+/// A box strapped against a surface: no back or underside, since neither can be seen.
+pub fn pocket(mut g: gfx.Gfx, mut pen: gfx.Pen, lo: m.V3, hi: m.V3, front: gfx.Area, side: gfx.Area) {
+    let a = m.v3(lo.x, hi.y, lo.z)
+    let b = m.v3(hi.x, hi.y, lo.z)
+    let c = m.v3(hi.x, hi.y, hi.z)
+    let d = m.v3(lo.x, hi.y, hi.z)
+    let h = m.v3(hi.x, lo.y, hi.z)
+    let i = m.v3(lo.x, lo.y, hi.z)
+    g.quad(mut pen, c, d, i, h, front)
+    g.quad(mut pen, b, c, h, m.v3(hi.x, lo.y, lo.z), side)
+    g.quad(mut pen, d, a, m.v3(lo.x, lo.y, lo.z), i, side)
+    g.quad(mut pen, d, c, b, a, side)
+}
+
 /// Points a loft's first ring backwards and its last ring forwards, with the texture's middle on top.
 pub fn forward(at: m.V3) -> m.Xf { m.move_to(at).rx(-1.5707963) }
 

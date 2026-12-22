@@ -43,14 +43,14 @@ fn bunny_pouches(mut g: gfx.Gfx, mut pen: gfx.Pen) {
     ]
     for s in spots {
         pen.xf = m.rot_y(s.x).moved(m.v3(0.0, 0.0, s.y))
-        g.crate(mut pen, m.v3(-s.z, -0.03, -0.012), m.v3(s.z, 0.034, 0.03), B_POUCH, B_POUCH, B_POUCH_SIDE, B_POUCH_SIDE)
+        pocket(mut g, mut pen, m.v3(-s.z, -0.03, -0.012), m.v3(s.z, 0.034, 0.03), B_POUCH, B_POUCH_SIDE)
     }
     pen.bone = CHEST.to_u32()
-    pen.xf = m.move_to(m.v3(0.0, 0.0, -0.078))
-    g.crate(mut pen, m.v3(-0.046, -0.02, -0.036), m.v3(0.046, 0.1, 0.0), B_PACK, B_PACK, B_POUCH_SIDE, B_POUCH_SIDE)
+    pen.xf = m.move_to(m.v3(0.0, 0.0, -0.078)).ry(3.1415927)
+    pocket(mut g, mut pen, m.v3(-0.046, -0.02, 0.0), m.v3(0.046, 0.1, 0.036), B_PACK, B_POUCH_SIDE)
     pen.bone = LEG_R.to_u32()
-    pen.xf = m.move_to(m.v3(0.062, -0.07, 0.0))
-    g.crate(mut pen, m.v3(-0.006, -0.05, -0.03), m.v3(0.026, 0.04, 0.03), B_POUCH, B_POUCH, B_POUCH, B_POUCH_SIDE)
+    pen.xf = m.move_to(m.v3(0.062, -0.07, 0.0)).ry(1.5707963)
+    pocket(mut g, mut pen, m.v3(-0.03, -0.05, -0.006), m.v3(0.03, 0.04, 0.026), B_POUCH, B_POUCH_SIDE)
 }
 
 fn bunny_head(mut g: gfx.Gfx, mut pen: gfx.Pen) {
@@ -140,7 +140,7 @@ fn bunny_goggles_mesh(mut g: gfx.Gfx, mut pen: gfx.Pen) {
     for side: u64 in 0..2 {
         let k = if side == 0 { 1.0f32 } else { -1.0f32 }
         pen.xf = m.move_to(m.v3(k * 0.112, 0.004, 0.05))
-        g.crate(mut pen, m.v3(-0.01, -0.012, -0.055), m.v3(0.01, 0.014, 0.055), B_METAL, B_METAL, B_METAL, B_METAL)
+        g.crate(mut pen, m.v3(-0.01, -0.024, -0.045), m.v3(0.01, 0.026, 0.055), B_METAL, B_METAL, B_METAL, B_METAL)
     }
     let lenses: [m.Xf; 3] = [
         m.move_to(m.v3(0.064, -0.004, 0.148)).ry(0.26),
