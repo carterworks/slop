@@ -88,7 +88,7 @@ pub struct Look {
     pub fog_near: f32
     pub fog_far: f32
     pub night_vision: f32
-    pub red: f32
+    pub flash: f32
     pub fade: f32
     pub grain: u32
 }
@@ -98,7 +98,7 @@ pub const PLAIN_LOOK: Look = Look {
     fog_near: 500.0,
     fog_far: 1000.0,
     night_vision: 0.0,
-    red: 0.0,
+    flash: 0.0,
     fade: 0.0,
     grain: 1,
 }

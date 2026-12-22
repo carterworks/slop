@@ -112,7 +112,7 @@ fn App.draw_world(mut a: App, dt: f32) {
         fog_near: 8.0,
         fog_far: m.mix(34.0, 50.0, night),
         night_vision: night,
-        red: 0.0,
+        flash: m.clamp01(1.0 - b.netted_t * 3.0) * 0.5,
         fade: if a.game.ending == .Playing { 0.0 } else { m.clamp01(a.game.ending_t - 1.0) * 0.6 },
         grain: a.gfx.look.grain,
     }
@@ -200,6 +200,9 @@ fn App.draw_things(mut a: App) {
             let foot = m.v3(end.x, 0.0, end.z)
             a.kit.show(mut a.gfx, .Emitter, m.move_to(foot), 0, a.light_on(end))
         }
+    }
+    for s in a.game.baits {
+        if s.life > 0.0 { a.kit.show(mut a.gfx, .Sandwich, m.move_to(s.at), 0, a.light_on(s.at.add(m.v3(0.0, 0.3, 0.0)))) }
     }
     a.kit.show(mut a.gfx, .Exit, m.move_to(a.game.exit), if a.game.exit_open { 1 } else { 0 }, a.light_on(a.game.exit.add(m.v3(0.0, 0.6, 0.0))))
     for i: u64 in 0..a.game.shots.len() {

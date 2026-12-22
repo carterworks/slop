@@ -70,15 +70,15 @@ fn Bunny.start(mut b: Bunny, act: cast.BunnyMove) {
 
 fn busy_for(act: cast.BunnyMove) -> f32 {
     match act {
-        .Kick => 0.45,
+        .Puff => 0.45,
         .Thump => 0.5,
         .Throw => 0.35,
         .Pick => 0.6,
         .Arrange => 0.9,
         .Eat => 0.8,
-        .Hurt => 0.3,
+        .Wriggle => 0.45,
         .Land => 0.12,
-        .Down => 1000.0,
+        .Caught => 1000.0,
         _ => 0.0,
     }
 }
@@ -87,8 +87,9 @@ pub fn Bunny.busy(b: Bunny) -> bool { b.act_t < busy_for(b.act) }
 
 pub fn Game.step_bunny(mut g: Game, input: Input, dt: f32) {
     let b = g.bunny
+    let breath = b.act == .Puff && b.act_t < 0.18 && b.act_t + dt >= 0.18
     b.act_t += dt
-    b.hurt_t += dt
+    b.netted_t += dt
     b.noise = m.toward(b.noise, 0.0, dt * 9.0)
 
     if input.hit & CROUCH != 0 { b.crouch_latch = !b.crouch_latch }
@@ -110,6 +111,7 @@ pub fn Game.step_bunny(mut g: Game, input: Input, dt: f32) {
 
     if b.grounded { g.step_ground(input, dir, push, dt) } else { g.step_air(dir, push, dt) }
     g.step_touch(input)
+    if breath { g.puff() }
 
     let b = g.bunny
     let l = g.level.light_at(b.chest(), m.ZERO)
@@ -148,7 +150,6 @@ fn Game.step_ground(mut g: Game, input: Input, dir: m.V3, push: f32, dt: f32) {
         b.grounded = false
         b.air_t = 0.0
         b.air_len = 0.6
-        b.hop_from = b.at.y
         b.start(.Leap)
     } else {
         b.at.y = floor
@@ -164,7 +165,6 @@ fn Game.step_ground(mut g: Game, input: Input, dir: m.V3, push: f32, dt: f32) {
         b.low = false
         b.air_t = 0.0
         b.air_len = 2.0 * b.vel.y / GRAVITY
-        b.hop_from = b.at.y
         b.charge = 0.0
         b.start(.Leap)
         g.bunny = b
@@ -176,31 +176,31 @@ fn Game.step_ground(mut g: Game, input: Input, dir: m.V3, push: f32, dt: f32) {
     g.bunny = b
     if !free { return }
 
-    if input.hit & KICK != 0 && b.drag < 0 {
-        g.bunny.start(.Kick)
-        g.bunny.act_t = 0.11
-        g.kick()
+    if input.hit & PUFF != 0 && b.drag < 0 {
+        g.bunny.start(.Puff)
     } else if input.hit & THUMP != 0 && b.drag < 0 {
         g.bunny.start(.Thump)
         g.say(.Thump, b.at, 1.0)
         g.noise(b.at, 9.0)
         g.shake = std.f32.max(g.shake, 0.15)
         g.burst(.Dust, b.at, 8, 1.2, 0xff607070)
-    } else if input.hit & EAT != 0 && b.sandwiches > 0 && b.life < 100.0 {
+    } else if input.hit & EAT != 0 && b.sandwiches > 0 && b.pluck < 100.0 {
         g.eat()
         g.bunny.start(.Eat)
+    } else if input.hit & GIVE != 0 && b.sandwiches > 0 && b.drag < 0 {
+        g.give()
     } else if input.freed & AIM != 0 && b.pebbles > 0 && b.drag < 0 {
         g.bunny.start(.Throw)
         g.bunny.pebbles -= 1
         let from = b.at.add(m.v3(0.0, 1.0, 0.0))
-        g.launch(Flying { kind: .Pebble, at: from, vel: throw_velocity(g.cam_yaw, g.cam_pitch), life: 4.0 })
+        g.launch(Flying { at: from, vel: throw_velocity(g.cam_yaw, g.cam_pitch), life: 4.0 })
         g.say(.Throw, b.at, 0.5)
     }
 }
 
 pub fn Game.eat(mut g: Game) {
     g.bunny.sandwiches -= 1
-    g.bunny.life = std.f32.min(g.bunny.life + 60.0, 100.0)
+    g.bunny.pluck = std.f32.min(g.bunny.pluck + 60.0, 100.0)
     g.tally.sandwiches += 1
     g.say(.Eat, g.bunny.at, 0.9)
 }
@@ -266,7 +266,6 @@ fn Game.step_air(mut g: Game, dir: m.V3, push: f32, dt: f32) {
     b.at.y += b.vel.y * dt
     g.bunny = b
     g.slide(b.vel.scale(dt))
-    if b.vel.y < 0.0 && g.stomp() { return }
 
     let b = g.bunny
     let floor = g.top_at(b.at, false, b.at.y - b.vel.y * dt + 0.3)
@@ -286,64 +285,50 @@ fn Game.step_air(mut g: Game, dir: m.V3, push: f32, dt: f32) {
     }
 }
 
-/// Coming down on a fox's head puts it out, whatever it was doing.
-fn Game.stomp(mut g: Game) -> bool {
-    let b = g.bunny
-    for i: u64 in 0..g.nfoxes.to_u64() {
-        let f = g.foxes[i]
-        if f.up() && b.at.flat_dist(f.at) < 0.6 && b.at.y < 1.9 && b.at.y > 0.8 && b.hop_from > -1.0 {
-            g.knock_out(i, b.at.sub(m.heading(b.yaw)))
-            g.bunny.vel = m.v3(b.vel.x * 0.4, 5.0, b.vel.z * 0.4)
-            g.bunny.air_t = 0.0
-            return true
-        }
-    }
-    false
-}
-
-fn Game.kick(mut g: Game) {
+/// Pollen sends a calm fox to sleep. One in full chase only sneezes.
+fn Game.puff(mut g: Game) {
     let b = g.bunny
     let ahead = m.heading(b.yaw)
-    let best: i32 = -1
-    let near: f32 = 1.55
+    let from = b.at.add(ahead.scale(0.4)).add(m.v3(0.0, 0.95, 0.0))
+    g.say(.Puff, b.at, 0.9)
+    for _: u64 in 0..14 {
+        let vel = ahead.scale(g.rng.span(0.8, 2.6)).add(m.v3(g.rng.span(-0.6, 0.6), g.rng.span(0.3, 1.0), g.rng.span(-0.6, 0.6)))
+        let span = g.rng.span(0.6, 1.2)
+        g.emit(Bit { kind: .Pollen, at: from, vel, age: 0.0, span, color: 0xffe0a0d0 })
+    }
     for i: u64 in 0..g.nfoxes.to_u64() {
         let f = g.foxes[i]
         let d = f.at.sub(b.at)
         let dist = f.at.flat_dist(b.at)
-        if f.up() && dist < near && (d.x * ahead.x + d.z * ahead.z) > dist * 0.35 {
-            near = dist
-            best = i.to_i32()
+        if f.up() && dist < 1.8 && d.x * ahead.x + d.z * ahead.z > dist * 0.3 {
+            if f.mind == .Chase || f.mind == .Sneezing {
+                f.mind = .Sneezing
+                f.act = .Startle
+                g.say(.Sneeze, f.at, 1.0)
+            } else {
+                f.lull(50.0)
+                g.tally.naps += 1
+                g.say(.FoxYawn, f.at, 0.9)
+                g.say(.LieDown, f.at, 0.6)
+            }
+            f.t = 0.0
+            f.act_t = 0.0
+            g.foxes[i] = f
         }
     }
-    if best < 0 {
-        g.say(.KickMiss, b.at, 0.6)
-        return
-    }
-    let i = best.to_u64()
-    g.bunny.yaw = m.yaw_of(g.foxes[i].at.sub(b.at))
-    g.knock_out(i, b.at)
 }
 
-fn Game.knock_out(mut g: Game, i: u64, from: m.V3) {
-    let f = g.foxes[i]
-    let ready = f.mind == .Chase
-    f.mind = .Asleep
-    f.t = 0.0
-    f.nap = if ready { 9.0 } else { 50.0 }
-    f.aware = 0.0
-    f.sees = false
-    f.found = false
-    f.act = .Kicked
-    f.act_t = 0.0
-    f.yaw = m.yaw_of(f.at.sub(from))
-    g.foxes[i] = f
-    g.tally.kicks += 1
-    g.say(.KickHit, f.at, 1.0)
-    g.say(.Body, f.at, 0.7)
-    g.noise(f.at, 2.5)
-    g.burst(.Star, f.at.add(m.v3(0.0, 1.5, 0.0)), 7, 2.0, 0xff80f0ff)
-    g.shake = std.f32.max(g.shake, 0.3)
-    g.slow = std.f32.max(g.slow, 0.09)
+fn Game.give(mut g: Game) {
+    for i: u64 in 0..g.baits.len() {
+        if g.baits[i].life <= 0.0 {
+            let b = g.bunny
+            g.baits[i] = Bait { at: b.at.add(m.heading(b.yaw).scale(0.45)), life: 1.0 }
+            g.bunny.sandwiches -= 1
+            g.bunny.start(.Pick)
+            g.say(.GiveSandwich, b.at, 0.7)
+            return
+        }
+    }
 }
 
 @repr(C, u8) @derive(Copy, Eq)

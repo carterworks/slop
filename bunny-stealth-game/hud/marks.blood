@@ -63,7 +63,10 @@ fn speck(mut g: gfx.Gfx, b: sim.Bit, seed: f32) {
             let up = m.v3(0.0, sn, 0.0).add(g.cam.fwd.scale(cs)).scale(0.085 * m.clamp01(left * 4.0))
             card(mut g, LEAF, b.at, side, up, half(b.color, 1.0), SOLID)
         }
-        .Star => facing(mut g, STAR, b.at, 0.17 * (0.5 + left * 0.5), b.age * 7.0 + seed, half(b.color, 0.6 + left * 0.6), SOLID),
+        .Pollen => {
+            facing(mut g, PUFF, b.at, 0.05 + t * 0.17, seed + t, half(b.color, left * 0.5), GLOW)
+            facing(mut g, STAR, b.at.add(m.v3(0.0, t * 0.12, 0.0)), 0.035, seed, half(b.color, 0.4 + left), GLOW)
+        }
         .Spark => streak(mut g, b.at, b.at.sub(b.vel.scale(0.045)), 0.016, half(b.color, left * 1.6)),
         .Glass => {
             let (sn, cs) = std.f32.sin_cos(b.age * 14.0 + seed)
@@ -124,7 +127,6 @@ const STEP: f32 = 0.016667
 
 fn throw_arc(mut g: gfx.Gfx, s: sim.Game) {
     let shot = sim.Flying {
-        kind: .Pebble,
         at: s.bunny.at.add(m.v3(0.0, 1.0, 0.0)),
         vel: sim.throw_velocity(s.cam_yaw, s.cam_pitch),
         life: 4.0,
@@ -176,13 +178,6 @@ fn leap_arc(mut g: gfx.Gfx, s: sim.Game) {
         let z = m.v3(at.x, at.y, at.z + vel.z * STEP)
         if s.fits(z, false) { at = z } else { vel.z = 0.0 }
         if vel.y < 0.0 {
-            for k: u64 in 0..s.nfoxes.to_u64() {
-                let f = s.foxes[k]
-                if f.up() && at.flat_dist(f.at) < 0.6 && at.y < 1.9 && at.y > 0.8 {
-                    target(mut g, m.v3(f.at.x, 1.85, f.at.z), 0.45, s.time, 0xff3060ff)
-                    return
-                }
-            }
             let floor = s.top_at(at, false, at.y - vel.y * STEP + 0.3)
             if at.y <= floor {
                 target(mut g, m.v3(at.x, floor, at.z), 0.42, s.time, 0xffa0f0d0)

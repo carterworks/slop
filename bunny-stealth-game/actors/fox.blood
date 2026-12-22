@@ -1,7 +1,7 @@
 namespace cast
 
 @repr(C, u8) @derive(Copy, Eq)
-pub enum FoxMove { Idle, Walk, Run, Look, Aim, Shoot, Radio, Startle, Kicked, Asleep, Wake, Dragged }
+pub enum FoxMove { Idle, Walk, Run, Look, Ready, Swing, Radio, Startle, Doze, Asleep, Wake, Dragged }
 
 pub const RIFLE: u64 = 23
 

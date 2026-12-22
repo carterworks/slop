@@ -113,14 +113,14 @@ priv fn Game.dash(mut g: Game) -> Input {
     Input { move_x: d.x, move_y: d.z, held, hit: if tick { ACT } else { 0 }, ..NO_INPUT }
 }
 
-test "a bunny that cannot be hurt can rush every mission to its end" {
+test "a bunny that never tires can rush every mission to its end" {
     for mission: u32 in 0..MISSIONS {
         let g = BLANK
         g.load(mission)
         while g.ending == .Playing && g.time < 400.0 {
             g.nstings = 0
             g.cam_yaw = 0.0
-            g.bunny.life = 100.0
+            g.bunny.pluck = 100.0
             let input = g.dash()
             g.step(input, 1.0 / 30.0)
         }

@@ -1,0 +1,178 @@
+namespace snd
+
+const VOICES: u64 = 48
+/// Music plays on the first voices and effects on the rest, so neither can starve the other.
+const MUSIC_VOICES: u64 = 24
+
+@repr(C) @derive(Copy)
+pub struct Synth {
+    pub tables: [f32; 49152]
+    pub strings: [f32; 20480]
+    pub voices: [Voice; 48]
+    pub hall: Hall
+    pub score: Score
+    pub night: Night
+    pub rng: Rng
+    pub rate: f32
+    pub dt: f32
+    pub next_string: u32
+    /// How loud, where and how high the cue being built plays.
+    pub shot: Shot
+    pub duck: f32
+    pub duck_goal: f32
+    pub duck_hold: f32
+    /// What stolen voices were putting out, faded instead of cut.
+    pub click_left: f32
+    pub click_right: f32
+    pub held_left: [f32; 32]
+    pub held_right: [f32; 32]
+    pub held_peak: f32
+    pub squeeze: f32
+    pub drift_left: f32
+    pub drift_right: f32
+}
+
+@repr(C) @derive(Copy)
+pub struct Shot { pub gain: f32, pub pan: f32, pub pitch: f32 }
+
+pub fn Synth.init(mut s: Synth, rate: f32) {
+    s.rate = rate
+    s.dt = 32.0 / rate
+    s.squeeze = 1.0
+    s.duck = 1.0
+    s.duck_goal = 1.0
+    s.seed(0x2545f491)
+    bake_waves(mut s.tables)
+}
+
+pub fn Synth.seed(mut s: Synth, seed: u32) { s.rng.bits = seed | 1 }
+
+fn Synth.claim(mut s: Synth, first: u64, end: u64) -> u64 {
+    let best = first
+    let lowest: f32 = 1000000.0
+    for i in first..end {
+        let v = s.voices[i]
+        if v.stage is .Off { return i }
+        let worth = (v.left + v.right) * (if v.wait > 0.0 { 1.0 } else { v.level }) - v.age * 0.02
+        if worth < lowest {
+            lowest = worth
+            best = i
+        }
+    }
+    s.click_left += s.voices[best].last * s.voices[best].left
+    s.click_right += s.voices[best].last * s.voices[best].right
+    best
+}
+
+fn Synth.launch(mut s: Synth, i: u64, p: Patch, wait: f32, dry: f32, wet: f32) {
+    let rate = s.rate
+    if p.source is .Plucked {
+        for k in 0u64..VOICES {
+            if s.voices[k].p.source is .Plucked && s.voices[k].string == s.next_string && !(s.voices[k].stage is .Off) {
+                s.click_left += s.voices[k].last * s.voices[k].left
+                s.click_right += s.voices[k].last * s.voices[k].right
+                s.voices[k].stage = .Off
+            }
+        }
+        s.voices[i].string = s.next_string
+        s.next_string = (s.next_string + 1) % 10
+    }
+    s.voices[i].start(p, wait, s.dt, dry, wet, mut s.rng)
+    if p.source is .Plucked {
+        let from = s.voices[i].string.to_u64() * STRING_LEN
+        s.voices[i].pluck(mut s.strings[from..from + STRING_LEN], rate, mut s.rng)
+    }
+}
+
+/// Plays one layer of the current cue. Far-off cues lose less of their echo than of themselves.
+pub fn Synth.hit(mut s: Synth, wait: f32, p: Patch) {
+    let shot = s.shot
+    let i = s.claim(MUSIC_VOICES, VOICES)
+    let q = Patch {
+        hz: p.hz * shot.pitch,
+        hz_end: p.hz_end * shot.pitch,
+        cut: p.cut * shot.pitch,
+        cut_end: p.cut_end * shot.pitch,
+        pan: std.f32.clamp(p.pan * 0.6 + shot.pan, -1.0, 1.0),
+        ..p
+    }
+    s.launch(i, q, wait, shot.gain, std.f32.pow(shot.gain, 0.7))
+}
+
+pub fn Synth.hush_music(mut s: Synth, release: f32) {
+    for i in 0u64..MUSIC_VOICES { s.voices[i].let_go(release, s.dt) }
+}
+
+/// Drops the music to `level` for `hold` seconds, then lets it swell back.
+pub fn Synth.make_room(mut s: Synth, level: f32, hold: f32) {
+    s.duck_goal = level
+    s.duck_hold = hold
+}
+
+fn Synth.block(mut s: Synth, mut left: [f32], mut right: [f32]) {
+    let l: [f32; 32] = [0.0; 32]
+    let r: [f32; 32] = [0.0; 32]
+    let wet_l: [f32; 32] = [0.0; 32]
+    let wet_r: [f32; 32] = [0.0; 32]
+    let dt = s.dt
+    s.conduct()
+
+    let duck = s.duck
+    s.duck_hold -= dt
+    if s.duck_hold < 0.0 { s.duck_goal = 1.0 }
+    s.duck += (s.duck_goal - s.duck) * std.f32.min(dt * (if s.duck_goal < s.duck { 120.0 } else { 2.5 }), 1.0)
+
+    for i in 0u64..VOICES {
+        if s.voices[i].stage is .Off { continue }
+        let music = i < MUSIC_VOICES
+        let from = s.voices[i].string.to_u64() * STRING_LEN
+        s.voices[i].render(
+            s.tables, mut s.strings[from..from + STRING_LEN], mut s.rng, s.rate,
+            if music { duck } else { 1.0 }, if music { s.duck } else { 1.0 },
+            mut l, mut r, mut wet_l, mut wet_r,
+        )
+    }
+    s.night.render(s.tables, mut s.rng, s.rate, mut l, mut r)
+    s.hall.run(mut wet_l, mut wet_r)
+
+    let peak: f32 = 0.0
+    for i in 0u64..BLOCK {
+        s.click_left *= 0.985
+        s.click_right *= 0.985
+        let x = l[i] + wet_l[i] + s.click_left
+        let y = r[i] + wet_r[i] + s.click_right
+        s.drift_left += (x - s.drift_left) * 0.002
+        s.drift_right += (y - s.drift_right) * 0.002
+        l[i] = ((x - s.drift_left) * 4096.0).round() / 4096.0
+        r[i] = ((y - s.drift_right) * 4096.0).round() / 4096.0
+        peak = std.f32.max(peak, std.f32.max(l[i].abs(), r[i].abs()))
+    }
+
+    // The block that leaves now waited one block, so the gain can slide down before a peak arrives.
+    let need = std.f32.min(limit(s.held_peak), limit(peak))
+    let goal = std.f32.min(need, s.squeeze + (1.0 - s.squeeze) * std.f32.min(dt * 7.0, 1.0))
+    let gain = s.squeeze
+    let slope = (goal - gain) / 32.0
+    for i in 0u64..BLOCK {
+        gain += slope
+        left[i] = s.held_left[i] * gain
+        right[i] = s.held_right[i] * gain
+        s.held_left[i] = l[i]
+        s.held_right[i] = r[i]
+    }
+    s.squeeze = goal
+    s.held_peak = peak
+}
+
+const CEILING: f32 = 0.89
+
+fn limit(peak: f32) -> f32 { if peak > CEILING { CEILING / peak } else { 1.0 } }
+
+/// Both sides must hold a whole number of blocks.
+pub fn Synth.render(mut s: Synth, mut left: [f32], mut right: [f32]) {
+    let at: u64 = 0
+    while at + BLOCK <= left.len() {
+        s.block(mut left[at..at + BLOCK], mut right[at..at + BLOCK])
+        at += BLOCK
+    }
+}

@@ -5,8 +5,21 @@ const HURRY: f32 = 2.3
 const SPRINT: f32 = 4.5
 const TORCH_REACH: f32 = 8.0
 const TORCH_HALF: f32 = 0.36
+const NET_REACH: f32 = 1.75
 
-pub fn Fox.up(f: Fox) -> bool { f.mind != .Asleep && f.mind != .Waking }
+pub fn Fox.up(f: Fox) -> bool { f.mind != .Dozing && f.mind != .Asleep && f.mind != .Waking }
+
+pub fn Fox.lull(mut f: Fox, nap: f32) {
+    f.mind = .Dozing
+    f.act = .Doze
+    f.act_t = 0.0
+    f.t = 0.0
+    f.nap = nap
+    f.aware = 0.0
+    f.sees = false
+    f.found = false
+}
+
 pub fn Fox.eye(f: Fox) -> m.V3 { f.at.add(m.v3(0.0, 1.6, 0.0)) }
 pub fn Fox.gaze(f: Fox) -> f32 { f.yaw + f.look }
 
@@ -49,6 +62,7 @@ fn Game.sight(g: Game, f: Fox) -> f32 {
     let half = if d < 2.5 { 1.35f32 } else { 0.92 }
     if d > range || g.ending == .Won || off_axis(f.at, f.gaze(), g.bunny.at) > half { return 0.0 }
     let sharp = if g.phase == .Hidden { 1.0f32 } else if g.phase == .Caution { 1.35 } else { 3.0 }
+    let sharp = if f.mind == .Munching { 0.3 } else { sharp }
     g.exposure(f.eye(), d) * m.mix(3.6, 0.5, d / range) * sharp
 }
 
@@ -142,7 +156,7 @@ pub fn Game.step_fox(mut g: Game, i: u64, dt: f32) {
     let rate = g.sight(f)
     f.sees = rate > 0.12
     if f.sees { f.shown = g.bunny.at }
-    let calm = f.mind == .Patrol || f.mind == .Curious || f.mind == .Investigate || f.mind == .Search
+    let calm = f.mind == .Patrol || f.mind == .Curious || f.mind == .Investigate || f.mind == .Search || f.mind == .Munching
     if calm {
         f.aware = m.clamp01(f.aware + (if rate > 0.02 { rate } else { -0.25 }) * dt)
         g.foxes[i] = f
@@ -168,7 +182,7 @@ pub fn Game.step_fox(mut g: Game, i: u64, dt: f32) {
         .Investigate => {
             let speed = if f.trail >= 0 { HURRY } else { 1.7f32 }
             if g.walk(mut f, f.goal, speed, dt) || f.t > 14.0 {
-                if !g.follow_trail(mut f) { f.think(.Search) }
+                if f.bait >= 0 { g.sit_down_to(mut f) } else if !g.follow_trail(mut f) { f.think(.Search) }
             }
         }
         .Search => {
@@ -195,6 +209,23 @@ pub fn Game.step_fox(mut g: Game, i: u64, dt: f32) {
                 return
             }
         }
+        .Munching => {
+            Game.halt(mut f, dt)
+            f.start(.Look)
+            let i = f.bait.to_u64()
+            g.baits[i].life = std.f32.max(g.baits[i].life - dt / 5.0, 0.0)
+            if (f.t / 0.8).floor() != ((f.t - dt) / 0.8).floor() { g.say(.Munch, f.at, 0.6) }
+            if g.baits[i].life <= 0.0 {
+                f.bait = -1
+                f.lull(75.0)
+                g.tally.naps += 1
+                g.say(.FoxYawn, f.at, 0.9)
+            }
+        }
+        .Sneezing => {
+            Game.halt(mut f, dt)
+            if f.t > 1.6 { if g.phase == .Alert { f.think(.Chase) } else { f.think(.Search) } }
+        }
         .Chase => g.chase(mut f, dt),
         _ => {}
     }
@@ -220,8 +251,14 @@ fn Game.step_sleeper(mut g: Game, i: u64, mut f: Fox, dt: f32) {
         }
         return
     }
+    if f.mind == .Dozing {
+        if f.act_t > 1.6 {
+            f.think(.Asleep)
+            f.start(.Asleep)
+        }
+        return
+    }
     let held = g.bunny.drag == i.to_i32()
-    if f.act == .Kicked && f.act_t > 0.9 { f.start(.Asleep) }
     if f.act == .Asleep && (f.act_t / 2.6).floor() != ((f.act_t - dt) / 2.6).floor() { g.say(.Snore, f.at, 0.45) }
     f.nap -= dt
     if f.nap <= 0.0 && !held {
@@ -254,6 +291,15 @@ fn Game.notice(mut g: Game, i: u64) {
         }
     }
     if f.mind != .Patrol { return }
+    for j: u64 in 0..g.baits.len() {
+        let s = g.baits[j]
+        let d = f.at.flat_dist(s.at)
+        if s.life >= 1.0 && (d < 4.5 || d < 9.0 && off_axis(f.at, f.gaze(), s.at) < 0.8 && g.plain_to_see(f, s.at, d)) {
+            g.make_curious(i, s.at)
+            g.foxes[i].bait = j.to_i32()
+            return
+        }
+    }
     let first = if g.npetals > 48 { g.npetals - 48 } else { 0 }
     for s: u32 in first..g.npetals {
         let p = g.petals[(s % 48).to_u64()]
@@ -325,29 +371,69 @@ fn Game.chase(mut g: Game, mut f: Fox, dt: f32) {
         return
     }
     f.reload -= dt
-    let d = f.at.flat_dist(b.at)
+    if f.act == .Swing && f.act_t < 0.95 {
+        Game.halt(mut f, dt)
+        if f.act_t - dt < 0.28 && f.act_t >= 0.28 {
+            let gap = f.at.flat_dist(b.at)
+            if gap < NET_REACH && b.at.y < 1.2 && (gap < 0.6 || off_axis(f.at, f.yaw, b.at) < 0.5) { g.net(f.at) }
+        } else if f.act_t < 0.16 {
+            f.turn_to(b.at, 9.0, dt)
+        }
+        return
+    }
     if f.sees && g.ending == .Playing {
         g.last_seen = b.at
         g.any_sees = true
-        if d < 8.0 {
+        if f.at.flat_dist(b.at) < NET_REACH && f.reload <= 0.0 && off_axis(f.at, f.yaw, b.at) < 0.6 {
+            f.start(.Swing)
+            f.reload = 1.5
+            g.say(.NetSwing, f.at, 0.9)
+            return
+        }
+        if f.at.flat_dist(b.at) < 1.0 {
             Game.halt(mut f, dt)
-            f.turn_to(b.at, 8.0, dt)
-            if f.act != .Aim && f.act != .Shoot { f.start(.Aim) }
-            if f.act == .Shoot && f.act_t > 0.3 { f.start(.Aim) }
-            if f.act == .Aim && f.act_t > 0.55 && f.reload <= 0.0 && off_axis(f.at, f.yaw, b.at) < 0.2 {
-                f.start(.Shoot)
-                f.reload = g.rng.span(0.9, 1.5)
-                let from = f.at.add(m.v3(0.0, 1.25, 0.0)).add(m.heading(f.yaw).scale(0.7))
-                let lead = b.chest().add(b.vel.scale(d / 15.0 * 0.55))
-                let sway = m.v3(g.rng.span(-0.3, 0.3), g.rng.span(-0.1, 0.2), g.rng.span(-0.3, 0.3))
-                g.launch(Flying { kind: .Dart, at: from, vel: lead.add(sway).sub(from).norm().scale(15.0), life: 1.6 })
-                g.say(.Dart, f.at, 0.9)
-            }
+            f.turn_to(b.at, 9.0, dt)
+            f.start(.Ready)
             return
         }
     }
     if g.walk(mut f, g.last_seen, SPRINT, dt) {
         f.start(.Look)
         f.look = std.f32.sin(f.t * 3.0) * 1.0
+    }
+}
+
+fn Game.sit_down_to(mut g: Game, mut f: Fox) {
+    let i = f.bait.to_u64()
+    if g.baits[i].life > 0.0 && g.baits[i].at.flat_dist(f.at) < 1.2 {
+        f.think(.Munching)
+    } else {
+        f.bait = -1
+        f.think(.Search)
+    }
+}
+
+/// The bunny always wriggles out until its pluck is gone.
+fn Game.net(mut g: Game, from: m.V3) {
+    if g.ending != .Playing || g.bunny.netted_t < 1.5 { return }
+    g.bunny.pluck -= 34.0
+    g.bunny.netted_t = 0.0
+    g.bunny.drag = -1
+    g.tally.nets += 1
+    g.shake = std.f32.max(g.shake, 0.15)
+    g.say(.NetCatch, g.bunny.at, 1.0)
+    if g.bunny.pluck <= 0.0 && g.bunny.sandwiches > 0 { g.eat() }
+    if g.bunny.pluck <= 0.0 {
+        g.bunny.pluck = 0.0
+        g.bunny.start(.Caught)
+        g.ending = .Caught
+        g.say(.Caught, g.bunny.at, 1.0)
+        return
+    }
+    g.say(.Wriggle, g.bunny.at, 0.9)
+    if g.bunny.grounded {
+        g.bunny.start(.Wriggle)
+        let away = g.bunny.at.sub(from).norm()
+        g.bunny.vel = m.v3(away.x, 0.0, away.z).scale(9.0)
     }
 }

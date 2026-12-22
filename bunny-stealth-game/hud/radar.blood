@@ -91,7 +91,7 @@ fn dial_goal(mut g: gfx.Gfx, d: Dial, p: m.V3, color: u32, hollow: bool) {
 fn mind_color(mind: sim.Mind) -> u32 {
     match mind {
         .Curious | .Investigate | .Search => WARY,
-        .Startled | .Radio | .Chase => FURIOUS,
+        .Startled | .Radio | .Chase | .Sneezing => FURIOUS,
         _ => CALM,
     }
 }
@@ -173,6 +173,12 @@ fn Hud.radar(mut h: Hud, mut g: gfx.Gfx, s: sim.Game) {
     for i: u64 in 0..s.nblooms.to_u64() {
         let b = s.blooms[i]
         if !b.taken { dial_goal(mut g, d, b.at, scene.FLOWERS[b.color.to_u64()], false) }
+    }
+    for b in s.baits {
+        if b.life > 0.0 {
+            let (x, y) = d.put(b.at)
+            dial_blob(mut g, x, y, 1, 0xffa0d0f0)
+        }
     }
     if s.exit_open && std.f32.rem_euclid(h.time, 0.6) < 0.4 { dial_goal(mut g, d, s.exit, 0xffffffff, true) }
     for i: u64 in 0..s.nfoxes.to_u64() {

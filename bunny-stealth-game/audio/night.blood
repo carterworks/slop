@@ -1,0 +1,81 @@
+namespace snd
+
+/// Crickets and wind under the garden scenes.
+@repr(C) @derive(Copy)
+pub struct Night {
+    pub level: f32
+    pub goal: f32
+    pub crickets: [Cricket; 3]
+    pub gust: f32
+    pub gust_goal: f32
+    pub gust_left: f32
+    pub wind_left: Pole2
+    pub wind_right: Pole2
+}
+
+@repr(C) @derive(Copy)
+pub struct Cricket { pub phase: f32, pub amp: f32, pub rest: f32, pub pulse: f32, pub pulses: u32, pub volume: f32 }
+
+const CRICKET_HZ: [f32; 3] = [4310.0, 4720.0, 3890.0]
+const CRICKET_PAN: [f32; 3] = [0.18, 0.86, 0.6]
+const CRICKET_GAP: [f32; 3] = [0.62, 0.93, 1.7]
+const CRICKET_GAIN: [f32; 3] = [0.011, 0.008, 0.005]
+const PULSE_TIME: f32 = 0.034
+
+fn Night.render(mut n: Night, tables: [f32], mut rng: Rng, rate: f32, mut left: [f32; 32], mut right: [f32; 32]) {
+    let dt = 32.0 / rate
+    n.level += (n.goal - n.level) * dt * 0.7
+    if n.level < 0.0005 && n.goal == 0.0 {
+        n.level = 0.0
+        return
+    }
+
+    n.gust_left -= dt
+    if n.gust_left <= 0.0 {
+        n.gust_left = 2.0 + rng.unit() * 5.0
+        n.gust_goal = rng.unit()
+    }
+    n.gust += (n.gust_goal - n.gust) * dt * 0.5
+    let howl = tuned(230.0 + 320.0 * n.gust, 1.1, rate)
+    let hiss = tuned(270.0 + 380.0 * n.gust, 1.1, rate)
+    let force = (0.012 + 0.05 * n.gust * n.gust) * n.level
+    for i in 0u64..BLOCK {
+        left[i] += force * n.wind_left.band(howl, rng.swing())
+        right[i] += force * n.wind_right.band(hiss, rng.swing())
+    }
+
+    for k in 0u64..3 {
+        let c = n.crickets[k]
+        let from = c.amp
+        let goal: f32 = 0.0
+        if c.pulses > 0 {
+            c.pulse += dt
+            if c.pulse > PULSE_TIME {
+                c.pulse = 0.0
+                c.pulses -= 1
+            }
+            let swell = std.f32.sin(std.f32.PI * std.f32.min(c.pulse / PULSE_TIME, 1.0))
+            goal = if c.pulses > 0 { swell * swell * c.volume } else { 0.0 }
+        } else {
+            c.rest -= dt
+            if c.rest <= 0.0 {
+                c.pulses = 3 + rng.below(2)
+                c.pulse = 0.0
+                c.volume = 0.5 + 0.5 * rng.unit()
+                c.rest = CRICKET_GAP[k] * (0.9 + 0.2 * rng.unit()) + (if rng.chance(0.06) { 5.0 } else { 0.0 })
+            }
+        }
+        let gain = CRICKET_GAIN[k] * n.level
+        let pace = CRICKET_HZ[k] / rate
+        for i in 0u64..BLOCK {
+            let amp = from + (goal - from) * i.to_f32() / 32.0
+            let x = gain * amp * look_up(tables, 0, c.phase)
+            left[i] += x * (1.0 - CRICKET_PAN[k])
+            right[i] += x * CRICKET_PAN[k]
+            c.phase += pace
+        }
+        c.phase = wrap(c.phase)
+        c.amp = goal
+        n.crickets[k] = c
+    }
+}

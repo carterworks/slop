@@ -31,8 +31,8 @@ pub const FRESH: Hud = Hud {
 pub fn Hud.draw(mut h: Hud, mut g: gfx.Gfx, s: sim.Game, dt: f32) {
     h.time += dt
     let b = s.bunny
-    if b.life > h.ghost { h.ghost = b.life }
-    if b.hurt_t > 0.45 { h.ghost = m.toward(h.ghost, b.life, dt * 45.0) }
+    if b.pluck > h.ghost { h.ghost = b.pluck }
+    if b.netted_t > 0.45 { h.ghost = m.toward(h.ghost, b.pluck, dt * 45.0) }
     if b.goggles { lens(mut g) }
     h.watch(mut g, s, dt)
     h.prompt(mut g, s, dt)
@@ -44,12 +44,12 @@ pub fn Hud.draw(mut h: Hud, mut g: gfx.Gfx, s: sim.Game, dt: f32) {
 
 fn Hud.vitals(h: Hud, mut g: gfx.Gfx, s: sim.Game) {
     let b = s.bunny
-    let hit = b.hurt_t < 0.3
+    let hit = b.netted_t < 0.3
     let jolt: i32 = if hit { (h.time * 60.0).to_i32() % 3 - 1 } else { 0 }
     let x = 14 + jolt
     g.label("PLUCK", x, 12, 1, if hit { 0xffffffff } else { PALE })
     g.rect(x - 1, 21, 104, 9, INK, 0.75)
-    let full = m.clamp(b.life, 0.0, 100.0)
+    let full = m.clamp(b.pluck, 0.0, 100.0)
     let weak = full <= 30.0 && std.f32.rem_euclid(h.time, 0.5) < 0.25
     let live = (full * 1.02).ceil().to_i32()
     let ghost = (h.ghost * 1.02).ceil().to_i32()

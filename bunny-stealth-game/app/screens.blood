@@ -170,8 +170,8 @@ fn App.open(mut a: App, scene: Scene) {
 
 fn grade(t: sim.Tally, par: f32) -> u32 {
     let faults = std.num.min(t.alerts, 3)
-    if t.hits > 0 { faults += 1 }
-    if t.hits > 3 { faults += 1 }
+    if t.nets > 0 { faults += 1 }
+    if t.nets > 3 { faults += 1 }
     if t.time > par { faults += 1 }
     if t.time > par * 2.0 { faults += 1 }
     5 - std.num.min(faults, 4)
@@ -353,7 +353,7 @@ fn App.results(mut a: App, input: sim.Input, dt: f32) {
     let tally = a.game.tally
     a.head("MISSION", 41.0, 32.0, SOFT)
     let _ = a.gfx.number(a.desk.mission + 1, 2, 148, 33, 2, 0xffffffff)
-    let counts: [u32; 5] = [0, tally.alerts, tally.hits, tally.kicks, tally.sandwiches]
+    let counts: [u32; 5] = [0, tally.alerts, tally.nets, tally.naps, tally.sandwiches]
     for i: u64 in 0..5 {
         let y = 66 + i.to_i32() * 20
         if t > 0.35 + i.to_f32() * 0.2 {
@@ -606,9 +606,9 @@ fn plot(p: m.V3, left: i32, foot: i32, size: i32) -> (i32, i32) {
 }
 
 test "a clean run under par is an S, and faults cost one letter each" {
-    let clean = sim.Tally { time: 60.0, alerts: 0, kicks: 4, hits: 0, sandwiches: 1 }
+    let clean = sim.Tally { time: 60.0, alerts: 0, naps: 4, nets: 0, sandwiches: 1 }
     assert grade(clean, 90.0) == 5
     assert grade(sim.Tally { time: 91.0, ..clean }, 90.0) == 4
-    assert grade(sim.Tally { alerts: 1, hits: 1, ..clean }, 90.0) == 3
-    assert grade(sim.Tally { time: 500.0, alerts: 9, hits: 9, ..clean }, 90.0) == 1
+    assert grade(sim.Tally { alerts: 1, nets: 1, ..clean }, 90.0) == 3
+    assert grade(sim.Tally { time: 500.0, alerts: 9, nets: 9, ..clean }, 90.0) == 1
 }
