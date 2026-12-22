@@ -102,18 +102,25 @@ fn dial_map(mut g: gfx.Gfx, s: sim.Game, d: Dial, wary: bool) {
     let bright: u32 = if wary { 0xff50b8d0 } else { 0xff90d860 }
     let low: u32 = if wary { 0xff12323a } else { 0xff223c1a }
     let above: [u8; 84] = [0; 84]
+    let shelf: [f32; 84] = [0.0; 84]
     for row: i32 in 0..SIDE {
         let inset = gfx.corner_inset(row, SIDE, 9)
         let left: u8 = 0
+        let beside: f32 = 0.0
         for col: i32 in inset..SIDE - inset {
             let dx = (col - SIDE / 2).to_f32() / METRE
             let dy = (SIDE / 2 - row).to_f32() / METRE
             let x = (d.mid.x + d.right.x * dx + d.ahead.x * dy).floor().to_i32()
             let z = (d.mid.z + d.right.z * dx + d.ahead.z * dy).floor().to_i32()
             let cell = s.level.cell(x, z)
-            let h = if cell == .Void { 0.0 } else { s.tall(x, z, false) }
+            let h = if cell == .Void { 0.0 } else { s.block(x, z, false) }
+            let ground = gfx.blend(ground, solid, m.clamp01(s.level.ground(x, z) * 0.34))
             let kind: u8 = if cell == .Void { 0 } else if cell == .Burrow { 5 } else if h > 1.5 { 4 } else if h > 0.0 { 3 } else if cell == .Tall { 2 } else { 1 }
             let edge = col > inset && left != kind && (left == 4 || kind == 4) || above[col.to_u64()] != kind && row > 0 && (above[col.to_u64()] == 4 || kind == 4)
+            let height = if cell == .Void || kind == 4 { shelf[col.to_u64()] } else { s.level.ground(x, z) }
+            let ledge = col > inset && (beside - height).abs() > 0.3 || row > 0 && (shelf[col.to_u64()] - height).abs() > 0.3
+            beside = height
+            shelf[col.to_u64()] = height
             left = kind
             above[col.to_u64()] = kind
             let px = RADAR_X + col
@@ -121,6 +128,8 @@ fn dial_map(mut g: gfx.Gfx, s: sim.Game, d: Dial, wary: bool) {
             let checker = (x + z * 3 + px + py) & 1 == 0
             if edge {
                 g.tint(px, py, bright, 0.75)
+            } else if ledge && kind != 0 && kind != 4 {
+                g.tint(px, py, solid, 0.85)
             } else {
                 match kind {
                     0 => g.tint(px, py, 0xff000000, 0.72),

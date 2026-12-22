@@ -105,3 +105,22 @@ test "a net wears the bunny down until it is caught" {
     g.wait(30.0, 0)
     assert g.ending == .Caught && g.tally.nets == 3
 }
+
+/// Hops at a fox that has its back turned, from ground `rise` quarter metres above it.
+priv fn hop_at_fox(rise: u8) -> Game {
+    let g = lawn(3.0, false)
+    g.foxes[0].post_yaw = WEST
+    g.foxes[0].yaw = WEST
+    for z: u64 in 1..5 { for x: u64 in 4..23 { g.level.rise[z * 64 + x] = rise } }
+    g.spawn(5.0, 2.0, WEST)
+    for i: u64 in 0..90 {
+        g.nstings = 0
+        g.step(Input { move_y: 1.0, held: if i < 4 { LEAP } else { 0 }, ..NO_INPUT }, STEP)
+    }
+    g
+}
+
+test "a bunny can only bounce a fox to sleep from higher ground" {
+    assert hop_at_fox(5).tally.naps == 1
+    assert hop_at_fox(0).tally.naps == 0
+}

@@ -1,23 +1,30 @@
 namespace sim
 
-/// Cells the bunny can get to, crawling through burrows and hopping over anything knee-high.
-priv fn Game.bunny_flood(mut g: Game) {
+/// Whether a bunny can hop from one cell onto a neighbour. Burrows leave no headroom for a leap.
+priv fn Game.hops(g: Game, x: i32, z: i32, nx: i32, nz: i32) -> bool {
+    let climb = g.tall(nx, nz, true) - g.tall(x, z, true)
+    let tight = g.level.cell(x, z) == .Burrow || g.level.cell(nx, nz) == .Burrow
+    climb <= if tight { STRIDE_UP } else { 1.25 }
+}
+
+/// Counts hops from `start` to every cell, or from every cell back to it.
+priv fn Game.bunny_flood(mut g: Game, start: m.V3, back: bool) {
     for i: u64 in 0..4096 { g.reach[i] = FAR }
     let head: u64 = 0
     let tail: u64 = 1
-    let start = slot(g.bunny.at.x.to_i32(), g.bunny.at.z.to_i32())
-    g.queue[0] = start.to_u16()
-    g.reach[start] = 0
+    let first = slot(start.x.to_i32(), start.z.to_i32())
+    g.queue[0] = first.to_u16()
+    g.reach[first] = 0
     while head < tail {
         let at = g.queue[head].to_i32()
         head += 1
+        let (x, z) = (at % 64, at / 64)
         for i: u64 in 0..4 {
-            let (dx, dz) = DIRS[i]
-            let x = at % 64 + dx
-            let z = at / 64 + dz
-            if g.tall(x, z, true) < 1.0 && g.reach[slot(x, z)] == FAR {
-                g.reach[slot(x, z)] = g.reach[at.to_u64()] + 1
-                g.queue[tail] = slot(x, z).to_u16()
+            let (nx, nz) = (x + DIRS[i].0, z + DIRS[i].1)
+            if g.level.cell(nx, nz) == .Void || g.reach[slot(nx, nz)] != FAR { continue }
+            if if back { g.hops(nx, nz, x, z) } else { g.hops(x, z, nx, nz) } {
+                g.reach[slot(nx, nz)] = g.reach[at.to_u64()] + 1
+                g.queue[tail] = slot(nx, nz).to_u16()
                 tail += 1
             }
         }
@@ -35,7 +42,7 @@ test "every mission can be finished, and its foxes can walk their rounds" {
     for mission: u32 in 0..MISSIONS {
         let g = BLANK
         g.load(mission)
-        g.bunny_flood()
+        g.bunny_flood(g.bunny.at, false)
         for i: u64 in 0..g.nblooms.to_u64() { assert g.gets_near(g.blooms[i].at) }
         for i: u64 in 0..g.nvases.to_u64() {
             assert g.gets_near(g.vases[i].at)
@@ -50,7 +57,7 @@ test "every mission can be finished, and its foxes can walk their rounds" {
             for k: u64 in 0..f.stops.to_u64() {
                 let a = f.route[k]
                 let b = f.route[(k + 1) % f.stops.to_u64()]
-                assert g.tall_at(a) <= 0.0 && g.flood(b, a)
+                assert g.steps_to(a, a) && g.flood(b, a)
             }
         }
     }
@@ -89,23 +96,21 @@ priv fn Game.errand(g: Game) -> m.V3 {
 priv fn Game.dash(mut g: Game) -> Input {
     let me = g.bunny.at
     let to = g.errand()
-    let real = g.bunny.at
-    g.bunny.at = to
-    g.bunny_flood()
-    g.bunny.at = real
+    g.bunny_flood(to, true)
     let x = me.x.floor().to_i32()
     let z = me.z.floor().to_i32()
     let best = FAR
-    let aim = to
+    let aim = m.v3(to.x, 0.0, to.z)
     for i: u64 in 0..4 {
         let (dx, dz) = DIRS[i]
-        if g.tall(x + dx, z + dz, true) < 1.0 && g.reach[slot(x + dx, z + dz)] < best {
+        if g.hops(x, z, x + dx, z + dz) && g.reach[slot(x + dx, z + dz)] < best {
             best = g.reach[slot(x + dx, z + dz)]
             aim = m.v3((x + dx).to_f32() + 0.5, 0.0, (z + dz).to_f32() + 0.5)
         }
     }
     let middle = m.v3(x.to_f32() + 0.5, 0.0, z.to_f32() + 0.5)
-    let d = aim.sub(me).norm().add(middle.sub(me).scale(0.6))
+    let feet = m.v3(me.x, 0.0, me.z)
+    let d = aim.sub(feet).norm().add(middle.sub(feet).scale(0.6))
     let crawl = g.level.cell_at(aim) == .Burrow || g.level.cell_at(me) == .Burrow
     let hop = g.tall_at(aim) > me.y + 0.3 && !crawl
     let tick = (g.time * 6.0).to_u64() % 2 == 0

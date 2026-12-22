@@ -180,6 +180,7 @@ pub struct Game {
     pub cam_pull: f32
     pub cam_lift: f32
     pub cam_side: f32
+    pub cam_y: f32
     pub cam: gfx.Cam
     pub shake: f32
     pub slow: f32
@@ -239,7 +240,7 @@ pub const BLANK: Game = Game {
     phase: .Hidden, phase_t: 0.0,
     last_seen: m.ZERO, seen_t: 0.0, any_sees: false,
     ending: .Playing, ending_t: 0.0,
-    cam_yaw: 0.0, cam_pitch: 0.36, cam_dist: 3.5, cam_pull: 3.5, cam_lift: 0.0, cam_side: 0.0, cam: gfx.CAM0,
+    cam_yaw: 0.0, cam_pitch: 0.36, cam_dist: 3.5, cam_pull: 3.5, cam_lift: 0.0, cam_side: 0.0, cam_y: 0.0, cam: gfx.CAM0,
     shake: 0.0, slow: 0.0, time: 0.0, par: 120.0,
     tally: TALLY0,
     relight: false, broken: m.ZERO,

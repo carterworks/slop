@@ -175,35 +175,59 @@
     audio?.volume(0)
   })
 
-  const pad = { held: 0, was: 0, x: 0, y: 0, lookX: 0, lookY: 0 }
+  const pad = { index: -1, held: 0, was: 0, x: 0, y: 0, lookX: 0, lookY: 0 }
   const DEAD = 0.18
+  const stick = (x = 0, y = 0) => {
+    const far = Math.hypot(x, y)
+    if (far <= DEAD) return [0, 0, 0]
+    const reach = Math.min((far - DEAD) / (1 - DEAD), 1)
+    return [x / far, y / far, reach]
+  }
+  // Firefox on Linux leaves many pads unmapped, in the kernel's order: triggers and the d-pad are axes.
+  function layout(p) {
+    const pressed = (i) => p.buttons[i]?.pressed === true || p.buttons[i]?.value > 0.35
+    if (p.mapping === "standard") return { pressed, axes: p.axes }
+    const [x, y, lt, rx, ry, rt, across, along] = p.axes
+    const swapped = { 6: lt > 0, 7: rt > 0, 8: pressed(6), 9: pressed(7), 12: along < -0.5, 13: along > 0.5, 14: across < -0.5, 15: across > 0.5 }
+    return { pressed: (i) => (i in swapped ? swapped[i] : pressed(i)), axes: [x, y, rx, ry] }
+  }
   function readPad() {
     pad.was = pad.held
     pad.held = pad.x = pad.y = pad.lookX = pad.lookY = 0
     for (const p of navigator.getGamepads?.() ?? []) {
-      if (!p?.connected || p.mapping !== "standard") continue
-      for (let i = 0; i < BUTTONS.length; i++) if (p.buttons[i]?.pressed || p.buttons[i]?.value > 0.35) pad.held |= BUTTONS[i]
-      const [x, y, rx, ry] = p.axes
-      const left = Math.hypot(x, y)
-      if (left > DEAD) {
-        const k = Math.min((left - DEAD) / (1 - DEAD), 1) / left
-        pad.x = x * k
-        pad.y = -y * k
-      }
-      const right = Math.hypot(rx, ry)
-      if (right > DEAD) {
-        const reach = Math.min((right - DEAD) / (1 - DEAD), 1)
-        pad.lookX = (rx / right) * reach * reach
-        pad.lookY = (ry / right) * reach * reach
-      }
-      if (scene !== PLAY) {
-        if (p.buttons[12]?.pressed) pad.y = 1
-        if (p.buttons[13]?.pressed) pad.y = -1
-      }
-      if (pad.held || left > 0.4 || right > 0.4) usingPad = true
-      if (pad.held & ~pad.was) wake()
+      if (!p?.connected || (p.mapping !== "standard" && p.axes.length < 8)) continue
+      const { pressed, axes } = layout(p)
+      let held = 0
+      for (let i = 0; i < BUTTONS.length; i++) if (pressed(i)) held |= BUTTONS[i]
+      const [x, y, left] = stick(axes[0], axes[1])
+      const [rx, ry, right] = stick(axes[2], axes[3])
+      const across = scene === PLAY ? 0 : pressed(15) - pressed(14)
+      const along = scene === PLAY ? 0 : pressed(12) - pressed(13)
+      if (!held && !left && !right && !across && !along) continue
+      pad.index = p.index
+      pad.held = held
+      pad.x = across || x * left
+      pad.y = along || -y * left
+      pad.lookX = rx * right * right
+      pad.lookY = ry * right * right
+      if (held || across || along || left > 0.3 || right > 0.3) usingPad = true
+      if (held & ~pad.was) wake()
       return
     }
+  }
+  addEventListener("gamepaddisconnected", (e) => {
+    if (e.gamepad.index === pad.index && usingPad) rest()
+  })
+
+  let jolt = 0
+  function rumble() {
+    const was = jolt
+    jolt = blood.app_jolt(app)
+    if (!usingPad || jolt < was + 0.04) return
+    const strength = Math.min(jolt * 4, 1)
+    navigator.getGamepads()[pad.index]?.vibrationActuator
+      ?.playEffect?.("dual-rumble", { duration: 90 + 200 * strength, strongMagnitude: strength, weakMagnitude: strength / 2 })
+      ?.catch(() => {})
   }
 
   const key = (a, b) => (down.has(a) || down.has(b) ? 1 : 0)
@@ -224,6 +248,7 @@
     lookX = lookY = zoom = 0
     blood.app_frame(app, dt)
     if (memory !== blood.memory.buffer) bind()
+    rumble()
     screen.putImageData(picture, 0, 0)
 
     const count = blood.app_sounds(app, soundsAt, SOUNDS * 4)
