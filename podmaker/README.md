@@ -30,7 +30,7 @@ docker run -d \
   -v podmaker-data:/data \
   -e PUBLIC_BASE_URL="http://localhost:8080" \
   -e PODCAST_TITLE="My Private Podcast" \
-  ghcr.io/carterworks/podmaker:latest
+  ghcr.io/carterworks/slop/podmaker:latest
 ```
 
 Open <http://localhost:8080>. You start with a single feed; use **New feed** in
@@ -279,9 +279,9 @@ often; rebuild or pull a fresh image if downloads start failing.
 
 ## Deployment / CI
 
-[`.github/workflows/docker.yml`](.github/workflows/docker.yml) runs tests, then
-builds the image and pushes it to `ghcr.io/<owner>/<repo>` on pushes to `main`
-and on `v*` tags. Pull requests build the image without pushing. A weekly
+[`.github/workflows/podmaker.yml`](../.github/workflows/podmaker.yml) runs tests, then
+builds the image and pushes it to `ghcr.io/<owner>/<repo>/podmaker` on pushes to
+`main` that change this folder and on `podmaker-v*` tags. Pull requests build the image without pushing. A weekly
 scheduled build picks up new yt-dlp releases.
 
 The workflow builds for the runner's architecture (linux/amd64). To publish

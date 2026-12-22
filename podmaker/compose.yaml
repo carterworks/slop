@@ -1,6 +1,6 @@
 services:
   podmaker:
-    image: ghcr.io/carterworks/podmaker:latest
+    image: ghcr.io/carterworks/slop/podmaker:latest
     container_name: podmaker
     restart: unless-stopped
     ports:

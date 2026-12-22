@@ -1,10 +1,12 @@
-name: Docker
+name: podmaker
 
 on:
   push:
     branches: [main]
-    tags: ["v*"]
+    tags: ["podmaker-v*"]
+    paths: ["podmaker/**", ".github/workflows/podmaker.yml"]
   pull_request:
+    paths: ["podmaker/**", ".github/workflows/podmaker.yml"]
   workflow_dispatch:
   schedule:
     # Rebuild weekly so the image picks up the latest yt-dlp release.
@@ -17,12 +19,16 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: podmaker
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version-file: go.mod
+          go-version-file: podmaker/go.mod
           cache: true
+          cache-dependency-path: podmaker/go.mod
       - run: go test ./...
       - run: go vet ./...
 
@@ -33,7 +39,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - id: image
-        run: echo "name=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+        run: echo "name=ghcr.io/${GITHUB_REPOSITORY,,}/podmaker" >> "$GITHUB_OUTPUT"
 
       - uses: docker/setup-buildx-action@v3
 
@@ -51,14 +57,14 @@ jobs:
           tags: |
             type=ref,event=branch
             type=ref,event=pr
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
+            type=match,pattern=podmaker-v(\d+\.\d+\.\d+),group=1
+            type=match,pattern=podmaker-v(\d+\.\d+),group=1
             type=sha
             type=raw,value=latest,enable={{is_default_branch}}
 
       - uses: docker/build-push-action@v6
         with:
-          context: .
+          context: podmaker
           push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
