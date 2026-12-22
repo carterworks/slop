@@ -104,6 +104,7 @@ fn Game.spot(mut g: Game, i: u64) {
     g.foxes[i].start(.Startle)
     g.foxes[i].shown = g.bunny.at
     g.say(.Spotted, g.bunny.at, 1.0)
+    g.shake = std.f32.max(g.shake, 0.22)
     g.slow = 0.4
 }
 

@@ -51,6 +51,8 @@ fn App.play(mut a: App, input: sim.Input, dt: f32) {
     a.game.nstings
 }
 
+@export("app_jolt") pub fn app_jolt(a: App) -> f32 { if a.desk.scene == .Play { a.game.shake } else { 0.0 } }
+
 @export("app_mood") pub fn app_mood(a: App) -> u32 {
     let mood: snd.Mood = match a.game.ending {
         _ if a.desk.scene == .Title || a.desk.scene == .Select => .Title,

@@ -56,7 +56,7 @@ function stage([eye, target, out, ...rest]) {
   png(out, [game.pixels()])
 }
 
-const keys = { space: 1, shift: 2, e: 4, f: 8, aim: 16, q: 32, v: 64, r: 128, c: 256 }
+const keys = { space: 1, shift: 2, e: 4, f: 8, aim: 16, q: 32, v: 64, r: 128, c: 256, g: 512 }
 
 /// `turn:0.5` turns the camera by that many radians over the step.
 export function perform(game, script, each) {
