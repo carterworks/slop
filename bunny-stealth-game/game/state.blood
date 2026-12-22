@@ -188,7 +188,7 @@ pub struct Game {
     pub par: f32
     pub tally: Tally
     pub relight: bool
-    pub broken: m.V3
+    pub broken: lv.Lamp
     pub rng: m.Rng
     pub stuff: [u8; 4096]
     pub reach: [u16; 4096]
@@ -243,7 +243,7 @@ pub const BLANK: Game = Game {
     cam_yaw: 0.0, cam_pitch: 0.36, cam_dist: 3.5, cam_pull: 3.5, cam_lift: 0.0, cam_side: 0.0, cam_y: 0.0, cam: gfx.CAM0,
     shake: 0.0, slow: 0.0, time: 0.0, par: 120.0,
     tally: TALLY0,
-    relight: false, broken: m.ZERO,
+    relight: false, broken: lv.NO_LAMP,
     rng: m.Rng { s: 7 },
     stuff: [0; 4096], reach: [0; 4096], queue: [0; 4096],
 }

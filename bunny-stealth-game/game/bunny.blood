@@ -446,7 +446,6 @@ fn Game.step_touch(mut g: Game, input: Input) {
     }
     if g.exit_open && b.at.flat_dist(g.exit) < 0.9 && b.at.level_with(g.exit) && g.ending == .Playing {
         g.ending = .Won
-        g.say(.Rank, b.at, 1.0)
     }
 }
 

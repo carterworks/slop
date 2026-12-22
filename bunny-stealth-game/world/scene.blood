@@ -176,16 +176,16 @@ fn build_shades(mut g: gfx.Gfx, mut pen: gfx.Pen, l: lv.Level, x0: i32, z0: i32)
     }
 }
 
-/// Bakes lamp and moon light into the loaded geometry again, after a lamp changes.
-pub fn Kit.relight(k: Kit, mut g: gfx.Gfx, l: lv.Level) {
+fn Kit.relight(k: Kit, mut g: gfx.Gfx, l: lv.Level) {
     for i: u64 in k.base_verts.to_u64()..g.nverts.to_u64() { relight_vert(mut g.verts[i], l) }
 }
 
-/// The same, for the vertices a lamp at `at` can touch.
+/// Bakes light again into the loaded geometry that a lamp at `at` can touch, after it changes.
 pub fn Kit.relight_near(k: Kit, mut g: gfx.Gfx, l: lv.Level, at: m.V3, reach: f32) {
+    let far = reach + 0.2
     for i: u64 in k.base_verts.to_u64()..g.nverts.to_u64() {
         let d = g.verts[i].p.sub(at)
-        if d.dot(d) < reach * reach { relight_vert(mut g.verts[i], l) }
+        if d.dot(d) < far * far { relight_vert(mut g.verts[i], l) }
     }
 }
 

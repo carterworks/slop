@@ -38,7 +38,7 @@ fn Game.step_pebble(mut g: Game, mut s: Flying, struck: bool) {
         if lamp.on && lamp.at.sub(s.at).len() < 0.55 {
             g.level.lamps[i].on = false
             g.relight = true
-            g.broken = lamp.at
+            g.broken = lamp
             s.life = 0.0
             g.say(.LampBreak, lamp.at, 1.0)
             g.burst(.Glass, lamp.at, 14, 2.0, 0xffc0f0ff)

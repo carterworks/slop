@@ -32,7 +32,7 @@ fn App.play(mut a: App, input: sim.Input, dt: f32) {
     a.game.step(input, dt)
     if a.game.relight {
         a.game.relight = false
-        a.kit.relight(mut a.gfx, a.game.level)
+        a.kit.relight_near(mut a.gfx, a.game.level, a.game.broken.at, a.game.broken.reach)
     }
 }
 
