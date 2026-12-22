@@ -1,0 +1,284 @@
+/* Stage skin: the --stage-* properties are read by GameStage.module.css. */
+.skin {
+  --stage-font: "Gelasio", Georgia, serif;
+  --hud-bg: #0c0a2a;
+  --hud-ink: #ffd23a;
+  --accent: #d9a520;
+  --card-bg: #1a1450;
+  --card-ink: #fff;
+  border-color: #3a2600;
+}
+
+/* Scoreboard: dot-matrix readouts in a brass frame. */
+.hud {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: clamp(4px, 1.2cqi, 8px);
+  padding: clamp(4px, 1.2cqi, 8px);
+  background: linear-gradient(#d9a520, #8a5a08);
+  border-bottom: 3px solid #3a2600;
+}
+
+.cell {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  min-width: 0;
+  padding: 2px 4px 3px;
+  background: #050505;
+  border: 2px solid #3a2600;
+  border-radius: 4px;
+  box-shadow: inset 0 0 10px rgb(0 0 0 / 0.9);
+}
+
+.label {
+  font-family: "Gelasio", Georgia, serif;
+  font-weight: 700;
+  font-size: clamp(8px, 1.7cqi, 11px);
+  letter-spacing: 0.12em;
+  color: #d9a520;
+  line-height: 1.1;
+}
+
+.digits {
+  font-family: "VT323", monospace;
+  font-size: clamp(20px, 5.2cqi, 34px);
+  line-height: 0.95;
+  color: #ff9a1f;
+  text-shadow: 0 0 6px rgb(255 140 0 / 0.8);
+}
+
+.digits[data-low] {
+  color: #ff3b3b;
+  text-shadow: 0 0 6px rgb(255 40 40 / 0.9);
+}
+
+.strikes {
+  display: flex;
+  gap: 3px;
+  height: clamp(20px, 5.2cqi, 32px);
+  align-items: center;
+}
+
+.strike {
+  width: clamp(7px, 1.8cqi, 12px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: radial-gradient(circle at 40% 35%, #fff, #3bff6a 45%, #0a8a2a);
+  box-shadow: 0 0 5px rgb(60 255 100 / 0.8);
+}
+
+.strike[data-used] {
+  background: radial-gradient(circle at 40% 35%, #ff8a8a, #d40d1e 45%, #5a0008);
+  box-shadow: none;
+}
+
+/* Title card and game over share the spotlight backdrop. */
+.title,
+.over {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(6px, 1.8cqi, 14px);
+  padding: 14px;
+  overflow: hidden;
+  text-align: center;
+  color: #fff;
+  background:
+    radial-gradient(ellipse 60% 55% at 50% 45%, rgb(255 236 170 / 0.3), transparent 70%),
+    linear-gradient(#0c0a2a, #2a1f6b);
+}
+
+.over {
+  background:
+    radial-gradient(ellipse 60% 55% at 50% 45%, rgb(255 236 170 / 0.3), transparent 70%),
+    rgb(12 10 42 / 0.94);
+}
+
+.rays {
+  position: absolute;
+  inset: -50%;
+  background: repeating-conic-gradient(
+    from 0deg at 50% 50%,
+    rgb(255 210 58 / 0.1) 0 8deg,
+    transparent 8deg 16deg
+  );
+  pointer-events: none;
+}
+
+.title > :not(.rays),
+.over > :not(.rays) {
+  position: relative;
+}
+
+.logo {
+  display: grid;
+  margin: 0;
+  padding: 6px clamp(16px, 5cqi, 34px) 10px;
+  font-weight: 700;
+  font-style: italic;
+  line-height: 1;
+  background: radial-gradient(ellipse at 50% 30%, #2c58e8, #0a1a66 80%);
+  border: 4px solid #d9a520;
+  border-radius: 50% / 40%;
+  box-shadow:
+    0 0 0 3px #3a2600,
+    0 0 0 7px #ffd23a,
+    0 0 30px rgb(255 210 58 / 0.6);
+}
+
+.logoSmall {
+  font-size: clamp(16px, 4.4cqi, 28px);
+  color: #fff;
+  text-shadow: 0 2px 0 #000;
+}
+
+.logoBig {
+  font-size: clamp(30px, 9.5cqi, 64px);
+  color: #ffd23a;
+  text-shadow:
+    0 2px 0 #b98a10,
+    0 4px 0 #3a2600,
+    0 6px 10px rgb(0 0 0 / 0.6);
+}
+
+.tagline {
+  margin: 0;
+  font-style: italic;
+  font-size: clamp(13px, 2.8cqi, 17px);
+  color: #ffd23a;
+}
+
+.rules {
+  margin: 0;
+  max-width: 38ch;
+  font-family: "VT323", monospace;
+  font-size: clamp(16px, 3.4cqi, 22px);
+  line-height: 1.1;
+  color: #cfe0ff;
+}
+
+@media (pointer: coarse) {
+  .keysHint {
+    display: none;
+  }
+}
+
+.bigButton {
+  min-height: 48px;
+  padding: 8px 30px;
+  font-family: "Gelasio", Georgia, serif;
+  font-weight: 700;
+  font-size: clamp(16px, 3.6cqi, 22px);
+  letter-spacing: 0.06em;
+  color: #fff;
+  background: radial-gradient(ellipse at 50% 25%, #ff5a5a, #c40d1e 60%, #6a0010);
+  border: 3px solid #ffd23a;
+  border-radius: 999px;
+  box-shadow:
+    inset 0 2px 0 rgb(255 255 255 / 0.4),
+    0 4px 0 #5a0008,
+    0 0 16px rgb(255 60 60 / 0.5);
+  cursor: pointer;
+}
+
+.bigButton:hover {
+  filter: brightness(1.15);
+}
+
+.bigButton:active {
+  box-shadow:
+    inset 0 2px 0 rgb(0 0 0 / 0.3),
+    0 1px 0 #5a0008;
+  @media (prefers-reduced-motion: no-preference) {
+    transform: translateY(3px);
+  }
+}
+
+.bigButton:focus-visible {
+  outline: 3px solid #fff6c8;
+  outline-offset: 4px;
+}
+
+.credit {
+  margin: 0;
+  font-family: "VT323", monospace;
+  font-size: 14px;
+  color: #8a90c8;
+}
+
+.overTitle {
+  margin: 0;
+  font-style: italic;
+  font-size: clamp(24px, 7cqi, 46px);
+  line-height: 1.1;
+  color: #ffd23a;
+  text-shadow:
+    0 3px 0 #3a2600,
+    0 0 18px rgb(255 210 58 / 0.5);
+}
+
+.overLine {
+  margin: 0;
+  font-style: italic;
+  font-size: clamp(13px, 2.8cqi, 17px);
+}
+
+/* The giant novelty check every game show hands out. */
+.check {
+  display: grid;
+  justify-items: center;
+  min-width: min(84%, 340px);
+  margin: 0;
+  padding: 8px 20px 10px;
+  color: #10305a;
+  background:
+    repeating-linear-gradient(0deg, transparent 0 7px, rgb(16 48 90 / 0.07) 7px 8px),
+    linear-gradient(#e6f4ea, #c9e6d2);
+  border: 3px solid #10305a;
+  border-radius: 4px;
+  box-shadow:
+    inset 0 0 0 4px #e6f4ea,
+    inset 0 0 0 6px #5a8a6a,
+    0 6px 14px rgb(0 0 0 / 0.5);
+  rotate: -2deg;
+}
+
+.checkPay {
+  font-family: "VT323", monospace;
+  font-size: clamp(14px, 2.8cqi, 18px);
+  letter-spacing: 0.08em;
+}
+
+.checkAmount {
+  font-family: "Gelasio", Georgia, serif;
+  font-weight: 700;
+  font-style: italic;
+  font-size: clamp(38px, 11cqi, 72px);
+  line-height: 1.05;
+  color: #0a5a2a;
+}
+
+.thumb {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  background:
+    radial-gradient(ellipse 50% 80% at 50% 0%, rgb(255 236 170 / 0.45), transparent 70%),
+    linear-gradient(#0c0a2a, #2a1f6b);
+}
+
+.thumbSum {
+  padding: 4px 14px;
+  background: radial-gradient(ellipse at 50% 40%, #1d3fbf, #0a1a66 75%);
+  border: 4px solid #d9a520;
+  border-radius: 8px;
+  box-shadow: 0 0 0 2px #3a2600;
+  color: #fff;
+  font-family: "Gelasio", Georgia, serif;
+  font-size: 28px;
+  font-weight: 700;
+}

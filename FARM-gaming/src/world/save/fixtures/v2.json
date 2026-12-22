@@ -1,0 +1,1288 @@
+{
+ "fresh": {
+  "version": 2,
+  "seq": 0,
+  "profile": null,
+  "browser": {
+   "tabs": [
+    {
+     "id": 1,
+     "history": [
+      "http://start.wayfarer/"
+     ],
+     "index": 0
+    }
+   ],
+   "activeTabId": 1,
+   "nextTabId": 2,
+   "panel": "none"
+  }
+ },
+ "signed": {
+  "version": 2,
+  "seq": 6,
+  "profile": {
+   "user": {
+    "username": "tess_2006",
+    "displayName": "Tess",
+    "password": "hunter22",
+    "createdAt": 1147546861000
+   },
+   "signedIn": true,
+   "mail": [
+    {
+     "id": 5,
+     "template": "mom_fwd",
+     "params": {},
+     "receivedAt": 1147547044000,
+     "read": false,
+     "folder": "inbox"
+    },
+    {
+     "id": 4,
+     "template": "spam_ram",
+     "params": {},
+     "receivedAt": 1147546983000,
+     "read": false,
+     "folder": "spam"
+    },
+    {
+     "id": 3,
+     "template": "spam_bux",
+     "params": {},
+     "receivedAt": 1147546922000,
+     "read": false,
+     "folder": "inbox"
+    },
+    {
+     "id": 2,
+     "template": "welcome_omnivore",
+     "params": {
+      "name": "Tess"
+     },
+     "receivedAt": 1147546861000,
+     "read": false,
+     "folder": "inbox"
+    },
+    {
+     "id": 1,
+     "template": "welcome_bank",
+     "params": {
+      "last4": "0204"
+     },
+     "receivedAt": 1147546861000,
+     "read": true,
+     "folder": "inbox"
+    }
+   ],
+   "bank": {
+    "accountNumber": "6600860204",
+    "cardNumber": "4002020448466082",
+    "cardExpiry": "09/09",
+    "cardCvv": "028",
+    "balance": 100,
+    "transactions": [
+     {
+      "id": 1,
+      "at": 1147546861000,
+      "description": "WELCOME BONUS - THANK YOU FOR BANKING WITH US",
+      "amount": 100,
+      "balanceAfter": 100
+     }
+    ]
+   },
+   "bux": null,
+   "farm": null,
+   "story": {
+    "flags": {
+     "signedUp": 1147546861000,
+     "buxSpamSent": 1147546922000
+    },
+    "queue": [
+     {
+      "template": "spam_duke",
+      "params": {},
+      "deliverAt": 1147547161000
+     }
+    ]
+   },
+   "wonAt": null,
+   "admin": {
+    "noAds": false,
+    "noBrenda": false,
+    "comicSans": false,
+    "noChainLetters": false
+   }
+  },
+  "browser": {
+   "tabs": [
+    {
+     "id": 1,
+     "history": [
+      "http://start.wayfarer/",
+      "http://search.fetch.com/"
+     ],
+     "index": 1
+    },
+    {
+     "id": 2,
+     "history": [
+      "https://mail.omnivore.com/"
+     ],
+     "index": 0
+    }
+   ],
+   "activeTabId": 2,
+   "nextTabId": 3,
+   "panel": "none"
+  }
+ },
+ "member": {
+  "version": 2,
+  "seq": 11,
+  "profile": {
+   "user": {
+    "username": "tess_2006",
+    "displayName": "Tess",
+    "password": "hunter22",
+    "createdAt": 1147546861000
+   },
+   "signedIn": true,
+   "mail": [
+    {
+     "id": 8,
+     "template": "omnivore_friends",
+     "params": {
+      "name": "Tess"
+     },
+     "receivedAt": 1147547166000,
+     "read": false,
+     "folder": "inbox"
+    },
+    {
+     "id": 7,
+     "template": "spam_duke",
+     "params": {},
+     "receivedAt": 1147547166000,
+     "read": false,
+     "folder": "spam"
+    },
+    {
+     "id": 6,
+     "template": "bux_welcome",
+     "params": {
+      "name": "Tess"
+     },
+     "receivedAt": 1147547105000,
+     "read": false,
+     "folder": "inbox"
+    },
+    {
+     "id": 5,
+     "template": "mom_fwd",
+     "params": {},
+     "receivedAt": 1147547044000,
+     "read": false,
+     "folder": "inbox"
+    },
+    {
+     "id": 4,
+     "template": "spam_ram",
+     "params": {},
+     "receivedAt": 1147546983000,
+     "read": false,
+     "folder": "spam"
+    },
+    {
+     "id": 3,
+     "template": "spam_bux",
+     "params": {},
+     "receivedAt": 1147546922000,
+     "read": false,
+     "folder": "inbox"
+    },
+    {
+     "id": 2,
+     "template": "welcome_omnivore",
+     "params": {
+      "name": "Tess"
+     },
+     "receivedAt": 1147546861000,
+     "read": false,
+     "folder": "inbox"
+    },
+    {
+     "id": 1,
+     "template": "welcome_bank",
+     "params": {
+      "last4": "0204"
+     },
+     "receivedAt": 1147546861000,
+     "read": true,
+     "folder": "inbox"
+    }
+   ],
+   "bank": {
+    "accountNumber": "6600860204",
+    "cardNumber": "4002020448466082",
+    "cardExpiry": "09/09",
+    "cardCvv": "028",
+    "balance": 100,
+    "transactions": [
+     {
+      "id": 1,
+      "at": 1147546861000,
+      "description": "WELCOME BONUS - THANK YOU FOR BANKING WITH US",
+      "amount": 100,
+      "balanceAfter": 100
+     }
+    ]
+   },
+   "bux": {
+    "joinedAt": 1147547105000,
+    "balance": 430,
+    "lifetime": 430,
+    "gamesPlayed": 1,
+    "botGamesPlayed": 0,
+    "best": {
+     "math": 600
+    },
+    "bankLinked": true,
+    "cashedOut": 0,
+    "cashouts": 0,
+    "captcha": {
+     "status": "clear",
+     "botGamesSinceCheck": 0
+    }
+   },
+   "farm": null,
+   "story": {
+    "flags": {
+     "signedUp": 1147546861000,
+     "buxSpamSent": 1147546922000,
+     "joinedBux": 1147547105000
+    },
+    "queue": []
+   },
+   "wonAt": null,
+   "admin": {
+    "noAds": false,
+    "noBrenda": false,
+    "comicSans": false,
+    "noChainLetters": false
+   }
+  },
+  "browser": {
+   "tabs": [
+    {
+     "id": 1,
+     "history": [
+      "http://start.wayfarer/",
+      "http://search.fetch.com/"
+     ],
+     "index": 1
+    },
+    {
+     "id": 2,
+     "history": [
+      "https://mail.omnivore.com/"
+     ],
+     "index": 0
+    }
+   ],
+   "activeTabId": 2,
+   "nextTabId": 3,
+   "panel": "none"
+  }
+ },
+ "farmer": {
+  "version": 2,
+  "seq": 86,
+  "profile": {
+   "user": {
+    "username": "tess_2006",
+    "displayName": "Tess",
+    "password": "hunter22",
+    "createdAt": 1147546861000
+   },
+   "signedIn": true,
+   "mail": [
+    {
+     "id": 16,
+     "template": "bank_purchase",
+     "params": {
+      "amount": "$39.99",
+      "merchant": "B0TFARM DIGITAL GOODS",
+      "balance": "$173.07"
+     },
+     "receivedAt": 1147551375000,
+     "read": false,
+     "folder": "inbox"
+    },
+    {
+     "id": 15,
+     "template": "farm_receipt",
+     "params": {
+      "order": "10098",
+      "item": "Extra Bot Slot (level 1)",
+      "amount": "$39.99",
+      "note": "installed automatically. no restart needed. we are professionals"
+     },
+     "receivedAt": 1147551375000,
+     "read": false,
+     "folder": "inbox"
+    },
+    {
+     "id": 14,
+     "template": "farm_quickstart",
+     "params": {},
+     "receivedAt": 1147551314000,
+     "read": false,
+     "folder": "inbox"
+    },
+    {
+     "id": 13,
+     "template": "spam_duke_2",
+     "params": {
+      "balance": "$226.05",
+      "last4": "0204"
+     },
+     "receivedAt": 1147551253000,
+     "read": false,
+     "folder": "spam"
+    },
+    {
+     "id": 12,
+     "template": "spam_farm",
+     "params": {},
+     "receivedAt": 1147551253000,
+     "read": false,
+     "folder": "inbox"
+    },
+    {
+     "id": 11,
+     "template": "bank_purchase",
+     "params": {
+      "amount": "$12.99",
+      "merchant": "B0TFARM DIGITAL GOODS",
+      "balance": "$213.06"
+     },
+     "receivedAt": 1147551253000,
+     "read": false,
+     "folder": "inbox"
+    },
+    {
+     "id": 10,
+     "template": "farm_receipt",
+     "params": {
+      "order": "10063",
+      "item": "FARMhand Lite v0.9b",
+      "amount": "$12.99",
+      "note": "click DOWNLOAD on the shop page to install. ur browser will ask if u trust us. u do"
+     },
+     "receivedAt": 1147551253000,
+     "read": false,
+     "folder": "inbox"
+    },
+    {
+     "id": 9,
+     "template": "bank_deposit",
+     "params": {
+      "amount": "$225.05",
+      "source": "BUXBONANZA PAYOUTS LLC",
+      "balance": "$226.05"
+     },
+     "receivedAt": 1147551192000,
+     "read": false,
+     "folder": "inbox"
+    },
+    {
+     "id": 8,
+     "template": "omnivore_friends",
+     "params": {
+      "name": "Tess"
+     },
+     "receivedAt": 1147547166000,
+     "read": false,
+     "folder": "inbox"
+    },
+    {
+     "id": 7,
+     "template": "spam_duke",
+     "params": {},
+     "receivedAt": 1147547166000,
+     "read": false,
+     "folder": "spam"
+    },
+    {
+     "id": 6,
+     "template": "bux_welcome",
+     "params": {
+      "name": "Tess"
+     },
+     "receivedAt": 1147547105000,
+     "read": false,
+     "folder": "inbox"
+    },
+    {
+     "id": 5,
+     "template": "mom_fwd",
+     "params": {},
+     "receivedAt": 1147547044000,
+     "read": false,
+     "folder": "inbox"
+    },
+    {
+     "id": 4,
+     "template": "spam_ram",
+     "params": {},
+     "receivedAt": 1147546983000,
+     "read": false,
+     "folder": "spam"
+    },
+    {
+     "id": 3,
+     "template": "spam_bux",
+     "params": {},
+     "receivedAt": 1147546922000,
+     "read": false,
+     "folder": "inbox"
+    },
+    {
+     "id": 2,
+     "template": "welcome_omnivore",
+     "params": {
+      "name": "Tess"
+     },
+     "receivedAt": 1147546861000,
+     "read": false,
+     "folder": "inbox"
+    },
+    {
+     "id": 1,
+     "template": "welcome_bank",
+     "params": {
+      "last4": "0204"
+     },
+     "receivedAt": 1147546861000,
+     "read": true,
+     "folder": "trash"
+    }
+   ],
+   "bank": {
+    "accountNumber": "6600860204",
+    "cardNumber": "4002020448466082",
+    "cardExpiry": "09/09",
+    "cardCvv": "028",
+    "balance": 17307,
+    "transactions": [
+     {
+      "id": 4,
+      "at": 1147551375000,
+      "description": "B0TFARM DIGITAL GOODS (TOKELAU) EXTRA BOT SLOT",
+      "amount": -3999,
+      "balanceAfter": 17307
+     },
+     {
+      "id": 3,
+      "at": 1147551253000,
+      "description": "B0TFARM DIGITAL GOODS (TOKELAU) FARMHAND LITE V0.9B",
+      "amount": -1299,
+      "balanceAfter": 21306
+     },
+     {
+      "id": 2,
+      "at": 1147551192000,
+      "description": "BUXBONANZA PAYOUTS LLC",
+      "amount": 22505,
+      "balanceAfter": 22605
+     },
+     {
+      "id": 1,
+      "at": 1147546861000,
+      "description": "WELCOME BONUS - THANK YOU FOR BANKING WITH US",
+      "amount": 100,
+      "balanceAfter": 100
+     }
+    ]
+   },
+   "bux": {
+    "joinedAt": 1147547105000,
+    "balance": 0,
+    "lifetime": 25006,
+    "gamesPlayed": 65,
+    "botGamesPlayed": 0,
+    "best": {
+     "math": 1800
+    },
+    "bankLinked": true,
+    "cashedOut": 22505,
+    "cashouts": 1,
+    "captcha": {
+     "status": "clear",
+     "botGamesSinceCheck": 0
+    }
+   },
+   "farm": {
+    "licenseKey": "FARM-6884-8800-XP",
+    "installed": true,
+    "upgrades": {
+     "farmhand": 1,
+     "reflex": 0,
+     "slots": 1,
+     "turbo": 0,
+     "captcha": 0,
+     "autocash": 0,
+     "hunter2": 0
+    },
+    "slots": [
+     {
+      "game": "bonk",
+      "enabled": true
+     },
+     {
+      "game": "bonk",
+      "enabled": false
+     }
+    ],
+    "scripts": {
+     "bonk": "while (!game.view().over) await game.wait(100)"
+    }
+   },
+   "story": {
+    "flags": {
+     "signedUp": 1147546861000,
+     "buxSpamSent": 1147546922000,
+     "joinedBux": 1147547105000,
+     "firstCashout": 1147551192000,
+     "boughtFarm": 1147551253000,
+     "farmSpamSent": 1147551253000,
+     "installedFarm": 1147551314000
+    },
+    "queue": []
+   },
+   "wonAt": null,
+   "admin": {
+    "noAds": false,
+    "noBrenda": false,
+    "comicSans": false,
+    "noChainLetters": false
+   }
+  },
+  "browser": {
+   "tabs": [
+    {
+     "id": 1,
+     "history": [
+      "http://start.wayfarer/",
+      "http://search.fetch.com/"
+     ],
+     "index": 1
+    },
+    {
+     "id": 2,
+     "history": [
+      "https://mail.omnivore.com/"
+     ],
+     "index": 0
+    }
+   ],
+   "activeTabId": 2,
+   "nextTabId": 3,
+   "panel": "none"
+  }
+ },
+ "captcha": {
+  "version": 2,
+  "seq": 103,
+  "profile": {
+   "user": {
+    "username": "tess_2006",
+    "displayName": "Tess",
+    "password": "hunter22",
+    "createdAt": 1147546861000
+   },
+   "signedIn": true,
+   "mail": [
+    {
+     "id": 18,
+     "template": "bux_captcha",
+     "params": {},
+     "receivedAt": 1147552412000,
+     "read": false,
+     "folder": "inbox"
+    },
+    {
+     "id": 17,
+     "template": "brenda_suspects",
+     "params": {},
+     "receivedAt": 1147551741000,
+     "read": false,
+     "folder": "inbox"
+    },
+    {
+     "id": 16,
+     "template": "bank_purchase",
+     "params": {
+      "amount": "$39.99",
+      "merchant": "B0TFARM DIGITAL GOODS",
+      "balance": "$173.07"
+     },
+     "receivedAt": 1147551375000,
+     "read": false,
+     "folder": "inbox"
+    },
+    {
+     "id": 15,
+     "template": "farm_receipt",
+     "params": {
+      "order": "10098",
+      "item": "Extra Bot Slot (level 1)",
+      "amount": "$39.99",
+      "note": "installed automatically. no restart needed. we are professionals"
+     },
+     "receivedAt": 1147551375000,
+     "read": false,
+     "folder": "inbox"
+    },
+    {
+     "id": 14,
+     "template": "farm_quickstart",
+     "params": {},
+     "receivedAt": 1147551314000,
+     "read": false,
+     "folder": "inbox"
+    },
+    {
+     "id": 13,
+     "template": "spam_duke_2",
+     "params": {
+      "balance": "$226.05",
+      "last4": "0204"
+     },
+     "receivedAt": 1147551253000,
+     "read": false,
+     "folder": "spam"
+    },
+    {
+     "id": 12,
+     "template": "spam_farm",
+     "params": {},
+     "receivedAt": 1147551253000,
+     "read": false,
+     "folder": "inbox"
+    },
+    {
+     "id": 11,
+     "template": "bank_purchase",
+     "params": {
+      "amount": "$12.99",
+      "merchant": "B0TFARM DIGITAL GOODS",
+      "balance": "$213.06"
+     },
+     "receivedAt": 1147551253000,
+     "read": false,
+     "folder": "inbox"
+    },
+    {
+     "id": 10,
+     "template": "farm_receipt",
+     "params": {
+      "order": "10063",
+      "item": "FARMhand Lite v0.9b",
+      "amount": "$12.99",
+      "note": "click DOWNLOAD on the shop page to install. ur browser will ask if u trust us. u do"
+     },
+     "receivedAt": 1147551253000,
+     "read": false,
+     "folder": "inbox"
+    },
+    {
+     "id": 9,
+     "template": "bank_deposit",
+     "params": {
+      "amount": "$225.05",
+      "source": "BUXBONANZA PAYOUTS LLC",
+      "balance": "$226.05"
+     },
+     "receivedAt": 1147551192000,
+     "read": false,
+     "folder": "inbox"
+    },
+    {
+     "id": 8,
+     "template": "omnivore_friends",
+     "params": {
+      "name": "Tess"
+     },
+     "receivedAt": 1147547166000,
+     "read": false,
+     "folder": "inbox"
+    },
+    {
+     "id": 7,
+     "template": "spam_duke",
+     "params": {},
+     "receivedAt": 1147547166000,
+     "read": false,
+     "folder": "spam"
+    },
+    {
+     "id": 6,
+     "template": "bux_welcome",
+     "params": {
+      "name": "Tess"
+     },
+     "receivedAt": 1147547105000,
+     "read": false,
+     "folder": "inbox"
+    },
+    {
+     "id": 5,
+     "template": "mom_fwd",
+     "params": {},
+     "receivedAt": 1147547044000,
+     "read": false,
+     "folder": "inbox"
+    },
+    {
+     "id": 4,
+     "template": "spam_ram",
+     "params": {},
+     "receivedAt": 1147546983000,
+     "read": false,
+     "folder": "spam"
+    },
+    {
+     "id": 3,
+     "template": "spam_bux",
+     "params": {},
+     "receivedAt": 1147546922000,
+     "read": false,
+     "folder": "inbox"
+    },
+    {
+     "id": 2,
+     "template": "welcome_omnivore",
+     "params": {
+      "name": "Tess"
+     },
+     "receivedAt": 1147546861000,
+     "read": false,
+     "folder": "inbox"
+    },
+    {
+     "id": 1,
+     "template": "welcome_bank",
+     "params": {
+      "last4": "0204"
+     },
+     "receivedAt": 1147546861000,
+     "read": true,
+     "folder": "trash"
+    }
+   ],
+   "bank": {
+    "accountNumber": "6600860204",
+    "cardNumber": "4002020448466082",
+    "cardExpiry": "09/09",
+    "cardCvv": "028",
+    "balance": 17307,
+    "transactions": [
+     {
+      "id": 4,
+      "at": 1147551375000,
+      "description": "B0TFARM DIGITAL GOODS (TOKELAU) EXTRA BOT SLOT",
+      "amount": -3999,
+      "balanceAfter": 17307
+     },
+     {
+      "id": 3,
+      "at": 1147551253000,
+      "description": "B0TFARM DIGITAL GOODS (TOKELAU) FARMHAND LITE V0.9B",
+      "amount": -1299,
+      "balanceAfter": 21306
+     },
+     {
+      "id": 2,
+      "at": 1147551192000,
+      "description": "BUXBONANZA PAYOUTS LLC",
+      "amount": 22505,
+      "balanceAfter": 22605
+     },
+     {
+      "id": 1,
+      "at": 1147546861000,
+      "description": "WELCOME BONUS - THANK YOU FOR BANKING WITH US",
+      "amount": 100,
+      "balanceAfter": 100
+     }
+    ]
+   },
+   "bux": {
+    "joinedAt": 1147547105000,
+    "balance": 238,
+    "lifetime": 25244,
+    "gamesPlayed": 79,
+    "botGamesPlayed": 14,
+    "best": {
+     "math": 1800,
+     "bonk": 50
+    },
+    "bankLinked": true,
+    "cashedOut": 22505,
+    "cashouts": 1,
+    "captcha": {
+     "status": "required",
+     "since": 1147552412000
+    }
+   },
+   "farm": {
+    "licenseKey": "FARM-6884-8800-XP",
+    "installed": true,
+    "upgrades": {
+     "farmhand": 1,
+     "reflex": 0,
+     "slots": 1,
+     "turbo": 0,
+     "captcha": 0,
+     "autocash": 0,
+     "hunter2": 0
+    },
+    "slots": [
+     {
+      "game": "bonk",
+      "enabled": true
+     },
+     {
+      "game": "bonk",
+      "enabled": false
+     }
+    ],
+    "scripts": {
+     "bonk": "while (!game.view().over) await game.wait(100)"
+    }
+   },
+   "story": {
+    "flags": {
+     "signedUp": 1147546861000,
+     "buxSpamSent": 1147546922000,
+     "joinedBux": 1147547105000,
+     "firstCashout": 1147551192000,
+     "boughtFarm": 1147551253000,
+     "farmSpamSent": 1147551253000,
+     "installedFarm": 1147551314000,
+     "firstBotGame": 1147551619000,
+     "brendaSuspects": 1147551619000,
+     "captchaWarned": 1147552412000
+    },
+    "queue": []
+   },
+   "wonAt": null,
+   "admin": {
+    "noAds": false,
+    "noBrenda": false,
+    "comicSans": false,
+    "noChainLetters": false
+   }
+  },
+  "browser": {
+   "tabs": [
+    {
+     "id": 1,
+     "history": [
+      "http://start.wayfarer/",
+      "http://search.fetch.com/"
+     ],
+     "index": 1
+    },
+    {
+     "id": 2,
+     "history": [
+      "https://mail.omnivore.com/"
+     ],
+     "index": 0
+    }
+   ],
+   "activeTabId": 2,
+   "nextTabId": 3,
+   "panel": "none"
+  }
+ },
+ "won": {
+  "version": 2,
+  "seq": 778,
+  "profile": {
+   "user": {
+    "username": "tess_2006",
+    "displayName": "Tess",
+    "password": "hunter22",
+    "createdAt": 1147546861000
+   },
+   "signedIn": false,
+   "mail": [
+    {
+     "id": 22,
+     "template": "mom_won",
+     "params": {},
+     "receivedAt": 1147593526000,
+     "read": false,
+     "folder": "inbox"
+    },
+    {
+     "id": 21,
+     "template": "won",
+     "params": {
+      "name": "Tess"
+     },
+     "receivedAt": 1147593465000,
+     "read": false,
+     "folder": "inbox"
+    },
+    {
+     "id": 20,
+     "template": "farm_vip",
+     "params": {},
+     "receivedAt": 1147593404000,
+     "read": false,
+     "folder": "inbox"
+    },
+    {
+     "id": 19,
+     "template": "bank_purchase",
+     "params": {
+      "amount": "$1,999.99",
+      "merchant": "B0TFARM DIGITAL GOODS",
+      "balance": "$536.98"
+     },
+     "receivedAt": 1147593404000,
+     "read": false,
+     "folder": "inbox"
+    },
+    {
+     "id": 18,
+     "template": "farm_receipt",
+     "params": {
+      "order": "10119",
+      "item": "The Password To The Internet",
+      "amount": "$1,999.99",
+      "note": "u did it. i honestly didnt think anyone would. check ur inbox"
+     },
+     "receivedAt": 1147593404000,
+     "read": false,
+     "folder": "inbox"
+    },
+    {
+     "id": 17,
+     "template": "bank_deposit",
+     "params": {
+      "amount": "$2,363.90",
+      "source": "BUXBONANZA PAYOUTS LLC",
+      "balance": "$2,536.97"
+     },
+     "receivedAt": 1147593343000,
+     "read": false,
+     "folder": "inbox"
+    },
+    {
+     "id": 16,
+     "template": "bank_purchase",
+     "params": {
+      "amount": "$39.99",
+      "merchant": "B0TFARM DIGITAL GOODS",
+      "balance": "$173.07"
+     },
+     "receivedAt": 1147551375000,
+     "read": false,
+     "folder": "inbox"
+    },
+    {
+     "id": 15,
+     "template": "farm_receipt",
+     "params": {
+      "order": "10098",
+      "item": "Extra Bot Slot (level 1)",
+      "amount": "$39.99",
+      "note": "installed automatically. no restart needed. we are professionals"
+     },
+     "receivedAt": 1147551375000,
+     "read": false,
+     "folder": "inbox"
+    },
+    {
+     "id": 14,
+     "template": "farm_quickstart",
+     "params": {},
+     "receivedAt": 1147551314000,
+     "read": false,
+     "folder": "inbox"
+    },
+    {
+     "id": 13,
+     "template": "spam_duke_2",
+     "params": {
+      "balance": "$226.05",
+      "last4": "0204"
+     },
+     "receivedAt": 1147551253000,
+     "read": false,
+     "folder": "spam"
+    },
+    {
+     "id": 12,
+     "template": "spam_farm",
+     "params": {},
+     "receivedAt": 1147551253000,
+     "read": false,
+     "folder": "inbox"
+    },
+    {
+     "id": 11,
+     "template": "bank_purchase",
+     "params": {
+      "amount": "$12.99",
+      "merchant": "B0TFARM DIGITAL GOODS",
+      "balance": "$213.06"
+     },
+     "receivedAt": 1147551253000,
+     "read": false,
+     "folder": "inbox"
+    },
+    {
+     "id": 10,
+     "template": "farm_receipt",
+     "params": {
+      "order": "10063",
+      "item": "FARMhand Lite v0.9b",
+      "amount": "$12.99",
+      "note": "click DOWNLOAD on the shop page to install. ur browser will ask if u trust us. u do"
+     },
+     "receivedAt": 1147551253000,
+     "read": false,
+     "folder": "inbox"
+    },
+    {
+     "id": 9,
+     "template": "bank_deposit",
+     "params": {
+      "amount": "$225.05",
+      "source": "BUXBONANZA PAYOUTS LLC",
+      "balance": "$226.05"
+     },
+     "receivedAt": 1147551192000,
+     "read": false,
+     "folder": "inbox"
+    },
+    {
+     "id": 8,
+     "template": "omnivore_friends",
+     "params": {
+      "name": "Tess"
+     },
+     "receivedAt": 1147547166000,
+     "read": false,
+     "folder": "inbox"
+    },
+    {
+     "id": 7,
+     "template": "spam_duke",
+     "params": {},
+     "receivedAt": 1147547166000,
+     "read": false,
+     "folder": "spam"
+    },
+    {
+     "id": 6,
+     "template": "bux_welcome",
+     "params": {
+      "name": "Tess"
+     },
+     "receivedAt": 1147547105000,
+     "read": false,
+     "folder": "inbox"
+    },
+    {
+     "id": 5,
+     "template": "mom_fwd",
+     "params": {},
+     "receivedAt": 1147547044000,
+     "read": false,
+     "folder": "inbox"
+    },
+    {
+     "id": 4,
+     "template": "spam_ram",
+     "params": {},
+     "receivedAt": 1147546983000,
+     "read": false,
+     "folder": "spam"
+    },
+    {
+     "id": 3,
+     "template": "spam_bux",
+     "params": {},
+     "receivedAt": 1147546922000,
+     "read": false,
+     "folder": "inbox"
+    },
+    {
+     "id": 2,
+     "template": "welcome_omnivore",
+     "params": {
+      "name": "Tess"
+     },
+     "receivedAt": 1147546861000,
+     "read": false,
+     "folder": "inbox"
+    },
+    {
+     "id": 1,
+     "template": "welcome_bank",
+     "params": {
+      "last4": "0204"
+     },
+     "receivedAt": 1147546861000,
+     "read": true,
+     "folder": "trash"
+    }
+   ],
+   "bank": {
+    "accountNumber": "6600860204",
+    "cardNumber": "4002020448466082",
+    "cardExpiry": "09/09",
+    "cardCvv": "028",
+    "balance": 53698,
+    "transactions": [
+     {
+      "id": 6,
+      "at": 1147593404000,
+      "description": "B0TFARM DIGITAL GOODS (TOKELAU) THE PASSWORD TO THE INTERNET",
+      "amount": -199999,
+      "balanceAfter": 53698
+     },
+     {
+      "id": 5,
+      "at": 1147593343000,
+      "description": "BUXBONANZA PAYOUTS LLC",
+      "amount": 236390,
+      "balanceAfter": 253697
+     },
+     {
+      "id": 4,
+      "at": 1147551375000,
+      "description": "B0TFARM DIGITAL GOODS (TOKELAU) EXTRA BOT SLOT",
+      "amount": -3999,
+      "balanceAfter": 17307
+     },
+     {
+      "id": 3,
+      "at": 1147551253000,
+      "description": "B0TFARM DIGITAL GOODS (TOKELAU) FARMHAND LITE V0.9B",
+      "amount": -1299,
+      "balanceAfter": 21306
+     },
+     {
+      "id": 2,
+      "at": 1147551192000,
+      "description": "BUXBONANZA PAYOUTS LLC",
+      "amount": 22505,
+      "balanceAfter": 22605
+     },
+     {
+      "id": 1,
+      "at": 1147546861000,
+      "description": "WELCOME BONUS - THANK YOU FOR BANKING WITH US",
+      "amount": 100,
+      "balanceAfter": 100
+     }
+    ]
+   },
+   "bux": {
+    "joinedAt": 1147547105000,
+    "balance": 0,
+    "lifetime": 287662,
+    "gamesPlayed": 749,
+    "botGamesPlayed": 0,
+    "best": {
+     "math": 1800
+    },
+    "bankLinked": true,
+    "cashedOut": 258895,
+    "cashouts": 2,
+    "captcha": {
+     "status": "clear",
+     "botGamesSinceCheck": 0
+    }
+   },
+   "farm": {
+    "licenseKey": "FARM-6884-8800-XP",
+    "installed": true,
+    "upgrades": {
+     "farmhand": 1,
+     "reflex": 0,
+     "slots": 1,
+     "turbo": 0,
+     "captcha": 0,
+     "autocash": 0,
+     "hunter2": 1
+    },
+    "slots": [
+     {
+      "game": "bonk",
+      "enabled": true
+     },
+     {
+      "game": "bonk",
+      "enabled": false
+     }
+    ],
+    "scripts": {
+     "bonk": "while (!game.view().over) await game.wait(100)"
+    }
+   },
+   "story": {
+    "flags": {
+     "signedUp": 1147546861000,
+     "buxSpamSent": 1147546922000,
+     "joinedBux": 1147547105000,
+     "firstCashout": 1147551192000,
+     "boughtFarm": 1147551253000,
+     "farmSpamSent": 1147551253000,
+     "installedFarm": 1147551314000,
+     "vipInvited": 1147593343000,
+     "won": 1147593404000
+    },
+    "queue": []
+   },
+   "wonAt": 1147593404000,
+   "admin": {
+    "noAds": false,
+    "noBrenda": false,
+    "comicSans": true,
+    "noChainLetters": false
+   }
+  },
+  "browser": {
+   "tabs": [
+    {
+     "id": 1,
+     "history": [
+      "http://start.wayfarer/",
+      "http://search.fetch.com/"
+     ],
+     "index": 1
+    },
+    {
+     "id": 2,
+     "history": [
+      "https://mail.omnivore.com/"
+     ],
+     "index": 0
+    }
+   ],
+   "activeTabId": 2,
+   "nextTabId": 3,
+   "panel": "none"
+  }
+ }
+}

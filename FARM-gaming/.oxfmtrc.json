@@ -1,0 +1,19 @@
+{
+  "$schema": "./node_modules/oxfmt/configuration_schema.json",
+  "printWidth": 100,
+  "semi": false,
+  "singleQuote": false,
+  "trailingComma": "all",
+  "ignorePatterns": [
+    "pnpm-lock.yaml",
+    "dist",
+    "test-results",
+    "playwright-report",
+    ".alchemy",
+    "**/*.module.d.css.ts",
+    "**/*-tmp/**",
+    ".claude",
+    "**/*.gen.ts",
+    "src/world/save/fixtures"
+  ]
+}

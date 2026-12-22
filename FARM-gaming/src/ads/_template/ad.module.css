@@ -1,0 +1,28 @@
+/* The ad fills its slot exactly. Size type and art with container units (cqw/cqh) so the
+   same creative scales from a full 468x60 banner down to a phone-width one. */
+.ad {
+  display: flex;
+  align-items: center;
+  gap: 4cqw;
+  width: 100%;
+  height: 100%;
+  padding: 0 3cqw;
+  border: 0;
+  background: linear-gradient(#fffd8a, #ffd400);
+  color: #c00;
+  font:
+    700 28cqh/1 Arial,
+    Helvetica,
+    sans-serif;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cta {
+  margin-left: auto;
+  padding: 1cqh 3cqw;
+  border: 2px outset #ccc;
+  background: #eee;
+  color: #000;
+  font-size: 22cqh;
+}

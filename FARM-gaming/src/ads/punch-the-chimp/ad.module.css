@@ -1,0 +1,79 @@
+.ad {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: repeating-linear-gradient(90deg, #ffe600 0 12cqw, #ffd000 12cqw 24cqw);
+  font-family: Arial, Helvetica, sans-serif;
+  cursor: crosshair;
+}
+
+.headline {
+  position: absolute;
+  inset: 6% auto auto 3%;
+  margin: 0;
+  color: #d00000;
+  font-weight: 900;
+  font-size: 30cqh;
+  line-height: 1;
+  text-shadow: 1px 1px 0 #fff;
+  pointer-events: none;
+}
+
+.sub {
+  position: absolute;
+  inset: auto auto 8% 3%;
+  margin: 0;
+  color: #000;
+  font-weight: 700;
+  font-size: 18cqh;
+  pointer-events: none;
+}
+
+.chimp {
+  position: absolute;
+  top: 8%;
+  width: 14cqw;
+  height: 84%;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: crosshair;
+}
+
+.chimp svg {
+  width: 100%;
+  height: 100%;
+}
+
+.counter {
+  position: absolute;
+  inset: 8% 2% auto auto;
+  padding: 1cqh 2cqw;
+  background: #000;
+  color: #0f0;
+  font:
+    700 18cqh/1 "Courier New",
+    monospace;
+  pointer-events: none;
+}
+
+.ad[data-format="box"] .chimp,
+.ad[data-format="skyscraper"] .chimp,
+.ad[data-format="popup"] .chimp {
+  width: 34cqw;
+  height: 30%;
+}
+
+.ad[data-format="box"] .headline,
+.ad[data-format="skyscraper"] .headline,
+.ad[data-format="popup"] .headline {
+  font-size: 9cqh;
+  inset: 4% 4% auto 4%;
+}
+
+.ad[data-format="box"] .sub,
+.ad[data-format="skyscraper"] .sub,
+.ad[data-format="popup"] .sub {
+  font-size: 6cqh;
+}

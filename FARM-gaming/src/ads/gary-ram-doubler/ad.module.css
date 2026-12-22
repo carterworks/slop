@@ -1,0 +1,224 @@
+/* Gary's banner: a tiled "marble" background he found on a free backgrounds site, Times for
+   headlines, Comic for the personal touch, a grey bevelled button. */
+.ad {
+  position: relative;
+  display: grid;
+  box-sizing: border-box;
+  grid-template-columns: minmax(0, 1fr) 18cqw 10cqw 14cqw;
+  grid-template-areas: "copy meter badge cta";
+  align-items: center;
+  gap: 1.5cqw;
+  width: 100%;
+  height: 100%;
+  padding: 0 1.5cqw;
+  overflow: hidden;
+  border: 0;
+  background:
+    radial-gradient(circle at 30% 30%, #b9e3ff 0 6%, transparent 7%) 0 0 / 7cqw 7cqw,
+    radial-gradient(circle at 70% 70%, #cfeeff 0 5%, transparent 6%) 0 0 / 5cqw 5cqw,
+    #e6f6ff;
+  color: #000;
+  font-family: "Times New Roman", Times, serif;
+  text-align: left;
+  cursor: pointer;
+}
+
+.copy {
+  grid-area: copy;
+  display: flex;
+  flex-direction: column;
+  gap: 4cqh;
+  min-width: 0;
+}
+
+.headline {
+  color: #0000c0;
+  font-weight: 700;
+  font-size: 27cqh;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.slow {
+  color: #d00000;
+  font-style: italic;
+  text-decoration: underline;
+}
+
+.sub {
+  font:
+    700 17cqh/1.1 "Comic Neue",
+    "Comic Sans MS",
+    cursive;
+  color: #333;
+}
+
+.meter {
+  grid-area: meter;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3cqh;
+}
+
+.chip {
+  width: 70%;
+  height: auto;
+}
+
+.bar {
+  width: 100%;
+  height: 12cqh;
+  padding: 1px;
+  border: 1px inset #999;
+  background: #fff;
+}
+
+.fill {
+  display: block;
+  height: 100%;
+  background: repeating-linear-gradient(90deg, #000080 0 3cqw, transparent 3cqw 3.6cqw);
+}
+
+.megs {
+  font:
+    700 13cqh/1 "Courier New",
+    monospace;
+  color: #006000;
+  white-space: nowrap;
+}
+
+.badge {
+  grid-area: badge;
+  justify-self: center;
+  display: grid;
+  place-items: center;
+  width: 10cqw;
+  aspect-ratio: 1;
+  border: 2px dashed #b8860b;
+  border-radius: 50%;
+  background: radial-gradient(#fff6a8, #f2c230);
+  color: #7a3b00;
+  font:
+    700 10cqh/1 "Comic Neue",
+    "Comic Sans MS",
+    cursive;
+  text-align: center;
+}
+
+.cta {
+  grid-area: cta;
+  justify-self: stretch;
+  padding: 6cqh 0;
+  border: 2px outset #ddd;
+  background: #c0c0c0;
+  color: #000;
+  font:
+    700 18cqh/1 Arial,
+    Helvetica,
+    sans-serif;
+  text-align: center;
+  text-decoration: underline;
+  white-space: nowrap;
+}
+
+.quote,
+.foot {
+  display: none;
+}
+
+.new {
+  display: inline-block;
+  padding: 0 0.3em;
+  background: #d00000;
+  color: #ffff00;
+  font:
+    700 0.45em/1.3 Arial,
+    sans-serif;
+  vertical-align: super;
+}
+
+.ad[data-format="leaderboard"] {
+  grid-template-columns: minmax(0, 1fr) 20cqw 9cqw 14cqw;
+  gap: 2cqw;
+  padding: 0 2cqw;
+}
+
+.ad[data-format="leaderboard"] .headline {
+  font-size: 34cqh;
+}
+
+.ad[data-format="leaderboard"] .badge {
+  width: 9cqw;
+}
+
+/* The box gets the full homepage treatment: testimonial, badge, browser compatibility. */
+.ad[data-format="box"] {
+  grid-template-columns: minmax(0, 1fr) 30cqw;
+  grid-template-rows: auto auto auto auto auto;
+  grid-template-areas:
+    "copy copy"
+    "meter badge"
+    "quote quote"
+    "cta cta"
+    "foot foot";
+  align-content: space-evenly;
+  gap: 2cqh 3cqw;
+  padding: 2.5cqh 4cqw;
+}
+
+.ad[data-format="box"] .copy {
+  gap: 2cqh;
+  text-align: center;
+}
+
+.ad[data-format="box"] .headline {
+  font-size: 9.5cqh;
+  white-space: normal;
+}
+
+.ad[data-format="box"] .sub {
+  font-size: 5.2cqh;
+}
+
+.ad[data-format="box"] .bar {
+  height: 5cqh;
+}
+
+.ad[data-format="box"] .megs {
+  font-size: 5cqh;
+}
+
+.ad[data-format="box"] .badge {
+  width: 16cqw;
+  font-size: 5.5cqh;
+}
+
+.ad[data-format="box"] .quote {
+  grid-area: quote;
+  display: block;
+  font:
+    italic 4.6cqh/1.15 "Times New Roman",
+    serif;
+  color: #600060;
+  text-align: center;
+}
+
+.ad[data-format="box"] .cta {
+  padding: 1.6cqh 0;
+  font-size: 6cqh;
+}
+
+.ad[data-format="box"] .foot {
+  grid-area: foot;
+  display: block;
+  font:
+    4cqh/1 Verdana,
+    sans-serif;
+  color: #555;
+  text-align: center;
+}
+
+.ad[data-format="box"] .chip {
+  width: 60%;
+}

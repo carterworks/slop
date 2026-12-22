@@ -1,0 +1,160 @@
+/* Scratch-era blocks inside FARMhand's green terminal: amber WHEN, blue DO. */
+.editor {
+  display: grid;
+  gap: 8px;
+}
+
+.rules {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rule {
+  display: grid;
+  gap: 6px;
+  padding: 6px 8px 8px;
+  border: 2px solid #2f9e2f;
+  border-radius: 6px;
+  background: #0b160b;
+  transition: box-shadow 120ms ease-out;
+}
+
+.rule[data-dragging] {
+  position: relative;
+  z-index: 2;
+  box-shadow: 0 6px 16px rgb(0 0 0 / 60%);
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.handle,
+.remove {
+  display: grid;
+  place-items: center;
+  min-width: 40px;
+  min-height: 40px;
+  padding: 0;
+  border: 1px solid #2f9e2f;
+  background: #101810;
+  color: #b8f5b8;
+  font: inherit;
+  font-size: 22px;
+}
+
+.handle {
+  cursor: grab;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.rule[data-dragging] .handle {
+  cursor: grabbing;
+}
+
+.number {
+  flex: 1;
+  color: #6fbf6f;
+}
+
+.part {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 4px 8px;
+}
+
+.keyword {
+  min-width: 4ch;
+  font-weight: 700;
+}
+
+.part[data-part="when"] .keyword {
+  color: #ffbf3f;
+}
+
+.part[data-part="do"] .keyword {
+  color: #6fb1ff;
+}
+
+/* Native pickers with the look drawn here: WebKit otherwise paints its own grey widget. */
+.block,
+.param {
+  min-height: 40px;
+  max-width: 100%;
+  border-radius: 14px;
+  font: inherit;
+  font-size: 17px;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.block {
+  padding: 0 28px 0 10px;
+  border: 2px solid;
+  color: #000;
+}
+
+.block[data-part="when"] {
+  border-color: #c98a12;
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M0 0h10L5 6z' fill='%23000'/%3E%3C/svg%3E")
+      no-repeat right 10px center / 10px 6px,
+    linear-gradient(#ffd36b, #ffab19);
+}
+
+.block[data-part="do"] {
+  border-color: #3373cc;
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M0 0h10L5 6z' fill='%23000'/%3E%3C/svg%3E")
+      no-repeat right 10px center / 10px 6px,
+    linear-gradient(#8fc0ff, #4c97ff);
+}
+
+.sentence {
+  grid-column: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  margin: 0;
+}
+
+.param {
+  padding: 0 26px 0 8px;
+  border: 1px solid #6fbf6f;
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M0 0h10L5 6z' fill='%23ffff66'/%3E%3C/svg%3E")
+      no-repeat right 10px center / 10px 6px,
+    #000;
+  color: #ffff66;
+}
+
+.footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 0;
+  color: #6fbf6f;
+}
+
+.add {
+  min-height: 40px;
+  padding: 0 14px;
+  border: 1px dashed #2f9e2f;
+  background: none;
+  color: #b8f5b8;
+  font: inherit;
+}
+
+.add:disabled {
+  opacity: 0.5;
+}

@@ -1,0 +1,88 @@
+.page {
+  min-height: 100%;
+  padding: 16px;
+  background: #ece9d8;
+  font-family: "DejaVu Sans", Verdana, sans-serif;
+  font-size: 12px;
+}
+
+.title {
+  margin: 0 0 6px;
+  font-size: 18px;
+}
+
+.heading {
+  margin: 16px 0 6px;
+  font-size: 13px;
+}
+
+.table {
+  width: 100%;
+  max-width: 720px;
+  border-collapse: collapse;
+  background: #fff;
+  border: 1px solid #8c8a83;
+}
+
+.table th,
+.table td {
+  padding: 4px 8px;
+  border: 1px solid #d4d0c8;
+  text-align: left;
+}
+
+.table thead th {
+  background: linear-gradient(#fbfaf7, #e4e2dc);
+}
+
+.table tr[data-bad] td {
+  color: #a11d1d;
+}
+
+.list {
+  max-width: 720px;
+  padding-left: 18px;
+  color: #a11d1d;
+}
+
+.button {
+  min-height: 32px;
+  margin-top: 12px;
+  padding: 0 16px;
+  border: 1px solid #555;
+  border-radius: 3px;
+  background: linear-gradient(#fff, #dcd9d1);
+}
+
+.chip {
+  display: inline-block;
+  margin: 2px 4px 2px 0;
+  padding: 2px 6px;
+  border: 1px solid #8c8a83;
+  background: #fff;
+}
+
+.adBlock {
+  margin-bottom: 20px;
+}
+
+.adRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 16px;
+}
+
+.adFigure {
+  margin: 0;
+}
+
+/* Exactly the IAB size, with the same container setup as AdSlot so cqw/cqh behave identically. */
+.adFrame {
+  position: relative;
+  overflow: hidden;
+  container-type: size;
+  border: 1px solid #000;
+  background: #fff;
+  font-family: Verdana, "DejaVu Sans", sans-serif;
+}

@@ -1,0 +1,301 @@
+.skin {
+  --stage-font: "DejaVu Sans", "Verdana", sans-serif;
+  --hud-bg: #fff;
+  --hud-ink: #0a7fb8;
+  --accent: #18a8c8;
+  --card-bg: #eaf7fb;
+  --card-ink: #2c4a63;
+  border: 1px solid #9fc4d6;
+  border-radius: 12px;
+  background: #eaf7fb;
+  box-shadow: 0 6px 18px rgb(10 80 120 / 0.2);
+  color: #2c4a63;
+}
+
+/* The glossy aqua pill button every 2006 casual game had. */
+.pill {
+  position: relative;
+  min-height: 48px;
+  padding: 10px 34px;
+  overflow: hidden;
+  font-family: "PT Sans", sans-serif;
+  font-weight: 700;
+  font-size: clamp(17px, 3.6cqi, 22px);
+  color: #fff;
+  text-shadow: 0 1px 1px rgb(0 60 100 / 0.5);
+  background: linear-gradient(#6fdcff 0 50%, #1aa6dc 50% 100%);
+  border: 0;
+  border-radius: 999px;
+  box-shadow:
+    inset 0 0 0 1.5px rgb(255 255 255 / 0.5),
+    0 0 0 1px #0a7fb8,
+    0 4px 10px rgb(10 127 184 / 0.4);
+  cursor: pointer;
+}
+
+.pill::after {
+  content: "";
+  position: absolute;
+  inset: 2px 10px 52%;
+  border-radius: 999px;
+  background: linear-gradient(rgb(255 255 255 / 0.75), rgb(255 255 255 / 0.15));
+  pointer-events: none;
+}
+
+.pill:hover {
+  background: linear-gradient(#8ae6ff 0 50%, #26b6ec 50% 100%);
+}
+
+.pill:active {
+  background: linear-gradient(#1aa6dc 0 50%, #4fcaf2 50% 100%);
+  @media (prefers-reduced-motion: no-preference) {
+    transform: translateY(1px);
+  }
+}
+
+.pill:focus-visible {
+  outline: 3px solid #0a7fb8;
+  outline-offset: 4px;
+}
+
+.title {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(6px, 2cqi, 14px);
+  padding: 16px;
+  text-align: center;
+  font-family: "DejaVu Sans", "Verdana", sans-serif;
+  color: #2c4a63;
+  background:
+    radial-gradient(ellipse at 50% 0%, #fff 0 35%, transparent 75%),
+    linear-gradient(#f7fcfe, #c4e7f1);
+}
+
+.hero {
+  display: flex;
+  align-items: flex-end;
+  gap: clamp(6px, 2cqi, 14px);
+}
+
+.heroCard {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: clamp(52px, 14cqi, 84px);
+  aspect-ratio: 1;
+  overflow: hidden;
+  border-radius: 18%;
+  background: linear-gradient(#fff, #e7eef3);
+  box-shadow:
+    0 0 0 1px #9fb4c4,
+    0 6px 12px rgb(10 80 120 / 0.25);
+  -webkit-box-reflect: below 4px linear-gradient(transparent 60%, rgb(255 255 255 / 0.35));
+}
+
+.heroCard[data-slot="0"] {
+  transform: rotate(-8deg) translateY(4px);
+}
+
+.heroCard[data-slot="2"] {
+  transform: rotate(8deg) translateY(4px);
+}
+
+.heroCard[data-slot="1"] {
+  width: clamp(62px, 17cqi, 100px);
+}
+
+.heroCard::after {
+  content: "";
+  position: absolute;
+  inset: 3% 6% 55%;
+  border-radius: 40% 40% 50% 50% / 60% 60% 40% 40%;
+  background: linear-gradient(rgb(255 255 255 / 0.8), rgb(255 255 255 / 0));
+}
+
+.titleText {
+  margin: clamp(10px, 3cqi, 22px) 0 0;
+  font-family: "PT Sans", sans-serif;
+  font-weight: 700;
+  font-size: clamp(30px, 9cqi, 58px);
+  line-height: 1;
+  letter-spacing: -0.02em;
+  color: #0a7fb8;
+  background: linear-gradient(#3fc6ec 0 50%, #0a6fa8 52% 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  -webkit-box-reflect: below -6px linear-gradient(transparent 55%, rgb(255 255 255 / 0.3));
+  filter: drop-shadow(0 1px 0 #fff);
+}
+
+.hint {
+  margin: 0;
+  max-width: 34ch;
+  font-size: clamp(12px, 2.6cqi, 15px);
+  line-height: 1.5;
+}
+
+@media (pointer: coarse) {
+  .keysHint {
+    display: none;
+  }
+}
+
+.maker {
+  margin: 0;
+  font-size: 11px;
+  color: #6a8aa0;
+}
+
+.maker b {
+  color: #18a8c8;
+}
+
+.hud {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: clamp(8px, 2.4cqi, 16px);
+  padding: 6px clamp(8px, 2.4cqi, 14px);
+  font-family: "DejaVu Sans", "Verdana", sans-serif;
+  color: #2c4a63;
+  background: linear-gradient(#ffffff 0 50%, #eef5f9 50% 100%);
+  border-bottom: 1px solid #b6d3e2;
+  border-radius: 11px 11px 0 0;
+}
+
+.stat {
+  display: grid;
+  line-height: 1.1;
+}
+
+.stat:last-child {
+  text-align: right;
+}
+
+.statLabel {
+  font-size: clamp(10px, 2.2cqi, 12px);
+  color: #6a8aa0;
+}
+
+.statValue {
+  font-family: "PT Sans", sans-serif;
+  font-weight: 700;
+  font-size: clamp(18px, 4.2cqi, 26px);
+  color: #0a7fb8;
+}
+
+.pairs {
+  font-weight: 700;
+  font-size: clamp(12px, 2.8cqi, 16px);
+}
+
+.clock {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.track {
+  flex: 1;
+  height: 14px;
+  overflow: hidden;
+  background: linear-gradient(#d6e4ec, #eef5f9);
+  border-radius: 999px;
+  box-shadow: inset 0 1px 3px rgb(0 40 80 / 0.3);
+  --progress-fill: linear-gradient(#8ae6ff 0 45%, #18a8c8 55% 100%);
+}
+
+.track[data-low] {
+  --progress-fill: linear-gradient(#ffb0b8 0 45%, #e8304a 55% 100%);
+}
+
+.seconds {
+  min-width: 3ch;
+  text-align: right;
+  font-weight: 700;
+  font-size: clamp(12px, 2.8cqi, 16px);
+}
+
+.over {
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgb(220 240 248 / 0.75);
+  backdrop-filter: blur(3px);
+}
+
+.panel {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  min-width: min(100%, 260px);
+  padding: 20px 28px 24px;
+  font-family: "DejaVu Sans", "Verdana", sans-serif;
+  color: #2c4a63;
+  text-align: center;
+  background: linear-gradient(#fff 0 50%, #f0f7fa 50% 100%);
+  border-radius: 20px;
+  box-shadow:
+    0 0 0 1px #9fc4d6,
+    0 12px 30px rgb(10 80 120 / 0.3);
+}
+
+.overTitle {
+  margin: 0;
+  font-family: "PT Sans", sans-serif;
+  font-weight: 700;
+  font-size: clamp(26px, 7cqi, 40px);
+  line-height: 1;
+  color: #0a7fb8;
+}
+
+.overLabel {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: #6a8aa0;
+}
+
+.finalScore {
+  margin: 0 0 8px;
+  font-family: "PT Sans", sans-serif;
+  font-weight: 700;
+  font-size: clamp(40px, 11cqi, 64px);
+  line-height: 1;
+  color: #2fb52a;
+}
+
+.thumb {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  background:
+    radial-gradient(ellipse at 50% 0%, #fff 0 35%, transparent 75%),
+    linear-gradient(#f7fcfe, #a9dcec);
+}
+
+.thumbCards {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8%;
+  width: 72%;
+}
+
+.thumbCards > span {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  border-radius: 18%;
+  background: linear-gradient(#fff, #e7eef3);
+  box-shadow:
+    0 0 0 1px #9fb4c4,
+    0 3px 6px rgb(10 80 120 / 0.25);
+}
+
+.thumbCards > span[data-back] {
+  background: linear-gradient(#3fc6ec, #0a7fb8);
+}

@@ -1,0 +1,294 @@
+/* Stage skin: the --stage-* properties are read by GameStage.module.css. */
+.skin {
+  --stage-font: Silkscreen, monospace;
+  --hud-bg: #06121f;
+  --hud-ink: #8dff4a;
+  --accent: #ffb000;
+  --card-bg: #17375a;
+  --card-ink: #e9eefc;
+  border-color: #06121f;
+  background: #06121f;
+}
+
+/* A fake 2006 P2P client window, used by the title and game over screens. */
+.title,
+.over {
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 6px;
+  padding: clamp(8px, 3cqi, 20px);
+  background:
+    linear-gradient(rgb(141 255 74 / 0.07) 1px, transparent 1px) 0 0 / 100% 5px,
+    radial-gradient(ellipse at 30% 20%, #2a5d8f, #06121f 75%);
+}
+
+.over {
+  background: rgb(6 18 31 / 0.86);
+}
+
+.window {
+  width: min(100%, 440px);
+  background: #c9d3e8;
+  border: 2px solid #06121f;
+  border-radius: 6px 6px 3px 3px;
+  box-shadow:
+    inset 0 0 0 2px #fff,
+    6px 6px 0 rgb(0 0 0 / 0.45);
+  overflow: hidden;
+}
+
+.windowBar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 4px 8px;
+  font-family: "DejaVu Sans", Verdana, sans-serif;
+  font-weight: 700;
+  font-size: clamp(10px, 2cqi, 12px);
+  color: #fff;
+  background: linear-gradient(#3a8ee8, #0f4fb0);
+  border-bottom: 2px solid #06121f;
+}
+
+.windowButtons {
+  letter-spacing: 0.4em;
+}
+
+.windowBody {
+  display: grid;
+  justify-items: center;
+  gap: clamp(4px, 1.6cqi, 10px);
+  padding: clamp(8px, 2.4cqi, 16px);
+  text-align: center;
+  color: #06121f;
+}
+
+.mascot {
+  width: clamp(80px, 22cqi, 130px);
+}
+
+.logo {
+  display: grid;
+  margin: 0;
+  line-height: 1;
+}
+
+.logoBrand {
+  font-family: Silkscreen, monospace;
+  font-weight: 700;
+  font-size: clamp(24px, 7.4cqi, 44px);
+  color: #8dff4a;
+  -webkit-text-stroke: 6px #06121f;
+  paint-order: stroke fill;
+  text-shadow: 3px 3px 0 #0f4fb0;
+}
+
+.logoSub {
+  margin-top: 4px;
+  font-family: "DejaVu Sans", Verdana, sans-serif;
+  font-weight: 700;
+  font-style: italic;
+  font-size: clamp(12px, 3cqi, 18px);
+  letter-spacing: 0.06em;
+  color: #ff9a00;
+  -webkit-text-stroke: 3px #06121f;
+  paint-order: stroke fill;
+}
+
+.howTo {
+  margin: 0;
+  max-width: 38ch;
+  font-family: "DejaVu Sans", Verdana, sans-serif;
+  font-size: clamp(10px, 2.1cqi, 13px);
+  line-height: 1.45;
+}
+
+@media (pointer: coarse) {
+  .keysHint {
+    display: none;
+  }
+}
+
+.go {
+  min-height: 48px;
+  padding: 10px 22px;
+  font-family: Silkscreen, monospace;
+  font-weight: 700;
+  font-size: clamp(12px, 2.6cqi, 16px);
+  color: #06121f;
+  background: linear-gradient(#c4ff8f, #5fd61e);
+  border: 2px solid #06121f;
+  border-radius: 4px;
+  box-shadow:
+    inset 0 2px 0 rgb(255 255 255 / 0.7),
+    inset 0 -3px 0 rgb(0 0 0 / 0.2),
+    3px 3px 0 #06121f;
+  cursor: pointer;
+}
+
+.go:hover {
+  background: linear-gradient(#ffe08f, #ffb000);
+}
+
+.go:active {
+  box-shadow:
+    inset 0 2px 0 rgb(0 0 0 / 0.2),
+    1px 1px 0 #06121f;
+  @media (prefers-reduced-motion: no-preference) {
+    transform: translate(2px, 2px);
+  }
+}
+
+.go:focus-visible {
+  outline: 2px dashed #06121f;
+  outline-offset: 3px;
+}
+
+.studio {
+  margin: 0;
+  font-family: "DejaVu Sans", Verdana, sans-serif;
+  font-size: 9px;
+  color: #9fb4d6;
+}
+
+.overTitle {
+  margin: 0;
+  font-family: Silkscreen, monospace;
+  font-weight: 700;
+  font-size: clamp(20px, 6cqi, 36px);
+  color: #ff9a00;
+  -webkit-text-stroke: 5px #06121f;
+  paint-order: stroke fill;
+}
+
+.overLabel {
+  margin: 0;
+  font-family: "DejaVu Sans", Verdana, sans-serif;
+  font-size: clamp(10px, 2.2cqi, 13px);
+}
+
+.finalScore {
+  margin: 0;
+  padding: 2px 14px;
+  font-family: Silkscreen, monospace;
+  font-size: clamp(26px, 8cqi, 46px);
+  color: #8dff4a;
+  background: #06121f;
+  border-radius: 3px;
+  line-height: 1.1;
+}
+
+.rank {
+  margin: 0;
+  font-family: "DejaVu Sans", Verdana, sans-serif;
+  font-weight: 700;
+  font-size: clamp(11px, 2.4cqi, 14px);
+  color: #0f4fb0;
+}
+
+/* HUD: a download-progress strip with LCD readouts on each side. */
+.hud {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: clamp(6px, 2cqi, 12px);
+  padding: 5px clamp(6px, 2cqi, 10px);
+  background: linear-gradient(#c9d3e8, #8e9cba);
+  border-bottom: 2px solid #06121f;
+  box-shadow: inset 0 1px 0 #fff;
+}
+
+.readout {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: clamp(64px, 16cqi, 100px);
+  padding: 2px 8px;
+  background: #06121f;
+  border: 2px solid #34507a;
+  border-radius: 3px;
+}
+
+.readoutLabel {
+  font-size: clamp(8px, 1.7cqi, 10px);
+  color: #5fd61e;
+}
+
+.readoutValue {
+  display: inline-block;
+  margin-left: auto;
+  font-size: clamp(14px, 3.4cqi, 22px);
+  color: #8dff4a;
+  line-height: 1.1;
+}
+
+.clock {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.progress {
+  display: block;
+  width: 100%;
+  height: clamp(12px, 2.6cqi, 16px);
+  background: #fff;
+  border: 2px solid #06121f;
+  border-radius: 2px;
+  overflow: hidden;
+  --progress-fill: repeating-linear-gradient(90deg, #3a8ee8 0 8px, #0f4fb0 8px 10px);
+}
+
+.progress[data-low] {
+  --progress-fill: repeating-linear-gradient(90deg, #ff4040 0 8px, #b0000f 8px 10px);
+}
+
+.eta {
+  font-family: "DejaVu Sans", Verdana, sans-serif;
+  font-size: clamp(8px, 1.7cqi, 10px);
+  color: #06121f;
+  text-align: center;
+}
+
+.thumb {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: center;
+  width: 100%;
+  height: 100%;
+  padding: 6% 8%;
+  background: radial-gradient(ellipse at 30% 30%, #2a5d8f, #06121f 75%);
+  overflow: hidden;
+}
+
+.thumbDisc {
+  display: grid;
+  aspect-ratio: 1;
+  max-height: 100%;
+}
+
+.thumbFiles {
+  display: grid;
+  gap: 4px;
+  justify-items: center;
+}
+
+.thumbFiles svg {
+  width: 40%;
+  height: auto;
+  min-width: 22px;
+}
+
+.thumbLogo {
+  position: absolute;
+  inset: auto 0 4px;
+  font-family: Silkscreen, monospace;
+  font-weight: 700;
+  font-size: clamp(14px, 8cqi, 22px);
+  text-align: center;
+  color: #8dff4a;
+  -webkit-text-stroke: 4px #06121f;
+  paint-order: stroke fill;
+}

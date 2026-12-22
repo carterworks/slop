@@ -1,0 +1,42 @@
+.tube {
+  width: clamp(16px, 4cqi, 26px);
+  height: auto;
+  overflow: visible;
+}
+
+.glass {
+  fill: rgb(170 200 205 / 0.25);
+}
+
+.tube[data-on="true"] {
+  filter: drop-shadow(0 0 5px rgb(255 140 0 / 0.75));
+}
+
+.tube[data-on="true"] .glass {
+  fill: rgb(255 190 90 / 0.3);
+}
+
+.filament {
+  stroke: #4a3f35;
+}
+
+.tube[data-on="true"] .filament {
+  stroke: #fff2b0;
+}
+
+.gauge {
+  width: clamp(30px, 7.5cqi, 44px);
+  height: auto;
+  flex: none;
+}
+
+.rivet {
+  position: absolute;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #fff 0 18%, #b8c0c5 40%, #545d62 100%);
+  box-shadow:
+    0 1px 0 rgb(255 255 255 / 0.5),
+    inset 0 -1px 1px rgb(0 0 0 / 0.4);
+}

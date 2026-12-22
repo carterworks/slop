@@ -1,0 +1,73 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript", "unicorn", "oxc", "react", "import", "vitest", "jsx-a11y"],
+  "categories": {
+    "correctness": "error",
+    "suspicious": "warn",
+    "perf": "warn"
+  },
+  "rules": {
+    "typescript/no-explicit-any": "error",
+    "typescript/no-non-null-assertion": "warn",
+    "typescript/consistent-type-imports": "error",
+    "react/rules-of-hooks": "error",
+    "react/exhaustive-deps": "warn",
+    "react/jsx-key": "error",
+    "react/react-in-jsx-scope": "off",
+    "import/no-cycle": "error",
+    "no-console": [
+      "warn",
+      {
+        "allow": ["warn", "error", "info"]
+      }
+    ],
+    "eqeqeq": "error",
+    "unicorn/no-array-reduce": "off",
+    "unicorn/prefer-node-protocol": "error",
+    "no-restricted-imports": [
+      "error",
+      {
+        "paths": [
+          {
+            "name": "@ui-sdk/react",
+            "message": "Import from a component entry like @ui-sdk/react/dialog."
+          }
+        ]
+      }
+    ],
+    "no-underscore-dangle": [
+      "warn",
+      {
+        "allow": ["_tag", "__farm", "__vitals"]
+      }
+    ],
+    "import/no-unassigned-import": [
+      "warn",
+      {
+        "allow": ["**/*.css", "@fontsource/**"]
+      }
+    ],
+    "react/no-array-index-key": "off",
+    "jsx-a11y/control-has-associated-label": ["error", { "depth": 8 }]
+  },
+  "ignorePatterns": [
+    "dist",
+    "test-results",
+    "playwright-report",
+    ".alchemy",
+    "**/*-tmp/**",
+    ".claude"
+  ],
+  "overrides": [
+    {
+      "files": ["**/*.test.ts", "**/*.test.tsx", "tests/**", "scripts/**"],
+      "rules": {
+        "typescript/no-non-null-assertion": "off",
+        "unicorn/consistent-function-scoping": "off",
+        "no-await-in-loop": "off",
+        "react-hooks/rules-of-hooks": "off",
+        "react/rules-of-hooks": "off"
+      }
+    }
+  ]
+}

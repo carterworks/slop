@@ -1,0 +1,284 @@
+/* A 2004 "scanner" app skin: glossy navy header, XP-green progress blocks, red counter. */
+.ad {
+  display: grid;
+  grid-template:
+    "head scan side" 1fr
+    / auto minmax(0, 1fr) auto;
+  gap: 2cqw;
+  align-items: center;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  padding: 0 2cqw;
+  overflow: hidden;
+  background: linear-gradient(#f4f8ff, #c9d9f2);
+  font-family: Verdana, Tahoma, "DejaVu Sans", sans-serif;
+  color: #000;
+  cursor: pointer;
+}
+
+.head {
+  display: flex;
+  grid-area: head;
+  align-items: center;
+  gap: 1cqw;
+  height: 100%;
+  padding: 0 1.5cqw;
+  margin-left: -2cqw;
+  background: linear-gradient(#2a5fc4 0 48%, #0b3c9e 52%, #072a75);
+  color: #fff;
+}
+
+.logoArt {
+  width: 34cqh;
+  height: 34cqh;
+}
+
+.brand {
+  display: flex;
+  flex-direction: column;
+}
+
+.name {
+  font:
+    700 26cqh/1 Arial,
+    Helvetica,
+    sans-serif;
+  white-space: nowrap;
+  text-shadow: 1px 1px 0 #001a4d;
+}
+
+.name i {
+  color: #ffd200;
+}
+
+.name small {
+  font-size: 0.45em;
+  vertical-align: top;
+}
+
+.tag {
+  color: #ffd200;
+  font-weight: 700;
+  font-size: 13cqh;
+  white-space: nowrap;
+}
+
+.scan {
+  display: flex;
+  grid-area: scan;
+  flex-direction: column;
+  gap: 4cqh;
+  min-width: 0;
+}
+
+.status {
+  overflow: hidden;
+  font-size: 12cqh;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.path {
+  color: #555;
+}
+
+.bar {
+  position: relative;
+  height: 22cqh;
+  border: 1px solid;
+  border-color: #7a96c2 #fff #fff #7a96c2;
+  background: #fff;
+}
+
+/* XP's segmented green progress blocks. */
+.fill {
+  display: block;
+  width: 100%;
+  height: 100%;
+  --progress-fill: repeating-linear-gradient(
+    90deg,
+    #2fb12f 0 1.4cqw,
+    #9de09d 1.4cqw 1.55cqw,
+    transparent 1.55cqw 1.8cqw
+  );
+}
+
+.pct {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-weight: 700;
+  font-size: 13cqh;
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6em;
+  margin: 0;
+  padding: 0.6em;
+  overflow: hidden;
+  border: 1px solid #7a96c2;
+  background: #fff;
+  list-style: none;
+}
+
+.list li {
+  display: flex;
+  align-items: center;
+  gap: 0.6em;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.threat {
+  flex: none;
+  padding: 0.1em 0.4em;
+  background: #c8102e;
+  color: #fff;
+  font-weight: 700;
+  font-size: 0.8em;
+}
+
+.side {
+  display: flex;
+  grid-area: side;
+  flex-direction: column;
+  align-items: center;
+  gap: 2cqh;
+}
+
+.foundLabel {
+  font-weight: 700;
+  font-size: 11cqh;
+}
+
+.found {
+  display: block;
+  color: #c8102e;
+  font:
+    700 26cqh/1 Arial,
+    Helvetica,
+    sans-serif;
+}
+
+.cta {
+  padding: 3cqh 1.2cqw;
+  border: 1px solid #7a0000;
+  border-radius: 3px;
+  background: linear-gradient(#ff5a4a, #c8102e 55%, #9a0018);
+  color: #fff;
+  font:
+    700 11cqh/1 Verdana,
+    sans-serif;
+  white-space: nowrap;
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.5),
+    1px 1px 0 rgb(0 0 0 / 0.3);
+  cursor: pointer;
+}
+
+/* Popup and pre-roll: the whole scanner window, header across the top. */
+.ad[data-format="popup"],
+.ad[data-format="preroll"] {
+  grid-template:
+    "head head" auto
+    "scan side" 1fr
+    / minmax(0, 1fr) auto;
+  gap: 3cqh 3cqw;
+  align-items: start;
+  padding: 0 3cqw 3cqh;
+}
+
+.ad[data-format="popup"] .head,
+.ad[data-format="preroll"] .head {
+  height: 22cqh;
+  margin: 0 -3cqw;
+  padding: 0 3cqw;
+  gap: 2cqw;
+}
+
+.ad[data-format="popup"] .logoArt,
+.ad[data-format="preroll"] .logoArt {
+  width: 16cqh;
+  height: 16cqh;
+}
+
+.ad[data-format="popup"] .name,
+.ad[data-format="preroll"] .name {
+  font-size: 9cqh;
+}
+
+.ad[data-format="popup"] .tag,
+.ad[data-format="preroll"] .tag {
+  font-size: 4.6cqh;
+}
+
+.ad[data-format="popup"] .scan,
+.ad[data-format="preroll"] .scan {
+  gap: 2cqh;
+  height: 100%;
+}
+
+.ad[data-format="popup"] .status,
+.ad[data-format="preroll"] .status {
+  font-size: 3.8cqh;
+}
+
+.ad[data-format="popup"] .bar,
+.ad[data-format="preroll"] .bar {
+  flex: none;
+  height: 7cqh;
+}
+
+.ad[data-format="popup"] .fill,
+.ad[data-format="preroll"] .fill {
+  background: repeating-linear-gradient(
+    90deg,
+    #2fb12f 0 2.4cqw,
+    #9de09d 2.4cqw 2.7cqw,
+    transparent 2.7cqw 3.2cqw
+  );
+}
+
+.ad[data-format="popup"] .pct,
+.ad[data-format="preroll"] .pct {
+  font-size: 4.2cqh;
+}
+
+.ad[data-format="popup"] .list,
+.ad[data-format="preroll"] .list {
+  flex: 1;
+  font-size: 3.6cqh;
+}
+
+.ad[data-format="popup"] .side,
+.ad[data-format="preroll"] .side {
+  align-self: center;
+  gap: 2cqh;
+}
+
+.ad[data-format="popup"] .foundLabel,
+.ad[data-format="preroll"] .foundLabel {
+  font-size: 4.2cqh;
+}
+
+.ad[data-format="popup"] .found,
+.ad[data-format="preroll"] .found {
+  font-size: 11cqh;
+}
+
+.ad[data-format="popup"] .cta,
+.ad[data-format="preroll"] .cta {
+  padding: 2.6cqh 2cqw;
+  font-size: 4cqh;
+  white-space: normal;
+  text-align: center;
+  max-width: 28cqw;
+}
+
+.ad[data-format="preroll"] .list {
+  font-size: 3.4cqh;
+}

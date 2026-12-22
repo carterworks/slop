@@ -1,0 +1,12 @@
+node_modules
+dist
+test-results
+playwright-report
+.alchemy
+*.log
+.env*
+!.env.example
+*.module.d.css.ts
+.vitest
+**/*-tmp/
+.claude/worktrees/

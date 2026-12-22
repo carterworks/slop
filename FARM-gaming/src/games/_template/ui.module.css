@@ -1,0 +1,42 @@
+/* Stage skin: these custom properties restyle the shared title card, HUD and game over screen. */
+.skin {
+  --stage-font: "Press Start 2P", monospace;
+  --hud-bg: #222;
+  --hud-ink: #fff;
+  --accent: #e8001c;
+  --card-bg: #444;
+  --card-ink: #fff;
+}
+
+.field {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 12px;
+  padding: 16px;
+  background: #333;
+}
+
+.button {
+  min-height: 64px;
+  border: 4px solid #000;
+  background: #666;
+  font: inherit;
+  color: #fff;
+}
+
+.button[data-lit] {
+  background: #ffe600;
+  color: #000;
+}
+
+.thumb {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  background: #333;
+  color: #ffe600;
+  font:
+    24px "Press Start 2P",
+    monospace;
+}

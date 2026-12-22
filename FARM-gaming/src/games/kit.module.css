@@ -1,0 +1,72 @@
+.grid {
+  display: grid;
+  gap: 2px;
+  max-width: 180px;
+}
+
+.cell {
+  display: grid;
+  place-items: center;
+  height: 22px;
+  border: 1px solid #1b641b;
+  background: #000;
+  color: #2f6f2f;
+  font:
+    13px/1 "Courier New",
+    monospace;
+}
+
+.cell[data-tone="on"],
+.cell[data-tone="good"] {
+  background: #0b3d0b;
+  color: #b8f5b8;
+}
+
+.cell[data-tone="gold"] {
+  background: #3d3d00;
+  color: #ffff66;
+}
+
+.cell[data-tone="bad"] {
+  background: #3d0b0b;
+  color: #ff7777;
+}
+
+.cell[data-tone="faded"] {
+  border-color: #0b220b;
+  background: #071007;
+  color: #1b441b;
+}
+
+.text {
+  font:
+    20px VT323,
+    monospace;
+  color: #fff;
+}
+
+.dim {
+  color: #6fbf6f;
+  font-size: 15px;
+}
+
+.track {
+  position: relative;
+  height: 16px;
+  border: 1px solid #2f9e2f;
+  background: #000;
+}
+
+.zone {
+  position: absolute;
+  inset-block: 0;
+  background: #1b641b;
+}
+
+.marker {
+  position: absolute;
+  inset-block: -3px;
+  width: 3px;
+  background: #ffff00;
+  translate: -1px 0;
+}

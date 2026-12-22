@@ -1,0 +1,50 @@
+.slot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+}
+
+.slot[data-format="skyscraper"] {
+  width: auto;
+}
+
+.caption {
+  font:
+    9px/1.4 Verdana,
+    "DejaVu Sans",
+    sans-serif;
+  color: #888;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+}
+
+/* The creative fills this box exactly; it scales down with the page but never up. */
+.frame {
+  position: relative;
+  width: 100%;
+  overflow: hidden;
+  container-type: size;
+  border: 1px solid #000;
+  background: #fff;
+  font-family: Verdana, "DejaVu Sans", sans-serif;
+  color: #000;
+}
+
+.slot[data-format="skyscraper"] .frame {
+  width: 120px;
+}
+
+.creative {
+  width: 100%;
+  height: 100%;
+}
+
+/* The empty box a slow ad server leaves on the page while it thinks. */
+.pending {
+  width: 100%;
+  height: 100%;
+  background:
+    linear-gradient(45deg, transparent 48%, #c9c9c9 49% 51%, transparent 52%),
+    linear-gradient(-45deg, transparent 48%, #c9c9c9 49% 51%, transparent 52%), #efefef;
+}

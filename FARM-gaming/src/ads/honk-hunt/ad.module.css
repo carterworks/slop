@@ -1,0 +1,258 @@
+/* The whole ad is the shooting gallery; text sits on top and lets shots through. */
+.ad {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: linear-gradient(#5ec8ff, #b6e8ff 70%, #e8f8ff);
+  color: #000;
+  font-family: Arial, Helvetica, sans-serif;
+  user-select: none;
+}
+
+.field {
+  position: absolute;
+  inset: 0;
+  cursor: crosshair;
+  touch-action: manipulation;
+}
+
+.scenery {
+  position: absolute;
+  inset: auto 0 0;
+  width: 100%;
+  height: 34%;
+  pointer-events: none;
+}
+
+.goose {
+  position: absolute;
+  width: 18cqw;
+  aspect-ratio: 80 / 50;
+  padding: 0;
+  border: 0;
+  background: none;
+  z-index: 2;
+  cursor: crosshair;
+  touch-action: manipulation;
+}
+
+.gooseArt {
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.puff {
+  position: absolute;
+  translate: -50% -50%;
+  color: #fff;
+  font:
+    400 6cqh/1 Anton,
+    Impact,
+    sans-serif;
+  text-shadow:
+    1px 1px 0 #000,
+    -1px -1px 0 #000,
+    1px -1px 0 #000,
+    -1px 1px 0 #000;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.puff[data-hit] {
+  color: #ffe600;
+}
+
+.title,
+.sub,
+.msg,
+.fine {
+  position: absolute;
+  margin: 0;
+  pointer-events: none;
+}
+
+.title {
+  inset: 3cqh auto auto 3cqw;
+  display: flex;
+  align-items: center;
+  gap: 0.2em;
+  color: #ff2a00;
+  font:
+    400 10cqh/1 Anton,
+    Impact,
+    sans-serif;
+  letter-spacing: 0.03em;
+  text-shadow:
+    2px 2px 0 #fff200,
+    3px 3px 0 #000;
+}
+
+.cross {
+  display: inline-block;
+  width: 0.8em;
+  height: 0.8em;
+}
+
+.cross svg {
+  width: 100%;
+  height: 100%;
+}
+
+.sub {
+  inset: 15cqh auto auto 3cqw;
+  padding: 0.3em 0.5em;
+  background: #ff0;
+  border: 1px solid #000;
+  font-weight: 700;
+  font-size: 4.2cqh;
+}
+
+.score {
+  position: absolute;
+  inset: 3cqh 3cqw auto auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 1cqh;
+  padding: 1cqh 2cqw;
+  border: 2px solid #fff;
+  background: #000;
+  color: #3f3;
+  font:
+    700 4.6cqh/1 "Courier New",
+    monospace;
+  pointer-events: none;
+}
+
+.shells {
+  display: flex;
+  gap: 0.25em;
+  height: 1.2em;
+}
+
+.shell {
+  height: 100%;
+  aspect-ratio: 8 / 20;
+}
+
+.shell[data-spent] {
+  opacity: 0.2;
+}
+
+.msg {
+  inset: auto 0 15cqh;
+  color: #fff;
+  font-weight: 900;
+  font-size: 5cqh;
+  text-align: center;
+  text-shadow: 2px 2px 0 #000;
+}
+
+.claim {
+  position: absolute;
+  inset: auto auto 5cqh 50%;
+  translate: -50% 0;
+  z-index: 3;
+  min-height: 40px;
+  padding: 0.3em 1em;
+  border: 2px outset #ffd36b;
+  background: linear-gradient(#ffe066, #ff9a00);
+  color: #000;
+  font:
+    700 4.2cqh/1.1 Verdana,
+    Tahoma,
+    sans-serif;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.fine {
+  inset: auto 1cqw 0.6cqh;
+  color: #fff;
+  font:
+    400 2.4cqh/1.1 Verdana,
+    sans-serif;
+  text-align: center;
+  text-shadow: 1px 1px 0 #000;
+}
+
+/* box and popup: smaller, squarer, same game */
+.ad[data-format="box"] .goose,
+.ad[data-format="popup"] .goose {
+  width: 26cqw;
+}
+
+.ad[data-format="box"] .title,
+.ad[data-format="popup"] .title {
+  font-size: min(11cqh, 8cqw);
+}
+
+.ad[data-format="box"] .sub,
+.ad[data-format="popup"] .sub {
+  top: 17cqh;
+  max-width: 62cqw;
+  font-size: 5cqh;
+}
+
+.ad[data-format="box"] .score,
+.ad[data-format="popup"] .score {
+  font-size: 5.4cqh;
+}
+
+.ad[data-format="box"] .msg,
+.ad[data-format="popup"] .msg {
+  bottom: 22cqh;
+  font-size: 5.6cqh;
+}
+
+.ad[data-format="box"] .claim,
+.ad[data-format="popup"] .claim {
+  bottom: 7cqh;
+  font-size: 5.4cqh;
+}
+
+.ad[data-format="box"] .fine,
+.ad[data-format="popup"] .fine {
+  font-size: 3cqh;
+}
+
+.ad[data-format="box"] .fine {
+  display: none;
+}
+
+/* banner: one strip, the goose flies through the copy */
+.ad[data-format="banner"] .goose {
+  width: auto;
+  height: 70cqh;
+}
+
+.ad[data-format="banner"] .title {
+  top: 8cqh;
+  font-size: 40cqh;
+}
+
+.ad[data-format="banner"] .sub {
+  inset: auto auto 6cqh 3cqw;
+  padding: 0.1em 0.4em;
+  font-size: 17cqh;
+}
+
+.ad[data-format="banner"] .score {
+  top: 50%;
+  translate: 0 -50%;
+  padding: 1cqh 1.5cqw;
+  font-size: 18cqh;
+}
+
+.ad[data-format="banner"] .puff {
+  font-size: 26cqh;
+}
+
+.ad[data-format="banner"] .msg,
+.ad[data-format="banner"] .claim,
+.ad[data-format="banner"] .fine {
+  display: none;
+}

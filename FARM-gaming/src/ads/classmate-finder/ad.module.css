@@ -1,0 +1,314 @@
+.ad {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  background:
+    repeating-linear-gradient(0deg, transparent 0 3px, rgb(120 90 40 / 4%) 3px 4px),
+    linear-gradient(#fbf6e6, #efe4c4);
+  color: #2a1f12;
+  font-family: "Times New Roman", Times, serif;
+  text-align: left;
+  cursor: pointer;
+}
+
+.defs {
+  position: absolute;
+}
+
+.masthead {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  padding: 1.2cqh 3cqw;
+  border-bottom: 3px double #c9a227;
+  background: linear-gradient(#5a1020, #3a0812);
+  color: #f3e3b0;
+}
+
+.logo {
+  font:
+    italic 700 9cqh/1 Georgia,
+    "Times New Roman",
+    serif;
+  white-space: nowrap;
+}
+
+.logo b {
+  color: #ffd75a;
+  font-style: normal;
+}
+
+.logo small {
+  font-size: 0.6em;
+}
+
+.crest {
+  padding: 0.4cqh 2cqw;
+  border: 1px solid #c9a227;
+  border-radius: 1em;
+  color: #ffd75a;
+  font:
+    700 5.5cqh/1.2 Verdana,
+    "DejaVu Sans",
+    sans-serif;
+  letter-spacing: 0.1em;
+}
+
+.page {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2cqh;
+  min-height: 0;
+  padding: 2.5cqh 3cqw;
+}
+
+.grid {
+  display: grid;
+  grid-auto-columns: 1fr;
+  grid-auto-flow: column;
+  gap: 2cqw;
+}
+
+.cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.6cqh;
+  min-width: 0;
+}
+
+.photo {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 40 / 44;
+  padding: 2px;
+  border: 1px solid #b9a77c;
+  background: #fff;
+  box-shadow: 1px 1px 0 rgb(0 0 0 / 15%);
+}
+
+.face {
+  display: block;
+  width: 100%;
+  height: 100%;
+  filter: sepia(0.25) saturate(0.85);
+}
+
+.ring {
+  position: absolute;
+  inset: -8% -10%;
+  width: 120%;
+  height: 116%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.name {
+  overflow: hidden;
+  max-width: 100%;
+  font:
+    700 4.6cqh/1.1 Georgia,
+    "Times New Roman",
+    serif;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cell[data-picked="true"] .name {
+  color: #c00000;
+}
+
+.pitch {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5cqh;
+  min-width: 0;
+}
+
+.head {
+  color: #5a1020;
+  font:
+    700 7.5cqh/1.05 Georgia,
+    "Times New Roman",
+    serif;
+}
+
+.note {
+  font:
+    700 7cqh/1.15 "Comic Neue",
+    "Comic Sans MS",
+    cursive;
+  color: #1a3fa0;
+  rotate: -1.5deg;
+}
+
+.note b {
+  color: #c00000;
+}
+
+.search {
+  display: flex;
+  align-items: stretch;
+  gap: 1.5cqw;
+}
+
+.field,
+.year {
+  padding: 1cqh 1.5cqw;
+  border: 1px solid #7f9db9;
+  background: #fff;
+  color: #777;
+  font:
+    5.5cqh/1.2 Tahoma,
+    Verdana,
+    sans-serif;
+  white-space: nowrap;
+}
+
+.field {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.year {
+  color: #000;
+}
+
+.go {
+  padding: 1cqh 2.5cqw;
+  border: 2px outset #e0c060;
+  background: linear-gradient(#ffe98a, #e2b52a);
+  color: #3a0812;
+  font:
+    700 5.5cqh/1.2 Verdana,
+    "DejaVu Sans",
+    sans-serif;
+  white-space: nowrap;
+}
+
+.members {
+  color: #5c4a2a;
+  font:
+    italic 4.6cqh/1.2 Georgia,
+    "Times New Roman",
+    serif;
+}
+
+.ad[data-format="box"] .members {
+  display: none;
+}
+
+.ad[data-format="box"] .page {
+  gap: 1.5cqh;
+  padding-block: 2cqh;
+}
+
+.ad[data-format="box"] .crest {
+  font-size: 4.5cqh;
+  white-space: nowrap;
+}
+
+.ad[data-format="box"] .logo {
+  font-size: 8cqh;
+}
+
+.ad[data-format="box"] .grid {
+  padding-inline: 4cqw;
+}
+
+.ad[data-format="box"] .head {
+  font-size: 6.5cqh;
+}
+
+.ad[data-format="box"] .note {
+  font-size: 6cqh;
+}
+
+.crest {
+  white-space: nowrap;
+}
+
+/* 728x90: one strip, masthead on the left, the class photos in the middle, the pitch on the right. */
+.ad[data-format="leaderboard"] {
+  flex-direction: row;
+}
+
+.ad[data-format="leaderboard"] .masthead {
+  flex-direction: column;
+  justify-content: center;
+  gap: 6cqh;
+  padding: 0 1.5cqw;
+  border-right: 3px double #c9a227;
+  border-bottom: 0;
+}
+
+.ad[data-format="leaderboard"] .logo {
+  font-size: 18cqh;
+}
+
+.ad[data-format="leaderboard"] .crest {
+  font-size: 10cqh;
+}
+
+.ad[data-format="leaderboard"] .page {
+  flex-direction: row;
+  align-items: center;
+  gap: 1.5cqw;
+  padding: 4cqh 1.5cqw;
+}
+
+.ad[data-format="leaderboard"] .grid {
+  flex: none;
+  gap: 0.8cqw;
+  height: 100%;
+}
+
+.ad[data-format="leaderboard"] .cell {
+  justify-content: center;
+}
+
+.ad[data-format="leaderboard"] .photo {
+  width: auto;
+  height: 66cqh;
+}
+
+.ad[data-format="leaderboard"] .name {
+  max-width: 7cqw;
+  font-size: 9cqh;
+}
+
+.ad[data-format="leaderboard"] .pitch {
+  flex: 1;
+  gap: 3cqh;
+}
+
+.ad[data-format="leaderboard"] .head {
+  font-size: 15cqh;
+}
+
+.ad[data-format="leaderboard"] .note {
+  font-size: 13cqh;
+}
+
+.ad[data-format="leaderboard"] .search {
+  gap: 0.6cqw;
+}
+
+.ad[data-format="leaderboard"] .field,
+.ad[data-format="leaderboard"] .year,
+.ad[data-format="leaderboard"] .go {
+  padding: 1cqh 0.8cqw;
+  font-size: 11cqh;
+}
+
+.ad[data-format="leaderboard"] .members {
+  display: none;
+}

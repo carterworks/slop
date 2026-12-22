@@ -1,0 +1,237 @@
+/* BuxBonanza house style: yellow and red, Impact headlines, Comic for testimonials. */
+.ad {
+  box-sizing: border-box;
+  position: relative;
+  display: grid;
+  grid-template-columns: 46% 1fr;
+  grid-template-rows: auto 1fr auto auto auto;
+  grid-template-areas:
+    "head head"
+    "diagram pitch"
+    "diagram quote"
+    "members members"
+    "cta cta";
+  gap: 2cqh 3cqw;
+  width: 100%;
+  height: 100%;
+  padding: 3cqh 3cqw 6cqh;
+  overflow: hidden;
+  border: 0;
+  background:
+    repeating-conic-gradient(from 0deg at 50% 120%, #ffe600 0 6deg, #ffd000 6deg 12deg), #ffe600;
+  color: #111;
+  font-family: Arial, Helvetica, sans-serif;
+  text-align: left;
+  cursor: pointer;
+}
+
+.head {
+  grid-area: head;
+  display: flex;
+  flex-direction: column;
+  min-height: 17cqw;
+  padding-right: 20cqw;
+  font-family: Anton, Impact, sans-serif;
+  line-height: 0.95;
+  text-transform: uppercase;
+}
+
+.refer {
+  color: #e8001c;
+  font-size: 11cqh;
+  text-shadow:
+    2px 2px 0 #fff,
+    3px 3px 0 #7a0000;
+}
+
+.get {
+  color: #1438d6;
+  font-size: 9cqh;
+  text-shadow: 2px 2px 0 #fff;
+}
+
+.amount {
+  color: #0a7a00;
+  font-size: 1.25em;
+}
+
+.burst {
+  position: absolute;
+  top: 2cqh;
+  right: 2cqw;
+  display: grid;
+  place-items: center;
+  width: 18cqw;
+  aspect-ratio: 1;
+}
+
+.burstArt {
+  grid-area: 1 / 1;
+  width: 100%;
+  height: 100%;
+}
+
+.burstText {
+  grid-area: 1 / 1;
+  color: #e8001c;
+  font:
+    400 4.6cqh/1 Anton,
+    Impact,
+    sans-serif;
+  text-align: center;
+  transform: rotate(-12deg);
+}
+
+.diagram {
+  grid-area: diagram;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1cqh;
+  min-height: 0;
+}
+
+.pyramid {
+  width: 100%;
+  min-height: 0;
+  flex: 1;
+}
+
+.caption {
+  font:
+    700 3.6cqh/1.1 "Comic Neue",
+    "Comic Sans MS",
+    cursive;
+  color: #e8001c;
+  text-align: center;
+}
+
+.pitch {
+  grid-area: pitch;
+  align-self: center;
+  font-weight: 700;
+  font-size: 4.2cqh;
+  line-height: 1.25;
+}
+
+.quote {
+  grid-area: quote;
+  padding: 1.5cqh 2cqw;
+  border: 2px dashed #e8001c;
+  background: #fff8b0;
+  font:
+    700 3.6cqh/1.2 "Comic Neue",
+    "Comic Sans MS",
+    cursive;
+  color: #333;
+}
+
+.quote b {
+  color: #0a7a00;
+}
+
+.members {
+  grid-area: members;
+  justify-self: center;
+  padding: 0.5cqh 2cqw;
+  background: #000;
+  color: #7cff00;
+  font:
+    700 4cqh/1.2 "Courier New",
+    monospace;
+}
+
+.cta {
+  grid-area: cta;
+  justify-self: center;
+  padding: 1.6cqh 6cqw;
+  border: 2px solid #7a0000;
+  border-radius: 999px;
+  background: linear-gradient(#ff5a6e, #e8001c);
+  box-shadow: 0 3px 0 #7a0000;
+  color: #fff;
+  font:
+    400 6.5cqh/1 Anton,
+    Impact,
+    sans-serif;
+  letter-spacing: 0.04em;
+  text-shadow: 1px 1px 0 #7a0000;
+}
+
+.fine {
+  position: absolute;
+  right: 2cqw;
+  bottom: 1cqh;
+  color: #555;
+  font-size: 2.8cqh;
+}
+
+/* Popup: a smaller window, so the testimonial goes and the pitch carries it. */
+.ad[data-format="popup"] .quote {
+  display: none;
+}
+
+.ad[data-format="popup"] {
+  grid-template-areas:
+    "head head"
+    "diagram pitch"
+    "diagram pitch"
+    "members members"
+    "cta cta";
+}
+
+.ad[data-format="popup"] .pitch {
+  font-size: 4.8cqh;
+}
+
+.ad[data-format="popup"] .caption {
+  font-size: 4cqh;
+}
+
+/* Leaderboard: one shouted line, the burst and the button. */
+.ad[data-format="leaderboard"] {
+  grid-template-columns: auto 1fr auto;
+  grid-template-rows: 1fr;
+  grid-template-areas: "head members cta";
+  align-items: center;
+  gap: 2cqw;
+  padding: 0 14cqw 0 2cqw;
+}
+
+.ad[data-format="leaderboard"] .head {
+  min-height: 0;
+  padding-right: 0;
+  white-space: nowrap;
+}
+
+.ad[data-format="leaderboard"] .refer {
+  font-size: 36cqh;
+}
+
+.ad[data-format="leaderboard"] .get {
+  font-size: 30cqh;
+}
+
+.ad[data-format="leaderboard"] .burst {
+  top: 50%;
+  right: 1cqw;
+  width: 11cqw;
+  translate: 0 -50%;
+}
+
+.ad[data-format="leaderboard"] .burstText {
+  font-size: 15cqh;
+}
+
+.ad[data-format="leaderboard"] .members {
+  justify-self: center;
+  max-width: 24cqw;
+  font-size: 13cqh;
+  text-align: center;
+}
+
+.ad[data-format="leaderboard"] .cta {
+  padding: 6cqh 2cqw;
+  font-size: 18cqh;
+}

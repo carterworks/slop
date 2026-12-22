@@ -1,0 +1,405 @@
+.panel {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  width: 380px;
+  min-height: 0;
+  border-left: 2px solid #0b3d0b;
+  background: #101810;
+  color: #b8f5b8;
+  font-family: VT323, "Courier New", monospace;
+  font-size: 18px;
+  line-height: 1.15;
+}
+
+.panel[data-phone] {
+  position: absolute;
+  inset: auto 0 0;
+  z-index: 20;
+  width: auto;
+  height: 64%;
+  border-left: 0;
+  border-top: 3px solid #2f9e2f;
+  box-shadow: 0 -4px 12px rgb(0 0 0 / 45%);
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px 4px 10px;
+  background: linear-gradient(#2f9e2f, #1b641b);
+  color: #fff;
+  border-bottom: 1px solid #0b3d0b;
+}
+
+.title {
+  margin: 0;
+  font-family: "DejaVu Sans", Verdana, sans-serif;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.key {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: #d8ffd8;
+  font-size: 15px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.close {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 1px solid transparent;
+  background: none;
+  color: #fff;
+}
+
+.close:hover {
+  border-color: #fff;
+}
+
+.tabs {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+.tabList {
+  display: flex;
+  gap: 2px;
+  padding: 6px 6px 0;
+  border-bottom: 1px solid #2f9e2f;
+}
+
+.tab {
+  min-height: 34px;
+  padding: 0 14px;
+  border: 1px solid #2f9e2f;
+  border-bottom: 0;
+  background: #0b220b;
+  color: #6fbf6f;
+  font: inherit;
+  cursor: pointer;
+}
+
+.tab[data-selected] {
+  background: #1b641b;
+  color: #fff;
+}
+
+.tabPanel {
+  flex: 1;
+  min-height: 0;
+  padding: 10px;
+  overflow: auto;
+}
+
+.stack {
+  display: grid;
+  gap: 10px;
+}
+
+.stack p {
+  margin: 0;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.specs {
+  display: grid;
+  grid-template-columns: repeat(4, auto);
+  gap: 0 10px;
+  margin: 0;
+  padding: 6px 8px;
+  border: 1px dashed #2f9e2f;
+}
+
+.specs dt {
+  grid-row: 1;
+  color: #6fbf6f;
+  font-size: 15px;
+}
+
+.specs dd {
+  grid-row: 2;
+  margin: 0;
+  color: #fff;
+}
+
+.warn {
+  padding: 6px 8px;
+  border: 1px solid #ffff00;
+  background: #222200;
+  color: #ffff66;
+}
+
+.error {
+  padding: 6px 8px;
+  border: 1px solid #ff3333;
+  background: #220000;
+  color: #ff7777;
+  overflow-wrap: anywhere;
+}
+
+.dim {
+  color: #6fbf6f;
+  font-size: 16px;
+}
+
+.linkButton {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #7c9cff;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.slot {
+  display: grid;
+  gap: 6px;
+  padding: 8px;
+  border: 2px solid #1b641b;
+  background: #0b160b;
+}
+
+.slot[data-phase="running"] {
+  border-color: #33ff33;
+}
+
+.slot[data-phase="captcha"] {
+  border-color: #ffff00;
+}
+
+.slot[data-phase="error"] {
+  border-color: #ff3333;
+}
+
+.slotHead {
+  display: flex;
+  justify-content: space-between;
+  color: #fff;
+}
+
+.phase {
+  color: #33ff33;
+}
+
+.slot[data-phase="idle"] .phase {
+  color: #6fbf6f;
+}
+
+.slot[data-phase="error"] .phase {
+  color: #ff5555;
+}
+
+.slot[data-phase="running"] .phase::before {
+  content: "* ";
+  @media (prefers-reduced-motion: no-preference) {
+    animation: pulse 1s steps(2, start) infinite;
+  }
+}
+
+@keyframes pulse {
+  to {
+    visibility: hidden;
+  }
+}
+
+.slotControls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 6px;
+}
+
+.picker {
+  display: grid;
+  gap: 2px;
+  flex: 1 1 160px;
+  color: #6fbf6f;
+  font-size: 15px;
+}
+
+.select {
+  min-height: 36px;
+  padding: 0 26px 0 6px;
+  border: 1px solid #2f9e2f;
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M0 0h10L5 6z' fill='%23b8f5b8'/%3E%3C/svg%3E")
+      no-repeat right 10px center / 10px 6px,
+    #000;
+  color: #b8f5b8;
+  -webkit-appearance: none;
+  appearance: none;
+  font:
+    18px VT323,
+    monospace;
+}
+
+.startButton,
+.stopButton,
+.smallButton {
+  min-height: 36px;
+  padding: 0 12px;
+  border: 2px outset #33ff33;
+  background: #0b3d0b;
+  color: #33ff33;
+  font:
+    18px VT323,
+    monospace;
+  cursor: pointer;
+}
+
+.stopButton {
+  border-color: #ff5555;
+  background: #3d0b0b;
+  color: #ff7777;
+}
+
+.smallButton {
+  border-width: 1px;
+  border-style: solid;
+  background: transparent;
+}
+
+.startButton:disabled,
+.smallButton:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.startButton:active:not(:disabled),
+.stopButton:active {
+  border-style: inset;
+}
+
+.meter {
+  height: 8px;
+  border: 1px solid #2f9e2f;
+}
+
+.meter span {
+  display: block;
+  height: 100%;
+  background: repeating-linear-gradient(90deg, #33ff33 0 6px, #1b641b 6px 8px);
+}
+
+.slotStats {
+  color: #d8ffd8;
+  font-size: 16px;
+}
+
+.testResult {
+  display: grid;
+  gap: 6px;
+}
+
+.panel[data-phone] .tab {
+  flex: 1;
+  min-height: 42px;
+}
+
+.slotName {
+  margin: 0;
+  font: inherit;
+}
+
+.quickTitle {
+  margin: 0;
+  color: #ffff00;
+  font:
+    18px VT323,
+    monospace;
+  text-transform: lowercase;
+}
+
+.quickList {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding-left: 22px;
+}
+
+.quickList li[data-done] {
+  color: #6f8f6f;
+  text-decoration: line-through;
+}
+
+.quickList .linkButton {
+  color: #ffff00;
+}
+
+.tips {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding-left: 18px;
+  color: #d8ffd8;
+}
+
+.better {
+  color: #33ff33;
+}
+
+.worse {
+  color: #ff6b6b;
+}
+
+.problems {
+  margin: 0;
+  padding-left: 20px;
+  color: #ff6b6b;
+}
+
+.blockList {
+  display: grid;
+  gap: 6px;
+  margin: 4px 0 10px;
+  padding-left: 18px;
+}
+
+.blockList li[data-locked] {
+  color: #6f8f6f;
+}
+
+.blockOptions {
+  display: block;
+  color: #9fdf9f;
+  font-size: 15px;
+}
+
+.log {
+  margin: 0;
+  padding: 6px 8px;
+  border: 1px solid #1b641b;
+  background: #000;
+  color: #9fdf9f;
+  font:
+    14px/1.35 "Courier New",
+    monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* The first-run checklist */
+.quickstart {
+  display: grid;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 2px solid #ffff00;
+  background: #1a1a00;
+  color: #ffff99;
+}

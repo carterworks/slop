@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content"
+    />
+    <meta name="theme-color" content="#dcd9d1" />
+    <meta
+      name="description"
+      content="A browser game set on the 2006 internet. Play games for Bux, then automate it."
+    />
+    <title>Wayfarer</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  </head>
+  <body>
+    <div id="root"></div>
+    <script>
+      // If the app can't start at all (a module fails to load or throws before React mounts),
+      // say why instead of leaving a blank page. Crashes after that are AppBoundary's.
+      // Capture phase: a script that fails to download fires its error on the element, not window.
+      addEventListener(
+        "error",
+        (e) => (window.bootError ||= e.message || "Couldn't load " + (e.target?.src || "a script")),
+        true,
+      )
+      addEventListener("unhandledrejection", (e) => (window.bootError ||= String(e.reason)))
+      addEventListener("load", () =>
+        setTimeout(() => {
+          const root = document.getElementById("root")
+          if (!root || root.childElementCount || !window.bootError) return
+          const box = document.createElement("pre")
+          box.style.cssText =
+            "margin:24px 12px;padding:12px;background:#ece9d8;font:12px Tahoma,sans-serif;white-space:pre-wrap"
+          box.textContent = "Wayfarer couldn't start.\n\n" + window.bootError
+          root.append(box)
+        }, 4000),
+      )
+    </script>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

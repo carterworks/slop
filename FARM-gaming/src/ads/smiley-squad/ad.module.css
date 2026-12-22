@@ -1,0 +1,210 @@
+/* GrinPals: bubblegum gradient, Comic Neue, a chunky glossy download button. */
+.ad {
+  display: flex;
+  align-items: center;
+  gap: 2cqw;
+  width: 100%;
+  height: 100%;
+  padding: 0 2cqw;
+  overflow: hidden;
+  border: 0;
+  background:
+    radial-gradient(circle at 20% 30%, rgb(255 255 255 / 0.6) 0 3%, transparent 3.5%),
+    radial-gradient(circle at 70% 80%, rgb(255 255 255 / 0.5) 0 2%, transparent 2.5%),
+    linear-gradient(135deg, #7fd4ff, #c49bff 55%, #ff9ad8);
+  color: #2a0a5a;
+  font-family: "Comic Neue", "Comic Sans MS", cursive;
+  text-align: left;
+  cursor: pointer;
+}
+
+.logo {
+  position: relative;
+  flex: none;
+  color: #ff2fa8;
+  font:
+    700 30cqh/1 "Comic Neue",
+    "Comic Sans MS",
+    cursive;
+  -webkit-text-stroke: 1px #fff;
+  text-shadow: 2px 2px 0 #5a0040;
+}
+
+.logo b {
+  color: #ffe600;
+}
+
+.cursor {
+  position: absolute;
+  right: -0.55em;
+  bottom: -0.35em;
+  width: 0.6em;
+  height: 0.6em;
+}
+
+.headline {
+  flex: 1;
+  min-width: 0;
+  font-weight: 700;
+  font-size: 17cqh;
+  line-height: 1.05;
+}
+
+.faces {
+  display: flex;
+  flex: none;
+  gap: 1cqw;
+}
+
+.smiley {
+  width: 34cqh;
+  height: 34cqh;
+  overflow: visible;
+}
+
+.chat {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  border: 1px solid #3a3a8a;
+  background: #fff;
+  color: #000;
+  font-family: Arial, Helvetica, sans-serif;
+  box-shadow: 2px 2px 0 rgb(0 0 0 / 0.3);
+}
+
+.chatBar {
+  padding: 0.25em 0.5em;
+  background: linear-gradient(#ffd54a, #f0a800);
+  font-weight: 700;
+  font-size: 0.85em;
+}
+
+.chatLine {
+  display: flex;
+  align-items: center;
+  gap: 0.3em;
+  padding: 0.2em 0.5em;
+}
+
+.chatLine .smiley {
+  width: 1.3em;
+  height: 1.3em;
+}
+
+.them {
+  color: #c00000;
+}
+
+.you {
+  color: #0000c0;
+}
+
+.extras {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4em;
+  font-weight: 700;
+  text-align: center;
+}
+
+.extras span:nth-child(odd) {
+  color: #ff2fa8;
+}
+
+.cta {
+  flex: none;
+  padding: 1.5cqh 2.5cqw;
+  border: 2px solid #1a6a00;
+  border-radius: 999px;
+  background: linear-gradient(#b4ff6a, #3cc400 50%, #2a9a00);
+  color: #fff;
+  font:
+    700 18cqh/1 Arial,
+    Helvetica,
+    sans-serif;
+  text-shadow: 1px 1px 0 #145000;
+  white-space: nowrap;
+  box-shadow:
+    inset 0 2px 0 rgb(255 255 255 / 0.6),
+    1px 2px 0 rgb(0 0 0 / 0.3);
+}
+
+/* Box and skyscraper stack everything in a column. */
+.ad[data-format="box"],
+.ad[data-format="skyscraper"] {
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 3cqh 5cqw;
+  gap: 1.5cqh;
+  text-align: center;
+}
+
+.ad[data-format="box"] .logo {
+  font-size: 11cqh;
+}
+
+.ad[data-format="box"] .headline {
+  flex: none;
+  font-size: 6.4cqh;
+}
+
+.ad[data-format="box"] .faces {
+  gap: 2cqw;
+}
+
+.ad[data-format="box"] .smiley {
+  width: 10cqw;
+  height: 10cqw;
+}
+
+.ad[data-format="box"] .chat {
+  font-size: 4.6cqh;
+}
+
+.ad[data-format="box"] .cta {
+  padding: 2cqh 8cqw;
+  font-size: 6.4cqh;
+}
+
+.ad[data-format="skyscraper"] {
+  padding: 2cqh 6cqw;
+}
+
+.ad[data-format="skyscraper"] .logo {
+  font-size: 18cqw;
+}
+
+.ad[data-format="skyscraper"] .headline {
+  flex: none;
+  font-size: 12cqw;
+}
+
+.ad[data-format="skyscraper"] .faces {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 2cqh 10cqw;
+}
+
+.ad[data-format="skyscraper"] .smiley {
+  width: 27cqw;
+  height: 27cqw;
+}
+
+.ad[data-format="skyscraper"] .chat {
+  font-size: 8cqw;
+}
+
+.ad[data-format="skyscraper"] .chatLine {
+  flex-wrap: wrap;
+}
+
+.ad[data-format="skyscraper"] .extras {
+  font-size: 9.5cqw;
+}
+
+.ad[data-format="skyscraper"] .cta {
+  padding: 2cqh 5cqw;
+  font-size: 10.5cqw;
+  white-space: normal;
+}

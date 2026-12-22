@@ -1,0 +1,273 @@
+.ad {
+  display: grid;
+  grid-template:
+    "top top" auto
+    "monitor side" 1fr / 58% 1fr;
+  gap: 2cqh 2.5cqw;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0 2.5cqw 2.5cqh;
+  overflow: hidden;
+  border: 0;
+  background: linear-gradient(#fefefe, #d7dde6);
+  color: #111;
+  font-family: Arial, Helvetica, sans-serif;
+  text-align: left;
+  cursor: pointer;
+}
+
+.top {
+  display: flex;
+  grid-area: top;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0 -2.5cqw;
+  padding: 1.2cqh 2.5cqw;
+  border-bottom: 2px solid #0a2a7a;
+  background: linear-gradient(#2c5ad8, #0a2a7a);
+  color: #fff;
+}
+
+.logo {
+  font:
+    italic 900 8cqh/1 Arial,
+    Helvetica,
+    sans-serif;
+  letter-spacing: -0.02em;
+  text-shadow: 1px 1px 0 #000;
+}
+
+.logo b {
+  color: #ffde00;
+}
+
+.logo sup {
+  font-size: 0.35em;
+}
+
+.tag {
+  font:
+    700 3.8cqh/1 Verdana,
+    "DejaVu Sans",
+    sans-serif;
+  letter-spacing: 0.08em;
+}
+
+.monitor {
+  position: relative;
+  grid-area: monitor;
+  overflow: hidden;
+  border: 0.8cqh solid #222;
+  border-radius: 1.5cqh;
+  background: #000;
+  box-shadow:
+    inset 0 0 3cqh rgb(0 0 0 / 80%),
+    0 1px 0 #fff;
+}
+
+.footage {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  filter: contrast(1.15) saturate(0.6);
+}
+
+.scanlines {
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(0deg, rgb(0 0 0 / 28%) 0 1px, transparent 1px 3px);
+  box-shadow: inset 0 0 6cqh rgb(0 0 0 / 70%);
+  pointer-events: none;
+}
+
+.roll {
+  position: absolute;
+  left: 0;
+  width: 100%;
+  height: 12%;
+  background: linear-gradient(transparent, rgb(220 255 220 / 14%), transparent);
+  pointer-events: none;
+}
+
+.osd,
+.stamp,
+.live {
+  position: absolute;
+  color: #e8ffe8;
+  font:
+    700 4cqh/1 "Courier New",
+    monospace;
+  text-shadow: 1px 1px 0 #000;
+  pointer-events: none;
+}
+
+.osd {
+  display: flex;
+  inset: 3% 4% auto;
+  justify-content: space-between;
+}
+
+.osd > span {
+  display: flex;
+  align-items: center;
+  gap: 0.6em;
+}
+
+.rec {
+  display: inline-block;
+  width: 0.8em;
+  height: 0.8em;
+  border-radius: 50%;
+  background: #f22;
+}
+
+.stamp {
+  inset: auto auto 4% 4%;
+}
+
+.live {
+  inset: auto 4% 4% auto;
+  padding: 0.2em 0.4em;
+  background: rgb(200 0 0 / 75%);
+  font-size: 3.4cqh;
+}
+
+.side {
+  display: flex;
+  grid-area: side;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 1.5cqh;
+  min-width: 0;
+}
+
+.question {
+  font:
+    700 6.4cqh/1.08 Arial,
+    Helvetica,
+    sans-serif;
+}
+
+.question b {
+  color: #c00;
+}
+
+.product {
+  display: flex;
+  align-items: center;
+  gap: 1.5cqw;
+}
+
+.cubeArt {
+  flex: none;
+  width: 9cqh;
+  height: 9cqh;
+}
+
+.actual {
+  display: flex;
+  flex-direction: column;
+  color: #0a2a7a;
+  font:
+    700 4cqh/1.1 Verdana,
+    "DejaVu Sans",
+    sans-serif;
+}
+
+.actual small {
+  color: #555;
+  font-weight: 400;
+  font-size: 0.85em;
+}
+
+.price {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 1.5cqw;
+  font-size: 5cqh;
+}
+
+.price s {
+  color: #666;
+}
+
+.price b {
+  color: #c00;
+  font:
+    400 10cqh/1 Anton,
+    Impact,
+    sans-serif;
+}
+
+.price small {
+  flex-basis: 100%;
+  color: #333;
+  font-size: 3.3cqh;
+  line-height: 1.15;
+}
+
+.order {
+  padding: 1.6cqh 0;
+  border: 2px outset #ffcf40;
+  border-radius: 0.6cqh;
+  background: linear-gradient(#fff06a, #f6b400);
+  color: #000;
+  font:
+    900 5.5cqh/1 Arial,
+    Helvetica,
+    sans-serif;
+  text-align: center;
+  letter-spacing: 0.05em;
+}
+
+/* 300x250: the monitor takes the top half, the pitch tucks under it. */
+.ad[data-format="box"] {
+  grid-template:
+    "top" auto
+    "monitor" 1fr
+    "side" auto / 1fr;
+  gap: 1.5cqh;
+}
+
+.ad[data-format="box"] .product,
+.ad[data-format="box"] .price small {
+  display: none;
+}
+
+.ad[data-format="box"] .side {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 1cqh 3cqw;
+}
+
+.ad[data-format="box"] .question {
+  grid-column: 1 / -1;
+  font-size: 7cqh;
+}
+
+.ad[data-format="box"] .order {
+  padding: 1.6cqh 4cqw;
+}
+
+.ad[data-format="box"] .tag {
+  font-size: 3.6cqh;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.ad[data-format="box"] .logo {
+  font-size: 9cqh;
+}
+
+.ad[data-format="preroll"] .cubeArt {
+  width: 13cqh;
+  height: 13cqh;
+}
+
+.ad[data-format="preroll"] .question {
+  font-size: 7cqh;
+}

@@ -1,0 +1,397 @@
+.ad {
+  display: flex;
+  align-items: stretch;
+  gap: 3cqw;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 4cqh 3cqw;
+  overflow: hidden;
+  border: 0;
+  background:
+    radial-gradient(circle at 20% 30%, rgb(0 0 0 / 4%) 0 1px, transparent 2px) 0 0 / 7px 7px,
+    linear-gradient(135deg, #e9e4d8, #cfc8b6);
+  color: #1a1a1a;
+  font-family: Arial, Helvetica, sans-serif;
+  text-align: left;
+  cursor: pointer;
+}
+
+/* A sheet torn off a yellow legal pad: blue rules, a red margin line. */
+.pad {
+  position: relative;
+  display: flex;
+  flex: 1.25;
+  flex-direction: column;
+  justify-content: space-between;
+  min-width: 0;
+  padding: 5cqh 3cqw 3cqh 6cqw;
+  background:
+    linear-gradient(90deg, transparent 4cqw, #e06a6a 4cqw calc(4cqw + 1px), transparent 0),
+    repeating-linear-gradient(transparent 0 5.4cqh, #9db7d8 5.4cqh calc(5.4cqh + 1px)), #fff8a8;
+  box-shadow: 2px 3px 0 rgb(0 0 0 / 20%);
+  rotate: -1.2deg;
+}
+
+.tape {
+  position: absolute;
+  inset: -2cqh auto auto 40%;
+  width: 22%;
+  height: 5cqh;
+  background: rgb(255 255 255 / 55%);
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 6%);
+  rotate: 4deg;
+}
+
+.hand {
+  display: flex;
+  flex-direction: column;
+  gap: 2cqh;
+  color: #1b2f8a;
+  font-family: "Comic Neue", "Comic Sans MS", cursive;
+  font-weight: 700;
+}
+
+.line {
+  font-size: 9cqh;
+  line-height: 1;
+  text-decoration: underline wavy #d0103a 2px;
+  text-underline-offset: 0.2em;
+  white-space: nowrap;
+}
+
+.earn {
+  font-size: 6.5cqh;
+  line-height: 1.1;
+}
+
+.amount {
+  position: relative;
+  display: inline-block;
+  padding: 0 0.15em;
+  color: #0b6b1f;
+  font-size: 1.9em;
+  font-variant-numeric: tabular-nums;
+}
+
+.circle {
+  position: absolute;
+  inset: -18% -10%;
+  width: 120%;
+  height: 136%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.per {
+  display: block;
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5cqh;
+  font-size: 5.2cqh;
+  line-height: 1.05;
+}
+
+.list span::before {
+  margin-right: 0.3em;
+  color: #0b6b1f;
+  content: "\2713";
+}
+
+.sign {
+  align-self: flex-end;
+  color: #1b2f8a;
+  font:
+    700 5.5cqh/1 "Comic Neue",
+    "Comic Sans MS",
+    cursive;
+  rotate: -3deg;
+}
+
+.sign small {
+  font-size: 0.65em;
+}
+
+.proof {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 2cqh;
+  min-width: 0;
+}
+
+.polaroid {
+  display: flex;
+  flex-direction: column;
+  gap: 1.2cqh;
+  padding: 2cqh 2cqw 3cqh;
+  background: #fdfdfb;
+  box-shadow: 2px 3px 4px rgb(0 0 0 / 25%);
+}
+
+.snapArt {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid #ccc;
+  filter: saturate(0.8) sepia(0.15);
+}
+
+.quote {
+  font:
+    italic 4.4cqh/1.15 "Times New Roman",
+    Times,
+    serif;
+}
+
+.who {
+  align-self: flex-end;
+  color: #555;
+  font:
+    700 3.6cqh/1 Verdana,
+    "DejaVu Sans",
+    sans-serif;
+}
+
+.kit {
+  display: flex;
+  flex-direction: column;
+  gap: 1cqh;
+}
+
+.cta {
+  padding: 2cqh 1cqw;
+  border: 2px outset #5fbf3f;
+  background: linear-gradient(#8ee25f, #2f9a1a);
+  color: #fff;
+  font:
+    700 5cqh/1.1 Verdana,
+    "DejaVu Sans",
+    sans-serif;
+  text-align: center;
+  text-shadow: 1px 1px 0 #1a5a0a;
+}
+
+.fine {
+  color: #444;
+  font:
+    2.8cqh/1.2 Verdana,
+    "DejaVu Sans",
+    sans-serif;
+}
+
+/* 600x400 pre-roll: the snapshot is wide, so keep it short. */
+.ad[data-format="preroll"] .snapArt {
+  aspect-ratio: 40 / 26;
+  object-fit: cover;
+}
+
+/* 300x250: just the flyer and one testimonial, no photo. */
+.ad[data-format="box"] {
+  gap: 2.5cqw;
+  padding: 3cqh 2.5cqw;
+}
+
+.ad[data-format="box"] .pad {
+  flex: 1.35;
+  padding: 4cqh 2cqw 2.5cqh 6cqw;
+}
+
+.ad[data-format="box"] .line {
+  font-size: 7cqh;
+  line-height: 1.2;
+  white-space: normal;
+}
+
+.ad[data-format="box"] .earn {
+  font-size: 6.5cqh;
+}
+
+.ad[data-format="box"] .amount {
+  font-size: 1.5em;
+}
+
+.ad[data-format="box"] .list {
+  font-size: 5.5cqh;
+}
+
+.ad[data-format="box"] .sign {
+  font-size: 5cqh;
+}
+
+.ad[data-format="box"] .sign small,
+.ad[data-format="box"] .fine {
+  display: none;
+}
+
+.ad[data-format="box"] .polaroid {
+  padding: 1.5cqh 1.5cqw 2cqh;
+}
+
+.ad[data-format="box"] .quote {
+  font-size: 4.6cqh;
+}
+
+.ad[data-format="box"] .who {
+  font-size: 3.6cqh;
+}
+
+.ad[data-format="box"] .cta {
+  font-size: 4.8cqh;
+}
+
+/* 120x600: the pad on top, the snapshot below it. Width is the tight axis, so size by cqw. */
+.ad[data-format="skyscraper"] {
+  flex-direction: column;
+  gap: 2cqh;
+  padding: 2.5cqh 6cqw;
+}
+
+.ad[data-format="skyscraper"] .pad {
+  flex: none;
+  gap: 2cqh;
+  padding: 3cqh 4cqw 2cqh 12cqw;
+  background:
+    linear-gradient(90deg, transparent 8cqw, #e06a6a 8cqw calc(8cqw + 1px), transparent 0),
+    repeating-linear-gradient(transparent 0 3.2cqh, #9db7d8 3.2cqh calc(3.2cqh + 1px)), #fff8a8;
+}
+
+.ad[data-format="skyscraper"] .tape {
+  inset: -1cqh auto auto 35%;
+  height: 2.5cqh;
+}
+
+.ad[data-format="skyscraper"] .hand {
+  gap: 1.5cqh;
+}
+
+.ad[data-format="skyscraper"] .line {
+  font-size: 16cqw;
+  white-space: normal;
+}
+
+.ad[data-format="skyscraper"] .earn {
+  font-size: 12cqw;
+}
+
+.ad[data-format="skyscraper"] .amount {
+  font-size: 1.6em;
+}
+
+.ad[data-format="skyscraper"] .list {
+  font-size: 10cqw;
+}
+
+.ad[data-format="skyscraper"] .sign {
+  font-size: 10cqw;
+}
+
+.ad[data-format="skyscraper"] .sign small {
+  display: block;
+}
+
+.ad[data-format="skyscraper"] .proof {
+  flex: 1;
+  gap: 1.5cqh;
+}
+
+.ad[data-format="skyscraper"] .polaroid {
+  gap: 0.8cqh;
+  padding: 1.5cqw 4cqw 3cqw;
+}
+
+.ad[data-format="skyscraper"] .quote {
+  font-size: 10cqw;
+}
+
+.ad[data-format="skyscraper"] .who {
+  font-size: 7cqw;
+}
+
+.ad[data-format="skyscraper"] .cta {
+  padding: 1.5cqh 1cqw;
+  font-size: 10cqw;
+}
+
+.ad[data-format="skyscraper"] .fine {
+  font-size: 6.5cqw;
+}
+
+/* Only the skyscraper has the height for the sample paycheck. */
+.check {
+  display: none;
+}
+
+.ad[data-format="skyscraper"] .check {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0.8cqh;
+  overflow: hidden;
+  padding: 1.2cqh 4cqw;
+  border: 1px solid #7a9a7a;
+  background: repeating-linear-gradient(45deg, #dff0df 0 4px, #e9f6e9 4px 8px);
+  color: #1d3d1d;
+  font-family: "Courier New", monospace;
+  rotate: 2deg;
+  box-shadow: 1px 2px 3px rgb(0 0 0 / 20%);
+}
+
+.checkTop {
+  display: flex;
+  justify-content: space-between;
+  font-size: 5cqw;
+  font-weight: 700;
+}
+
+.payTo {
+  font-size: 6cqw;
+}
+
+.payTo u {
+  color: #1b2f8a;
+  font:
+    700 1.3em "Comic Neue",
+    "Comic Sans MS",
+    cursive;
+}
+
+.checkSum {
+  align-self: flex-end;
+  padding: 0.3cqh 2cqw;
+  border: 1px solid #7a9a7a;
+  background: #fff;
+  font-size: 10cqw;
+  font-weight: 700;
+}
+
+.memo {
+  border-bottom: 1px solid #7a9a7a;
+  font-size: 5.5cqw;
+}
+
+.sample {
+  position: absolute;
+  inset: 40% auto auto 50%;
+  translate: -50% -50%;
+  rotate: -18deg;
+  color: rgb(200 0 0 / 35%);
+  font:
+    400 16cqw/1 Anton,
+    Impact,
+    sans-serif;
+  letter-spacing: 0.1em;
+  pointer-events: none;
+}
+
+.ad[data-format="skyscraper"] .checkTop {
+  display: none;
+}
+
+.ad[data-format="skyscraper"] .snapArt {
+  aspect-ratio: 40 / 28;
+}

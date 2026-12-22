@@ -1,0 +1,339 @@
+.page {
+  box-sizing: border-box;
+  min-height: 100%;
+  padding: 12px;
+  background-color: #008080;
+  background-image:
+    linear-gradient(45deg, #007070 25%, transparent 25%, transparent 75%, #007070 75%),
+    linear-gradient(45deg, #007070 25%, transparent 25%, transparent 75%, #007070 75%);
+  background-position:
+    0 0,
+    8px 8px;
+  background-size: 16px 16px;
+  color: #000;
+  font-family: Tahoma, Verdana, "DejaVu Sans", sans-serif;
+  font-size: 12px;
+}
+
+.page a {
+  color: #0000ee;
+}
+
+.page a:visited {
+  color: #551a8b;
+}
+
+.wrap {
+  max-width: 780px;
+  margin: 0 auto;
+  border: 2px outset #dfdfdf;
+  background: #c0c0c0;
+}
+
+.header {
+  padding: 12px 14px 10px;
+  border-bottom: 2px groove #fff;
+  background: linear-gradient(90deg, #000080, #1084d0);
+  color: #fff;
+  text-align: center;
+}
+
+.logo {
+  margin: 0;
+  font-family: "Arial Black", Arial, sans-serif;
+  font-size: 34px;
+  font-style: italic;
+  letter-spacing: -1px;
+  color: #ffff00;
+  text-shadow: 3px 3px 0 #000;
+}
+
+.logo span:last-child {
+  color: #fff;
+  font-size: 20px;
+}
+
+.logoMore {
+  margin: 0 4px;
+  color: #ff3030;
+}
+
+.slogan {
+  margin: 4px 0 0;
+  font-size: 12px;
+  font-weight: bold;
+}
+
+.nav {
+  padding: 5px 8px;
+  border-bottom: 1px solid #808080;
+  background: #d4d0c8;
+  font-size: 11px;
+  text-align: center;
+}
+
+.columns {
+  display: flex;
+  gap: 8px;
+  padding: 8px;
+}
+
+.main {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.side {
+  flex: 0 0 210px;
+}
+
+.box {
+  margin-bottom: 8px;
+  border: 2px inset #dfdfdf;
+  background: #fff;
+}
+
+.boxTitle {
+  margin: 0;
+  padding: 3px 6px;
+  background: linear-gradient(90deg, #000080, #1084d0);
+  color: #fff;
+  font-size: 12px;
+  font-weight: bold;
+}
+
+.boxBody {
+  padding: 8px 10px;
+  line-height: 1.4;
+}
+
+.boxBody p {
+  margin: 0 0 8px;
+}
+
+.downloader {
+  margin: 8px 0 0;
+  padding: 12px;
+  border: 1px dashed #000080;
+  background: #ffffe1;
+  text-align: center;
+}
+
+.chip {
+  width: 180px;
+  max-width: 100%;
+  height: 60px;
+}
+
+.offer {
+  font-size: 13px;
+}
+
+.download {
+  min-height: 44px;
+  padding: 8px 26px;
+  border: 3px outset #ff8080;
+  background: linear-gradient(#ff4040, #b00000);
+  color: #ffff00;
+  font-family: "Arial Black", Arial, sans-serif;
+  font-size: 20px;
+  text-shadow: 1px 1px 0 #000;
+  cursor: pointer;
+}
+
+.download:active {
+  border-style: inset;
+}
+
+.bevel {
+  min-height: 32px;
+  padding: 4px 16px;
+  border: 2px outset #fff;
+  background: #d4d0c8;
+  color: #000;
+  font: inherit;
+  font-weight: bold;
+  cursor: pointer;
+}
+
+.bevel:active {
+  border-style: inset;
+}
+
+.progressBox {
+  max-width: 420px;
+  margin: 0 auto;
+  text-align: left;
+}
+
+.progress {
+  display: block;
+  width: 100%;
+  height: 20px;
+  padding: 2px;
+  border: 2px inset #dfdfdf;
+  background: #fff;
+  --progress-fill: repeating-linear-gradient(90deg, #000080 0 10px, transparent 10px 12px);
+}
+
+.progressText {
+  margin: 6px 0 2px;
+  font-weight: bold;
+}
+
+.eta {
+  margin: 0;
+  color: #444;
+  font-size: 11px;
+}
+
+.done {
+  margin-top: 8px;
+  padding: 14px;
+  border: 2px solid #008000;
+  background: #eaffea;
+  text-align: center;
+}
+
+.doneTitle {
+  margin: 0 0 6px;
+  color: #008000;
+  font-size: 20px;
+}
+
+.doneBig {
+  font-size: 18px;
+}
+
+.doneBig b {
+  color: #c00000;
+}
+
+.fine {
+  margin: 8px 0 0;
+  color: #555;
+  font-size: 10px;
+}
+
+.box > .fine {
+  padding: 0 10px 8px;
+}
+
+.upsells {
+  margin: 0;
+  padding: 8px 10px 0 28px;
+}
+
+.upsell {
+  margin-bottom: 8px;
+}
+
+.upsellTitle {
+  font-weight: bold;
+}
+
+.price {
+  color: #c00000;
+  font-weight: bold;
+}
+
+.upsellBlurb {
+  margin: 2px 0 0;
+}
+
+.stars {
+  color: #ff9900;
+  font-size: 16px;
+  letter-spacing: 1px;
+}
+
+.starsOff {
+  color: #ccc;
+}
+
+.award {
+  text-align: center;
+}
+
+.quote {
+  margin: 0 0 10px;
+  font-style: italic;
+}
+
+.quote blockquote {
+  margin: 0;
+}
+
+.quote figcaption {
+  display: block;
+  margin-top: 2px;
+  font-size: 11px;
+  font-style: normal;
+  font-weight: bold;
+}
+
+.counter {
+  padding: 8px;
+  border: 2px inset #dfdfdf;
+  background: #000;
+  color: #fff;
+  font-size: 11px;
+  text-align: center;
+}
+
+.digits {
+  display: block;
+  margin-top: 6px;
+  color: #ff2020;
+  font-family: "Press Start 2P", monospace;
+  font-size: 12px;
+  letter-spacing: 2px;
+}
+
+.footer {
+  padding: 6px 10px 10px;
+  border-top: 2px groove #fff;
+  font-size: 10px;
+  text-align: center;
+}
+
+.footer p {
+  margin: 4px 0;
+}
+
+@media (max-width: 700px) {
+  .page {
+    padding: 0;
+    font-size: 14px;
+  }
+
+  .logo {
+    font-size: 24px;
+  }
+
+  .columns {
+    flex-direction: column;
+  }
+
+  .side {
+    flex: none;
+  }
+
+  .nav a,
+  .footer a,
+  .upsellTitle {
+    display: inline-block;
+    box-sizing: border-box;
+    min-height: 40px;
+    padding: 10px 2px;
+  }
+
+  .nav,
+  .footer {
+    font-size: 13px;
+  }
+
+  .bevel {
+    min-height: 44px;
+  }
+}

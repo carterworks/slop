@@ -1,0 +1,145 @@
+.region {
+  position: fixed;
+  z-index: 40;
+  inset-inline-end: 10px;
+  bottom: 30px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: min(290px, calc(100vw - 20px));
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.region[data-side="top"] {
+  top: 58px;
+  bottom: auto;
+}
+
+.region[data-align="start"] {
+  inset-inline: 10px auto;
+}
+
+.toast {
+  border: 1px solid #43167f;
+  background: #fff;
+  box-shadow: 3px 3px 0 rgb(0 0 0 / 30%);
+  font-family: "PT Sans", "Trebuchet MS", sans-serif;
+  font-size: 13px;
+  transition:
+    translate 180ms ease-out,
+    opacity 180ms ease-out;
+}
+
+.toast[data-starting-style],
+.toast[data-ending-style] {
+  opacity: 0;
+  translate: 0 12px;
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 0 0 6px;
+  background: linear-gradient(#8a4fe0, #5a20a8);
+  color: #fff;
+  font-weight: 700;
+  font-size: 12px;
+}
+
+.envelope {
+  width: 14px;
+  height: 10px;
+  background: #fff;
+  clip-path: polygon(0 0, 50% 55%, 100% 0, 100% 100%, 0 100%);
+}
+
+.body {
+  display: grid;
+  gap: 2px;
+  padding: 8px 10px 10px;
+  background: linear-gradient(#fff, #f2ecfb);
+}
+
+.title {
+  font-weight: 700;
+  color: #43167f;
+}
+
+.from {
+  color: #555;
+  font-size: 12px;
+}
+
+.action {
+  justify-self: start;
+  min-height: 30px;
+  margin-top: 4px;
+  padding: 0 16px;
+  border: 1px solid #c26400;
+  border-radius: 15px;
+  background: linear-gradient(#ffb44d, #ff8a00);
+  color: #fff;
+  font-weight: 700;
+  text-shadow: 0 -1px 0 #a35200;
+}
+
+@media (max-width: 699px) {
+  .region {
+    inset-inline: 8px;
+    bottom: 10px;
+    width: auto;
+  }
+
+  .head {
+    display: none;
+  }
+
+  .body {
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    gap: 0 8px;
+    padding: 6px 6px 6px 10px;
+  }
+
+  .title {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .from {
+    grid-row: 2;
+  }
+
+  .action {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    min-height: 40px;
+    margin: 0;
+  }
+}
+
+.close {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  min-height: 28px;
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  border-left: 1px solid rgb(255 255 255 / 30%);
+  background: none;
+  color: #fff;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+@media (max-width: 699px) {
+  .close {
+    min-height: 40px;
+  }
+}

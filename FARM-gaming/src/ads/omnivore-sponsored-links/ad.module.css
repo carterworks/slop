@@ -1,0 +1,100 @@
+/* The plain text-ad unit: no art at all, which is what made it look trustworthy. */
+.ad {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  padding: 3cqw 5cqw;
+  overflow: hidden;
+  background: #fff;
+  font-family: Arial, Helvetica, sans-serif;
+}
+
+.list {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: space-around;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item {
+  min-height: 0;
+}
+
+.link {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6cqh;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.title {
+  color: #0000cc;
+  font-weight: 700;
+  font-size: 12cqw;
+  line-height: 1.15;
+  text-decoration: underline;
+}
+
+.body {
+  color: #000;
+  font-size: 9.5cqw;
+  line-height: 1.25;
+}
+
+.url {
+  color: #008000;
+  font-size: 9cqw;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.link:hover .title {
+  color: #cc0000;
+}
+
+.byline {
+  align-self: flex-end;
+  padding: 1cqh 0 0;
+  border: 0;
+  border-top: 1px solid #ccc;
+  width: 100%;
+  background: none;
+  color: #666;
+  font:
+    9cqw/1.4 Arial,
+    sans-serif;
+  text-align: right;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.ad[data-format="box"] {
+  padding: 3cqh 4cqw;
+}
+
+.ad[data-format="box"] .title {
+  font-size: 6.2cqh;
+}
+
+.ad[data-format="box"] .body {
+  font-size: 5cqh;
+}
+
+.ad[data-format="box"] .url {
+  font-size: 4.8cqh;
+}
+
+.ad[data-format="box"] .byline {
+  font-size: 5cqh;
+}

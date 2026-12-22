@@ -1,0 +1,326 @@
+/* Fetch! colours (tan, brown, tennis-ball yellow) on a grey Windows toolbar, so the toolbar in
+   the ad looks like it is already installed. */
+.ad {
+  box-sizing: border-box;
+  position: relative;
+  display: grid;
+  grid-template-columns: 14cqw 1fr auto;
+  grid-template-rows: 1fr 1fr;
+  grid-template-areas:
+    "stage copy cta"
+    "stage toolbar cta";
+  align-items: center;
+  gap: 4cqh 2cqw;
+  width: 100%;
+  height: 100%;
+  padding: 4cqh 2cqw;
+  overflow: hidden;
+  border: 0;
+  background: linear-gradient(#fff7e0, #f6dfa8);
+  color: #3b2508;
+  font-family: Verdana, "DejaVu Sans", sans-serif;
+  text-align: left;
+  cursor: pointer;
+}
+
+.toolbar {
+  box-sizing: border-box;
+  grid-area: toolbar;
+  display: flex;
+  align-items: center;
+  gap: 1cqw;
+  min-width: 0;
+  height: 100%;
+  padding: 0 1cqw;
+  border: 1px solid;
+  border-color: #fff #808080 #808080 #fff;
+  background: linear-gradient(#f4f3ee, #d8d4c8);
+  font-size: 22cqh;
+}
+
+.grip {
+  align-self: stretch;
+  width: 0.8cqw;
+  margin: 8% 0;
+  background: repeating-linear-gradient(#808080 0 1px, #fff 1px 2px, transparent 2px 3px);
+}
+
+.tbLogo {
+  color: #8a5a1c;
+  font-family: Anton, Impact, sans-serif;
+  white-space: nowrap;
+}
+
+.tbLogo b,
+.headline b {
+  color: #f2c230;
+  font-weight: 400;
+  text-shadow: 1px 1px 0 #6b440f;
+}
+
+.box {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  height: 75%;
+  padding: 0 0.8cqw;
+  border: 1px solid;
+  border-color: #808080 #fff #fff #808080;
+  background: #fff;
+  color: #000;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.caret {
+  width: 1px;
+  height: 80%;
+  margin-left: 1px;
+  background: #000;
+}
+
+.go {
+  padding: 0 1cqw;
+  border: 1px outset #ddd;
+  background: #ece9d8;
+  color: #000;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.tbExtra {
+  display: none;
+  color: #00309c;
+  text-decoration: underline;
+  white-space: nowrap;
+}
+
+.stage {
+  grid-area: stage;
+  position: relative;
+  align-self: stretch;
+  display: grid;
+  place-items: center;
+}
+
+.dog {
+  display: block;
+  width: 100%;
+}
+
+.rex {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.ball {
+  position: absolute;
+  bottom: 0;
+  left: 36%;
+  width: 28%;
+}
+
+.ballArt {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.copy {
+  grid-area: copy;
+  display: flex;
+  align-items: baseline;
+  gap: 2cqw;
+  min-width: 0;
+}
+
+.headline {
+  color: #8a5a1c;
+  font:
+    400 30cqh/1 Anton,
+    Impact,
+    sans-serif;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.tag {
+  color: #3b2508;
+  font-weight: 700;
+  font-size: 16cqh;
+  line-height: 1.1;
+}
+
+.perks,
+.speech {
+  display: none;
+}
+
+.cta {
+  grid-area: cta;
+  padding: 8cqh 2cqw;
+  border: 2px solid #6b440f;
+  border-radius: 4px;
+  background: linear-gradient(#ffe27a, #f2c230 55%, #d9a51a);
+  color: #3b2508;
+  font-weight: 700;
+  font-size: 20cqh;
+  line-height: 1.1;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.ad[data-format="banner"] .tag {
+  display: none;
+}
+
+/* Skyscraper: the toolbar squeezed into a 120px column, then Rex, then the pitch. */
+.ad[data-format="skyscraper"] {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: 6cqh auto auto 1fr auto;
+  grid-template-areas:
+    "toolbar"
+    "stage"
+    "copy"
+    "."
+    "cta";
+  gap: 2cqh;
+  padding: 2cqh 5cqw 3cqh;
+}
+
+.ad[data-format="skyscraper"] .toolbar {
+  gap: 2cqw;
+  padding: 0 2cqw;
+  font-size: 9cqw;
+}
+
+.ad[data-format="skyscraper"] .grip,
+.ad[data-format="skyscraper"] .tbLogo {
+  display: none;
+}
+
+.ad[data-format="skyscraper"] .go {
+  padding: 0 2cqw;
+}
+
+.ad[data-format="skyscraper"] .stage {
+  padding: 0 8cqw;
+}
+
+.ad[data-format="skyscraper"] .copy,
+.ad[data-format="popup"] .copy {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2cqh;
+}
+
+.ad[data-format="skyscraper"] .headline {
+  font-size: 22cqw;
+  line-height: 0.95;
+  white-space: normal;
+  text-align: center;
+}
+
+.ad[data-format="skyscraper"] .tag {
+  font-size: 10cqw;
+  text-align: center;
+}
+
+.ad[data-format="skyscraper"] .perks,
+.ad[data-format="popup"] .perks {
+  display: flex;
+  flex-direction: column;
+  gap: 1.2cqh;
+  margin: 0;
+  padding: 0;
+}
+
+.ad[data-format="skyscraper"] .perks span,
+.ad[data-format="popup"] .perks span {
+  padding-left: 1.3em;
+  background: radial-gradient(circle at 0.45em 0.6em, #f2c230 0 0.35em, transparent 0.4em);
+}
+
+.ad[data-format="skyscraper"] .perks {
+  font-size: 9.5cqw;
+  line-height: 1.2;
+}
+
+.ad[data-format="skyscraper"] .speech,
+.ad[data-format="popup"] .speech {
+  display: block;
+  position: relative;
+  padding: 1cqh 3cqw;
+  border: 1px solid #6b440f;
+  border-radius: 8px;
+  background: #fff;
+  color: #8a5a1c;
+  font-weight: 700;
+  font-style: italic;
+}
+
+.ad[data-format="skyscraper"] .speech {
+  font-size: 9.5cqw;
+  text-align: center;
+}
+
+.ad[data-format="skyscraper"] .cta {
+  padding: 1.5cqh 0;
+  font-size: 11cqw;
+  white-space: normal;
+}
+
+/* Popup: the whole toolbar across the top, as if it were already installed. */
+.ad[data-format="popup"] {
+  grid-template-columns: 34cqw 1fr;
+  grid-template-rows: 11cqh 1fr auto;
+  grid-template-areas:
+    "toolbar toolbar"
+    "stage copy"
+    "cta cta";
+  gap: 2.5cqh 3cqw;
+  padding: 0 0 4cqh;
+}
+
+.ad[data-format="popup"] .toolbar {
+  padding: 0 1.5cqw;
+  border-width: 0 0 1px;
+  font-size: 5cqh;
+}
+
+.ad[data-format="popup"] .tbExtra {
+  display: inline;
+}
+
+.ad[data-format="popup"] .stage {
+  padding-left: 4cqw;
+}
+
+.ad[data-format="popup"] .copy {
+  padding-right: 4cqw;
+}
+
+.ad[data-format="popup"] .headline {
+  font-size: 10cqh;
+}
+
+.ad[data-format="popup"] .tag {
+  font-size: 4.6cqh;
+}
+
+.ad[data-format="popup"] .perks {
+  font-size: 4.2cqh;
+  line-height: 1.15;
+}
+
+.ad[data-format="popup"] .speech {
+  font-size: 4.2cqh;
+}
+
+.ad[data-format="popup"] .cta {
+  justify-self: center;
+  padding: 2cqh 8cqw;
+  font-size: 6.5cqh;
+}

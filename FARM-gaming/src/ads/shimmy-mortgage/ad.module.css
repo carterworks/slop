@@ -1,0 +1,301 @@
+.ad {
+  display: flex;
+  align-items: center;
+  gap: 2cqw;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0 2cqw;
+  overflow: hidden;
+  border: 0;
+  background:
+    radial-gradient(circle at 62% 50%, #fff 0 18cqh, transparent 60cqh),
+    linear-gradient(#e9f7d4, #b9e28c);
+  color: #0b3d0b;
+  font-family: Verdana, "DejaVu Sans", sans-serif;
+  text-align: left;
+  cursor: pointer;
+}
+
+.logo {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 1cqw;
+}
+
+.houseArt {
+  width: auto;
+  height: 46cqh;
+}
+
+.logoText {
+  display: flex;
+  flex-direction: column;
+  color: #1f7a1f;
+  font:
+    italic 700 20cqh/1 Georgia,
+    "Times New Roman",
+    serif;
+}
+
+.logoText b {
+  color: #0b3d0b;
+  font:
+    700 11cqh/1.1 Verdana,
+    "DejaVu Sans",
+    sans-serif;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.pitch {
+  display: flex;
+  flex-direction: column;
+  gap: 3cqh;
+  min-width: 0;
+}
+
+.head {
+  font-weight: 700;
+  font-size: 15cqh;
+  line-height: 1.05;
+}
+
+.rate {
+  color: #333;
+  font:
+    700 17cqh/1 Arial,
+    Helvetica,
+    sans-serif;
+  white-space: nowrap;
+}
+
+.rate b {
+  color: #c40000;
+  font-size: 1.45em;
+  text-shadow: 1px 1px 0 #fff;
+}
+
+.rate b[data-low="true"] {
+  color: #e00000;
+}
+
+.dancer {
+  flex: none;
+  height: 96%;
+  aspect-ratio: 40 / 64;
+}
+
+.dancerArt {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.form {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 3cqh;
+  margin-left: auto;
+  padding: 4cqh 1.5cqw;
+  border: 1px solid #6a9f3a;
+  background: #fff;
+}
+
+.label {
+  font-size: 10cqh;
+  font-weight: 700;
+}
+
+.select {
+  position: relative;
+  padding: 2cqh 5cqh 2cqh 1cqw;
+  border: 1px solid #7f9db9;
+  background: #fff;
+  color: #000;
+  font:
+    11cqh/1.1 Tahoma,
+    Verdana,
+    sans-serif;
+  white-space: nowrap;
+}
+
+.arrow {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 4cqh;
+  border-left: 1px solid #7f9db9;
+  background: linear-gradient(#e8eef8, #b9cbe6);
+}
+
+.arrow::after {
+  position: absolute;
+  inset: 40% auto auto 50%;
+  translate: -50% 0;
+  border: 1cqh solid transparent;
+  border-top-color: #000;
+  content: "";
+}
+
+.go {
+  align-self: flex-end;
+  padding: 1.5cqh 2.5cqw;
+  border: 2px outset #f6b400;
+  background: linear-gradient(#ffe066, #f6a800);
+  color: #000;
+  font:
+    700 11cqh/1 Arial,
+    Helvetica,
+    sans-serif;
+}
+
+.fine {
+  display: none;
+}
+
+/* The 468x60 is too short for the whole form: keep the select and the button. */
+.ad[data-format="banner"] .label,
+.ad[data-format="banner"] .logoText b {
+  display: none;
+}
+
+.ad[data-format="banner"] .form {
+  flex-direction: row;
+  align-items: center;
+  padding: 3cqh 1cqw;
+}
+
+.ad[data-format="banner"] .head {
+  font-size: 17cqh;
+}
+
+.ad[data-format="banner"] .select {
+  padding-block: 4cqh;
+  font-size: 15cqh;
+}
+
+.ad[data-format="banner"] .go {
+  font-size: 17cqh;
+  padding-block: 4cqh;
+}
+
+.ad[data-format="banner"] .logoText {
+  font-size: 22cqh;
+}
+
+.ad[data-format="leaderboard"] .fine {
+  display: block;
+  position: absolute;
+  inset: auto 2cqw 3cqh auto;
+  font-size: 7.5cqh;
+  color: #4b6b2b;
+}
+
+.ad[data-format="leaderboard"] {
+  position: relative;
+}
+
+.ad[data-format="skyscraper"] {
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 1.5cqh;
+  padding: 3cqh 5cqw;
+  background:
+    radial-gradient(circle at 50% 58%, #fff 0 14cqw, transparent 60cqw),
+    linear-gradient(#e9f7d4, #b9e28c);
+  text-align: center;
+}
+
+.ad[data-format="skyscraper"] .logo {
+  flex-direction: column;
+  gap: 0.6cqh;
+}
+
+.ad[data-format="skyscraper"] .houseArt {
+  height: 6cqh;
+}
+
+.ad[data-format="skyscraper"] .logoText {
+  align-items: center;
+  font-size: 15cqw;
+}
+
+.ad[data-format="skyscraper"] .logoText b {
+  font-size: 8cqw;
+}
+
+.ad[data-format="skyscraper"] .pitch {
+  gap: 1.5cqh;
+}
+
+.ad[data-format="skyscraper"] .head {
+  font-size: 12cqw;
+}
+
+.ad[data-format="skyscraper"] .rate {
+  font-size: 10cqw;
+  white-space: normal;
+}
+
+.ad[data-format="skyscraper"] .rate b {
+  display: block;
+  font-size: 2.3em;
+  font-family: Anton, Impact, sans-serif;
+  font-weight: 400;
+}
+
+.ad[data-format="skyscraper"] .dancer {
+  flex: 1 1 auto;
+  width: 80%;
+  height: auto;
+  min-height: 0;
+  aspect-ratio: auto;
+}
+
+.ad[data-format="skyscraper"] .form {
+  align-self: stretch;
+  margin: 0;
+  padding: 1.5cqh 4cqw;
+  gap: 1cqh;
+}
+
+.ad[data-format="skyscraper"] .label {
+  font-size: 9cqw;
+}
+
+.ad[data-format="skyscraper"] .select {
+  padding: 1cqh 14cqw 1cqh 3cqw;
+  font-size: 9cqw;
+  text-align: left;
+}
+
+.ad[data-format="skyscraper"] .arrow {
+  width: 11cqw;
+}
+
+.ad[data-format="skyscraper"] .arrow::after {
+  border-width: 3cqw;
+}
+
+.ad[data-format="skyscraper"] .go {
+  align-self: stretch;
+  padding-block: 1cqh;
+  font-size: 13cqw;
+}
+
+.ad[data-format="skyscraper"] .fine {
+  display: block;
+  color: #4b6b2b;
+  font-size: 7cqw;
+  line-height: 1.2;
+}
+
+/* Lift the form so the fine print fits underneath it. */
+.ad[data-format="leaderboard"] .form {
+  gap: 2cqh;
+  margin-bottom: 12cqh;
+  padding-block: 2.5cqh;
+}

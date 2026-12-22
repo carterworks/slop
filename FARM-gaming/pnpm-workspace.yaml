@@ -1,0 +1,4 @@
+allowBuilds:
+  # Only needed for `alchemy dev` (local Workers runtime); deploy uploads static assets.
+  workerd: false
+patchedDependencies:

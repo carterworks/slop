@@ -1,0 +1,384 @@
+/* A 2005 quiz banner: royal-blue sunburst, yellow Impact headline, a smug brain asking the
+   questions in a speech bubble, glossy YES / NO buttons. */
+.ad {
+  display: grid;
+  grid-template:
+    "brain headline actions" auto
+    "brain bubble actions" 1fr
+    / auto minmax(0, 1fr) auto;
+  gap: 4cqh 1.6cqw;
+  align-items: center;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  padding: 5cqh 2cqw 6cqh 1cqw;
+  overflow: hidden;
+  background:
+    radial-gradient(circle at 7% 50%, rgb(255 255 255 / 0.35), transparent 40%),
+    repeating-conic-gradient(from 0deg at 7% 50%, #1f5fe0 0 9deg, #174bbd 9deg 18deg);
+  font-family: Verdana, Tahoma, "DejaVu Sans", sans-serif;
+  color: #000;
+}
+
+.headline {
+  grid-area: headline;
+  margin: 0;
+  overflow: hidden;
+  color: #fff;
+  font:
+    900 15cqh/1 Arial,
+    Helvetica,
+    sans-serif;
+  white-space: nowrap;
+  text-shadow: 1px 1px 0 #001a66;
+}
+
+.iq {
+  color: #ffd200;
+  font:
+    400 26cqh/1 Anton,
+    Impact,
+    sans-serif;
+  letter-spacing: 0.02em;
+  text-shadow:
+    2px 2px 0 #001a66,
+    -1px -1px 0 #001a66;
+}
+
+.brainBox {
+  grid-area: brain;
+  align-self: stretch;
+  display: grid;
+  place-items: center;
+}
+
+.brain {
+  width: 92cqh;
+  height: 92cqh;
+  overflow: visible;
+}
+
+.bubble {
+  position: relative;
+  display: flex;
+  grid-area: bubble;
+  flex-direction: column;
+  justify-content: center;
+  gap: 1cqh;
+  align-self: stretch;
+  min-width: 0;
+  padding: 0 2cqh;
+  border: 1px solid #000;
+  border-radius: 1.4cqh;
+  background: #fff;
+  box-shadow: 2px 2px 0 rgb(0 0 0 / 0.35);
+}
+
+/* The speech-bubble tail, pointing back at the brain. */
+.bubble::before {
+  position: absolute;
+  top: 50%;
+  left: -1.4cqw;
+  width: 1.4cqw;
+  height: 2.4cqw;
+  margin-top: -1.2cqw;
+  background: #000;
+  clip-path: polygon(100% 0, 0 50%, 100% 100%);
+  content: "";
+}
+
+.bubble::after {
+  position: absolute;
+  top: 50%;
+  left: calc(-1.4cqw + 1.5px);
+  width: 1.4cqw;
+  height: calc(2.4cqw - 3px);
+  margin-top: calc(-1.2cqw + 1.5px);
+  background: #fff;
+  clip-path: polygon(100% 0, 0 50%, 100% 100%);
+  content: "";
+}
+
+.qnum {
+  color: #c00000;
+  font-weight: 700;
+  font-size: 10cqh;
+  text-transform: uppercase;
+}
+
+.question {
+  overflow: hidden;
+  font-size: 15cqh;
+  line-height: 1.15;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.question b {
+  color: #1a3fa8;
+}
+
+.score {
+  font-weight: 700;
+  font-size: 15cqh;
+  line-height: 1;
+}
+
+.score b {
+  color: #d00000;
+  font:
+    400 1.6em/1 Anton,
+    Impact,
+    sans-serif;
+  letter-spacing: 0.02em;
+}
+
+.note {
+  font-size: 11cqh;
+  line-height: 1.15;
+}
+
+.robotMsg {
+  font-size: 12.5cqh;
+  line-height: 1.2;
+}
+
+.robotMsg b {
+  color: #c00000;
+}
+
+.actions {
+  display: flex;
+  grid-area: actions;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 1.2cqw;
+  width: 31cqw;
+}
+
+.btn {
+  box-sizing: border-box;
+  min-width: 11cqw;
+  min-height: 46cqh;
+  padding: 0 1.6cqw;
+  border: 1px solid #000;
+  border-radius: 1.2cqh;
+  color: #fff;
+  font:
+    900 20cqh/1 Arial,
+    Helvetica,
+    sans-serif;
+  text-shadow: 1px 1px 0 rgb(0 0 0 / 0.5);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.6),
+    2px 2px 0 rgb(0 0 0 / 0.4);
+  cursor: pointer;
+}
+
+.btn:active {
+  box-shadow: inset 1px 1px 2px rgb(0 0 0 / 0.5);
+  transform: translate(1px, 1px);
+}
+
+.yes {
+  background: linear-gradient(#7be05a, #26a00f 55%, #187a06);
+}
+
+.no {
+  background: linear-gradient(#ff7a6a, #d01010 55%, #9a0000);
+}
+
+.claim {
+  max-width: 17cqw;
+  padding: 0 1.2cqw;
+  background: linear-gradient(#ffe56a, #ffb400 55%, #e07800);
+  color: #000;
+  font-size: 13cqh;
+  line-height: 1.05;
+  text-shadow: 0 1px 0 rgb(255 255 255 / 0.6);
+}
+
+.phone {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 13cqw;
+  height: 40cqh;
+  border: 2px solid;
+  border-color: #404040 #fff #fff #404040;
+  background: #fff;
+  color: #999;
+  font:
+    400 11cqh/1 "Courier New",
+    monospace;
+  white-space: nowrap;
+}
+
+.verify {
+  display: flex;
+  flex-direction: column;
+  gap: 3cqh;
+  width: 100%;
+}
+
+.bar {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  height: 24cqh;
+  border: 2px solid;
+  border-color: #404040 #fff #fff #404040;
+  background: #fff;
+  --progress-fill: repeating-linear-gradient(
+    90deg,
+    #ff9a00 0 1.6cqw,
+    #ffd36a 1.6cqw 1.8cqw,
+    transparent 1.8cqw 2.1cqw
+  );
+}
+
+.pct {
+  color: #fff;
+  font-weight: 700;
+  font-size: 12cqh;
+  text-shadow: 1px 1px 0 #001a66;
+}
+
+/* Box and pop-up: headline across the top, brain and bubble side by side, buttons below. */
+.ad[data-format="box"],
+.ad[data-format="popup"] {
+  grid-template:
+    "headline headline" auto
+    "brain bubble" 1fr
+    "actions actions" auto
+    / 38cqw minmax(0, 1fr);
+  gap: 3cqh 4cqw;
+  padding: 3cqh 4cqw 4cqh;
+  background:
+    radial-gradient(circle at 20% 55%, rgb(255 255 255 / 0.35), transparent 35%),
+    repeating-conic-gradient(from 0deg at 20% 55%, #1f5fe0 0 9deg, #174bbd 9deg 18deg);
+}
+
+.ad[data-format="box"] .headline,
+.ad[data-format="popup"] .headline {
+  font-size: 6.4cqh;
+  white-space: normal;
+  text-align: center;
+}
+
+.ad[data-format="box"] .iq,
+.ad[data-format="popup"] .iq {
+  display: block;
+  font-size: 15cqh;
+}
+
+.ad[data-format="box"] .brain,
+.ad[data-format="popup"] .brain {
+  width: 36cqw;
+  height: 36cqw;
+}
+
+.ad[data-format="box"] .bubble,
+.ad[data-format="popup"] .bubble {
+  gap: 1.4cqh;
+  padding: 2cqh 3cqw;
+  border-radius: 3cqh;
+}
+
+.ad[data-format="box"] .bubble::before,
+.ad[data-format="popup"] .bubble::before,
+.ad[data-format="box"] .bubble::after,
+.ad[data-format="popup"] .bubble::after {
+  left: -3.4cqw;
+  width: 3.4cqw;
+  height: 6cqw;
+  margin-top: -3cqw;
+}
+
+.ad[data-format="box"] .bubble::after,
+.ad[data-format="popup"] .bubble::after {
+  left: calc(-3.4cqw + 1.5px);
+  height: calc(6cqw - 3px);
+  margin-top: calc(-3cqw + 1.5px);
+}
+
+.ad[data-format="box"] .qnum,
+.ad[data-format="popup"] .qnum {
+  font-size: 3.6cqh;
+}
+
+.ad[data-format="box"] .question,
+.ad[data-format="popup"] .question {
+  font-size: 6cqh;
+  white-space: normal;
+}
+
+.ad[data-format="box"] .score,
+.ad[data-format="popup"] .score {
+  font-size: 5.6cqh;
+}
+
+.ad[data-format="box"] .note,
+.ad[data-format="popup"] .note {
+  font-size: 4.2cqh;
+}
+
+.ad[data-format="box"] .robotMsg,
+.ad[data-format="popup"] .robotMsg {
+  font-size: 4.6cqh;
+}
+
+.ad[data-format="box"] .actions,
+.ad[data-format="popup"] .actions {
+  justify-content: center;
+  gap: 4cqw;
+  width: auto;
+}
+
+.ad[data-format="box"] .btn,
+.ad[data-format="popup"] .btn {
+  flex: 1;
+  min-width: 0;
+  min-height: 17cqh;
+  border-radius: 3cqh;
+  font-size: 8cqh;
+}
+
+.ad[data-format="box"] .claim,
+.ad[data-format="popup"] .claim {
+  flex: 1.3;
+  max-width: none;
+  font-size: 5.4cqh;
+}
+
+.ad[data-format="box"] .phone,
+.ad[data-format="popup"] .phone {
+  flex: 1;
+  width: auto;
+  height: 14cqh;
+  font-size: 5cqh;
+}
+
+.ad[data-format="box"] .verify,
+.ad[data-format="popup"] .verify {
+  flex: 1;
+  gap: 1.6cqh;
+  width: auto;
+}
+
+.ad[data-format="box"] .bar,
+.ad[data-format="popup"] .bar {
+  height: 9cqh;
+  --progress-fill: repeating-linear-gradient(
+    90deg,
+    #ff9a00 0 3.6cqw,
+    #ffd36a 3.6cqw 4cqw,
+    transparent 4cqw 4.8cqw
+  );
+}
+
+.ad[data-format="box"] .pct,
+.ad[data-format="popup"] .pct {
+  font-size: 4.6cqh;
+  text-align: center;
+}

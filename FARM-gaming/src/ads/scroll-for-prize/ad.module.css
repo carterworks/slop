@@ -1,0 +1,269 @@
+/* Gift-card red with a white headline, and a Windows-classic scrollbar (dithered grey track,
+   bevelled thumb and arrow buttons) stuck to a tiny sunken text window. */
+.ad {
+  display: grid;
+  grid-template:
+    "headline window" 1fr
+    / minmax(0, 1fr) 50cqw;
+  gap: 2cqw;
+  align-items: center;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  padding: 3cqh 1.4cqw 3cqh 2cqw;
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse at 20% 0%, rgb(255 255 255 / 0.25), transparent 60%),
+    linear-gradient(#f0102e, #b8001c);
+  font-family: Verdana, Tahoma, "DejaVu Sans", sans-serif;
+  color: #000;
+}
+
+.card {
+  grid-area: card;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.headline {
+  display: flex;
+  grid-area: headline;
+  flex-direction: column;
+  gap: 3cqh;
+  margin: 0;
+  color: #fff;
+  text-shadow: 1px 1px 0 #600010;
+}
+
+.big {
+  display: flex;
+  align-items: center;
+  gap: 0.25em;
+  font:
+    400 36cqh/1 Anton,
+    Impact,
+    sans-serif;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.hint {
+  width: 0.62em;
+  height: 0.8em;
+  overflow: visible;
+}
+
+.rest {
+  font:
+    700 18cqh/1.1 Arial,
+    Helvetica,
+    sans-serif;
+}
+
+.rest b {
+  color: #ffe600;
+}
+
+.window {
+  display: flex;
+  grid-area: window;
+  align-self: stretch;
+  min-width: 0;
+  border: 2px solid;
+  border-color: #404040 #fff #fff #404040;
+  background: #fff;
+}
+
+.view {
+  display: grid;
+  flex: 1;
+  place-items: center;
+  min-width: 0;
+  overflow: hidden;
+  padding: 0 1.4cqw;
+}
+
+.line {
+  font-weight: 700;
+  font-size: 15cqh;
+  line-height: 1.15;
+  text-align: center;
+}
+
+.claim {
+  box-sizing: border-box;
+  width: 100%;
+  height: 88%;
+  padding: 0 1cqw;
+  border: 1px solid #000;
+  border-radius: 3px;
+  background: linear-gradient(#b4ff7a, #3cbf1a 55%, #238a08);
+  color: #000;
+  font:
+    700 15cqh/1.05 Verdana,
+    Tahoma,
+    sans-serif;
+  text-shadow: 0 1px 0 rgb(255 255 255 / 0.5);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.6),
+    1px 1px 0 rgb(0 0 0 / 0.35);
+  cursor: pointer;
+}
+
+.claim:active {
+  box-shadow: inset 1px 1px 2px rgb(0 0 0 / 0.5);
+}
+
+.scrollbar {
+  --arrow: 19cqh;
+  position: relative;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  width: 9cqw;
+  border-left: 1px solid #d4d0c8;
+}
+
+.arrow,
+.thumb {
+  box-sizing: border-box;
+  border: 1px solid;
+  border-color: #dfdfdf #000 #000 #dfdfdf;
+  background: #d4d0c8;
+  box-shadow:
+    inset 1px 1px 0 #fff,
+    inset -1px -1px 0 #808080;
+}
+
+.arrow {
+  display: grid;
+  flex: none;
+  place-items: center;
+  height: var(--arrow);
+  padding: 0;
+  cursor: pointer;
+}
+
+.arrow svg {
+  width: 60%;
+  height: 80%;
+}
+
+.arrow:active {
+  border-color: #808080;
+  box-shadow: none;
+}
+
+.arrow:active svg {
+  transform: translate(1px, 1px);
+}
+
+/* Clicking the track pages down on a real scrollbar, so the down button's hit area covers the
+   track too: that keeps it a usable touch target in a 60px banner. */
+.down::after {
+  position: absolute;
+  inset: var(--arrow) 0 0;
+  content: "";
+}
+
+.track {
+  position: relative;
+  flex: 1;
+  background: repeating-conic-gradient(#d4d0c8 0 25%, #fff 0 50%) 0 0 / 2px 2px;
+}
+
+.thumb {
+  position: absolute;
+  left: 0;
+  width: 100%;
+}
+
+/* Leaderboard: gift card, headline, then the window. */
+.ad[data-format="leaderboard"] {
+  grid-template:
+    "card headline window" 1fr
+    / 13cqw minmax(0, 1fr) 40cqw;
+  padding: 7cqh 1.4cqw 7cqh 1.6cqw;
+}
+
+.ad[data-format="leaderboard"] .card {
+  height: 86cqh;
+}
+
+.ad[data-format="leaderboard"] .big {
+  font-size: 34cqh;
+}
+
+.ad[data-format="leaderboard"] .rest {
+  font-size: 17cqh;
+}
+
+.ad[data-format="leaderboard"] .line {
+  font-size: 14cqh;
+}
+
+.ad[data-format="leaderboard"] .claim {
+  font-size: 12.5cqh;
+}
+
+.ad[data-format="leaderboard"] .scrollbar {
+  --arrow: 22cqh;
+  width: 6cqw;
+}
+
+/* Box: card and headline on top, a taller window, fine print at the bottom. */
+.ad[data-format="box"] {
+  grid-template:
+    "card headline" auto
+    "window window" 1fr
+    "fine fine" auto
+    / 30cqw minmax(0, 1fr);
+  gap: 3cqh 3cqw;
+  padding: 4cqh 4cqw 3cqh;
+}
+
+.ad[data-format="box"] .card {
+  height: 22cqh;
+}
+
+.ad[data-format="box"] .headline {
+  gap: 1.4cqh;
+}
+
+.ad[data-format="box"] .big {
+  font-size: 10.5cqh;
+}
+
+.ad[data-format="box"] .rest {
+  font-size: 6.4cqh;
+}
+
+.ad[data-format="box"] .view {
+  padding: 0 4cqw;
+}
+
+.ad[data-format="box"] .line {
+  font-size: 7cqh;
+}
+
+.ad[data-format="box"] .claim {
+  height: 80%;
+  padding: 0 3cqw;
+  border-radius: 4px;
+  font-size: 6.4cqh;
+}
+
+.ad[data-format="box"] .scrollbar {
+  --arrow: 16cqh;
+  width: 15cqw;
+}
+
+.fine {
+  grid-area: fine;
+  margin: 0;
+  color: #ffd6dc;
+  font-size: 3.2cqh;
+  line-height: 1.2;
+  text-align: center;
+}

@@ -1,0 +1,210 @@
+/* A Windows-classic error dialog. Box and popup show a cascade of them on a teal desktop;
+   the banner is one dialog laid out sideways. */
+.ad {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #008080;
+  font-family: Tahoma, Verdana, "DejaVu Sans", sans-serif;
+  color: #000;
+  cursor: default;
+}
+
+.window {
+  position: absolute;
+  width: 82%;
+  height: 72%;
+}
+
+.ad[data-format="banner"] .window {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.dialog {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  border: 2px solid;
+  border-color: #dfdfdf #404040 #404040 #dfdfdf;
+  background: #d4d0c8;
+  box-shadow: 2px 2px 0 rgb(0 0 0 / 0.45);
+}
+
+.title {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  height: 9cqh;
+  padding: 0 0.8cqh 0 1.6cqh;
+  background: linear-gradient(90deg, #0a246a, #a6caf0);
+  color: #fff;
+  font-weight: 700;
+  font-size: 4.2cqh;
+}
+
+.titleText {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.x {
+  flex: none;
+  width: 6.4cqh;
+  height: 6.4cqh;
+  padding: 0;
+  border: 1px solid;
+  border-color: #fff #404040 #404040 #fff;
+  background: #d4d0c8;
+  color: #000;
+  font:
+    700 4.6cqh/1 Verdana,
+    sans-serif;
+  cursor: pointer;
+}
+
+.main {
+  display: grid;
+  flex: 1;
+  grid-template-columns: auto 1fr;
+  grid-template-rows: 1fr auto;
+  gap: 2.4cqh 2.4cqh;
+  align-items: start;
+  padding: 3cqh 3cqh 3.2cqh;
+}
+
+.icon {
+  width: 13cqh;
+  height: 13cqh;
+}
+
+.msg {
+  display: flex;
+  flex-direction: column;
+  gap: 1.6cqh;
+  font-size: 4.6cqh;
+  line-height: 1.25;
+}
+
+.msg > b {
+  color: #c00000;
+  font-size: 5.4cqh;
+}
+
+.count {
+  color: #c00000;
+}
+
+.buttons {
+  display: flex;
+  grid-column: 1 / -1;
+  justify-content: center;
+  gap: 3cqh;
+}
+
+.btn {
+  min-width: 22cqh;
+  padding: 1.2cqh 3cqh;
+  border: 2px solid;
+  border-color: #fff #404040 #404040 #fff;
+  background: #d4d0c8;
+  color: #000;
+  font:
+    400 4.6cqh/1 Tahoma,
+    Verdana,
+    sans-serif;
+  cursor: pointer;
+}
+
+.btn:active {
+  border-color: #404040 #fff #fff #404040;
+}
+
+/* The dotted focus ring Windows drew on the default button. */
+.ok {
+  outline: 1px dotted #000;
+  outline-offset: -5px;
+  box-shadow: 0 0 0 1px #000;
+}
+
+.okWrap {
+  position: relative;
+  display: inline-flex;
+}
+
+.cursor {
+  position: absolute;
+  top: 55%;
+  left: 60%;
+  width: 4.5cqh;
+  height: 7cqh;
+  font-size: 4cqh;
+  pointer-events: none;
+}
+
+/* Banner: title bar on top, then icon / message / buttons in one row. */
+.ad[data-format="banner"] .dialog {
+  border-width: 1px;
+  box-shadow: none;
+}
+
+.ad[data-format="banner"] .title {
+  height: 30cqh;
+  padding: 0 1cqh 0 2cqh;
+  font-size: 19cqh;
+}
+
+.ad[data-format="banner"] .x {
+  width: 24cqh;
+  height: 22cqh;
+  font-size: 17cqh;
+}
+
+.ad[data-format="banner"] .main {
+  grid-template-columns: auto 1fr auto;
+  grid-template-rows: 1fr;
+  gap: 2cqw;
+  align-items: center;
+  padding: 0 2cqw;
+}
+
+.ad[data-format="banner"] .icon {
+  width: 50cqh;
+  height: 50cqh;
+}
+
+.ad[data-format="banner"] .msg {
+  gap: 2cqh;
+  font-size: 16cqh;
+  line-height: 1.1;
+}
+
+.ad[data-format="banner"] .msg > b {
+  font-size: 18cqh;
+}
+
+.ad[data-format="banner"] .buttons {
+  grid-column: auto;
+  gap: 1.4cqw;
+}
+
+.ad[data-format="banner"] .btn {
+  min-width: 13cqw;
+  padding: 3cqh 1cqw;
+  font-size: 17cqh;
+}
+
+.ad[data-format="banner"] .ok {
+  outline-offset: -4px;
+}
+
+.ad[data-format="banner"] .cursor {
+  width: 16cqh;
+  height: 26cqh;
+  font-size: 12cqh;
+}

@@ -1,0 +1,65 @@
+.desktop {
+  min-height: 100%;
+  padding: 24px 12px;
+  background: #3a6ea5;
+}
+
+.window {
+  position: static;
+  max-width: 520px;
+  margin: 0 auto;
+  padding: 0;
+  border: 1px solid #0831d9;
+  border-radius: 6px 6px 0 0;
+  background: #ece9d8;
+  color: #000;
+  font:
+    12px Tahoma,
+    "DejaVu Sans",
+    sans-serif;
+  box-shadow: 4px 4px 0 rgb(0 0 0 / 30%);
+}
+
+.title {
+  margin: 0;
+  padding: 6px 8px;
+  border-radius: 5px 5px 0 0;
+  background: linear-gradient(#0a5fe8, #0831d9);
+  color: #fff;
+  font: inherit;
+  font-weight: 700;
+}
+
+.body {
+  padding: 12px;
+}
+
+.detail {
+  max-height: 40vh;
+  margin: 8px 0;
+  padding: 6px;
+  overflow: auto;
+  border: 1px inset #aca899;
+  background: #fff;
+  font:
+    11px "Courier New",
+    monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.buttons button {
+  min-height: 40px;
+  padding: 0 14px;
+  border: 1px solid #003c74;
+  border-radius: 3px;
+  background: linear-gradient(#fff, #ece9d8);
+  font: inherit;
+}

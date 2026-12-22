@@ -1,0 +1,241 @@
+/* The studio floor: spotlight on a dark stage between velvet curtains. */
+.stage {
+  position: relative;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: clamp(8px, 2.4cqi, 16px);
+  min-height: 0;
+  padding: clamp(8px, 2.4cqi, 18px) clamp(14px, 6cqi, 48px);
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse 48% 70% at 50% 0%, rgb(255 236 170 / 0.38), transparent 70%),
+    radial-gradient(ellipse 70% 26% at 50% 100%, rgb(255 220 120 / 0.22), transparent 70%),
+    linear-gradient(#0c0a2a, #1a1450 70%, #2a1f6b);
+  perspective: 600px;
+}
+
+.curtain {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: clamp(10px, 5cqi, 40px);
+  background: repeating-linear-gradient(
+    90deg,
+    #6d0a1a 0 6px,
+    #a5122a 6px 11px,
+    #c81e3a 11px 13px,
+    #8a0e22 13px 18px
+  );
+  box-shadow: 0 0 18px rgb(0 0 0 / 0.6);
+  pointer-events: none;
+}
+
+.curtainLeft {
+  left: 0;
+  border-bottom-right-radius: 60% 18%;
+}
+
+.curtainRight {
+  right: 0;
+  border-bottom-left-radius: 60% 18%;
+}
+
+.monitor {
+  position: relative;
+  display: grid;
+  min-height: 0;
+  padding: clamp(6px, 1.6cqi, 12px);
+  background: linear-gradient(#d9a520, #8a5a08);
+  border-radius: 14px;
+  box-shadow:
+    0 0 0 3px #3a2600,
+    0 8px 24px rgb(0 0 0 / 0.6);
+}
+
+/* Marquee bulbs around the question board. */
+.bulbs {
+  position: absolute;
+  inset: 3px;
+  border-radius: 12px;
+  background:
+    radial-gradient(circle, #fff6c8 0 2.5px, transparent 3.5px) 0 0 / 16px 16px repeat-x,
+    radial-gradient(circle, #fff6c8 0 2.5px, transparent 3.5px) 0 100% / 16px 16px repeat-x;
+  pointer-events: none;
+}
+
+.monitor[data-flash="true"] .bulbs {
+  filter: drop-shadow(0 0 4px #ffe680);
+}
+
+.monitor[data-flash="false"] {
+  background: linear-gradient(#c22, #600);
+}
+
+.screen {
+  display: grid;
+  place-items: center;
+  min-height: 0;
+  padding: 8px;
+  background:
+    repeating-linear-gradient(0deg, rgb(255 255 255 / 0.04) 0 2px, transparent 2px 4px),
+    radial-gradient(ellipse at 50% 40%, #1d3fbf, #0a1a66 75%);
+  border: 3px solid #3a2600;
+  border-radius: 8px;
+  box-shadow: inset 0 0 24px rgb(0 0 0 / 0.7);
+}
+
+.question {
+  margin: 0;
+  font-family: "Gelasio", Georgia, serif;
+  font-weight: 700;
+  font-size: clamp(30px, 10cqi, 68px);
+  line-height: 1;
+  color: #fff;
+  white-space: nowrap;
+  text-shadow:
+    0 2px 0 #b98a10,
+    0 4px 0 #3a2600,
+    0 0 18px rgb(120 170 255 / 0.7);
+}
+
+.equals {
+  color: #ffd23a;
+}
+
+.verdict {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: grid;
+  grid-auto-flow: column;
+  place-content: center;
+  align-items: center;
+  gap: clamp(6px, 2cqi, 14px);
+  border-radius: 14px;
+  background: radial-gradient(ellipse at 50% 50%, rgb(0 120 40 / 0.92), rgb(0 60 20 / 0.92) 70%);
+  pointer-events: none;
+}
+
+.verdict[data-correct="false"] {
+  background: radial-gradient(ellipse at 50% 50%, rgb(200 10 30 / 0.94), rgb(90 0 10 / 0.94) 70%);
+}
+
+.sound {
+  display: grid;
+  justify-items: center;
+}
+
+.soundArt {
+  width: clamp(30px, 8cqi, 52px);
+  height: clamp(30px, 8cqi, 52px);
+}
+
+.soundWord {
+  font-family: "VT323", monospace;
+  font-size: clamp(14px, 3.4cqi, 22px);
+  line-height: 1;
+  color: #fff;
+}
+
+.verdictWord {
+  font-family: "Gelasio", Georgia, serif;
+  font-weight: 700;
+  font-style: italic;
+  font-size: clamp(28px, 9cqi, 60px);
+  color: #fff;
+  text-shadow:
+    0 3px 0 #000,
+    0 0 16px rgb(255 255 255 / 0.5);
+}
+
+.answers {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: clamp(6px, 1.6cqi, 12px) clamp(8px, 2.4cqi, 18px);
+}
+
+/* Contestant podium: lettered lamp on the left, the answer on the lit front panel. */
+.podium {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  min-height: clamp(50px, 11cqi, 70px);
+  padding: 4px 12px 4px 6px;
+  font: inherit;
+  color: #fff;
+  background: linear-gradient(#3b5fe0, #1a2f99 55%, #101e66);
+  border: 3px solid #d9a520;
+  border-radius: 999px;
+  box-shadow:
+    inset 0 2px 0 rgb(255 255 255 / 0.35),
+    0 4px 0 #6b4400,
+    0 6px 10px rgb(0 0 0 / 0.5);
+  cursor: pointer;
+  transition:
+    filter 120ms ease-out,
+    opacity 120ms ease-out;
+}
+
+.podium:hover {
+  filter: brightness(1.15);
+}
+
+.podium:active {
+  background: linear-gradient(#ffd23a, #d9a520 60%, #8a5a08);
+  color: #1a1000;
+  box-shadow:
+    inset 0 2px 0 rgb(255 255 255 / 0.5),
+    0 1px 0 #6b4400;
+  @media (prefers-reduced-motion: no-preference) {
+    transform: translateY(3px);
+  }
+}
+
+.podium:focus-visible {
+  outline: 3px solid #fff6c8;
+  outline-offset: 3px;
+}
+
+.letter {
+  display: grid;
+  place-items: center;
+  width: clamp(32px, 7cqi, 46px);
+  aspect-ratio: 1;
+  font-family: "VT323", monospace;
+  font-size: clamp(20px, 4.6cqi, 30px);
+  line-height: 1;
+  color: #3a2600;
+  background: radial-gradient(circle at 40% 35%, #fff6c8, #ffd23a 50%, #b98a10);
+  border: 2px solid #3a2600;
+  border-radius: 50%;
+}
+
+.choice {
+  font-family: "Gelasio", Georgia, serif;
+  font-weight: 700;
+  font-size: clamp(20px, 5.4cqi, 34px);
+  text-align: center;
+  text-shadow: 0 2px 0 rgb(0 0 0 / 0.5);
+}
+
+.key {
+  position: absolute;
+  top: 2px;
+  right: 14px;
+  font-family: "VT323", monospace;
+  font-size: 13px;
+  opacity: 0.6;
+}
+
+@media (pointer: coarse) {
+  .key {
+    display: none;
+  }
+}
+
+.answers[data-loading] .podium {
+  opacity: 0.5;
+  filter: saturate(0.4);
+}

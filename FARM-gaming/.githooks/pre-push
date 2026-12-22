@@ -1,0 +1,6 @@
+#!/usr/bin/env sh
+set -e
+# pre-commit only runs the fast checks; anything that leaves the machine must pass the browser suites too.
+pnpm -s test:browser
+pnpm -s build
+pnpm -s bundle:check

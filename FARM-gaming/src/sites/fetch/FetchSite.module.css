@@ -1,0 +1,343 @@
+.page {
+  min-height: 100%;
+  background: #fff;
+  color: #000;
+  font-family: "DejaVu Sans", Verdana, Arial, sans-serif;
+  font-size: 13px;
+}
+
+.page a {
+  color: #1a0dab;
+}
+
+.page a:visited {
+  color: #660099;
+}
+
+.home {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 48px 16px 24px;
+  text-align: center;
+}
+
+.homeLogo {
+  margin: 0 0 18px;
+  font-weight: normal;
+}
+
+.logo,
+.logoSmall {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 4px;
+  text-decoration: none;
+}
+
+.dog {
+  width: 120px;
+  height: 100px;
+}
+
+.dogSmall {
+  width: 48px;
+  height: 40px;
+}
+
+.wordmark {
+  font-family: Anton, Impact, sans-serif;
+  font-size: 84px;
+  line-height: 0.9;
+  letter-spacing: 1px;
+  color: #8a5a1c;
+  text-shadow:
+    3px 3px 0 #f2c230,
+    4px 4px 0 #6b440f;
+}
+
+.logoSmall .wordmark {
+  font-size: 34px;
+  text-shadow:
+    2px 2px 0 #f2c230,
+    3px 3px 0 #6b440f;
+}
+
+.bang {
+  color: #f2c230;
+  text-shadow:
+    3px 3px 0 #8a5a1c,
+    4px 4px 0 #6b440f;
+}
+
+.tabs {
+  margin-bottom: 6px;
+  font-size: 13px;
+}
+
+.tabs a,
+.tabs b {
+  margin: 0 6px;
+}
+
+.form,
+.formCompact {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  max-width: 520px;
+}
+
+.resultHeading {
+  margin: 0;
+  font: inherit;
+}
+
+/* The <search> landmark is the flex box; its form just groups the controls. */
+.searchForm {
+  display: contents;
+}
+
+.formCompact {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 6px;
+  max-width: 640px;
+}
+
+.input {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 3px 4px;
+  border: 1px solid #7f9db9;
+  border-top-color: #4a6d8c;
+  font: inherit;
+  font-size: 16px;
+}
+
+.formCompact .input {
+  flex: 1 1 280px;
+  width: auto;
+  font-size: 14px;
+}
+
+.buttons {
+  display: flex;
+  gap: 6px;
+  justify-content: center;
+}
+
+.button {
+  padding: 3px 10px;
+  border: 1px solid #8a5a1c;
+  border-radius: 2px;
+  background: linear-gradient(#fffdf3, #f6e7b4);
+  color: #3d2706;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.button:hover {
+  background: linear-gradient(#fff8d8, #f2c230);
+}
+
+.button:active {
+  background: #f2c230;
+}
+
+.tagline {
+  margin: 20px 0 40px;
+  color: #555;
+  font-size: 12px;
+}
+
+.footer {
+  margin-top: 28px;
+  padding: 10px 8px;
+  color: #666;
+  font-size: 11px;
+  text-align: center;
+}
+
+.footerNav {
+  margin-bottom: 6px;
+}
+
+.footer p {
+  margin: 0;
+}
+
+.results {
+  padding: 10px 12px 0;
+}
+
+.resultsHeader {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.headerLogo {
+  flex: none;
+  text-decoration: none;
+}
+
+.statBar {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 10px -12px 0;
+  padding: 3px 12px;
+  border-top: 1px solid #8a5a1c;
+  background: #fbf0cf;
+  font-size: 12px;
+}
+
+.statBar > b {
+  font-size: 14px;
+}
+
+.didYouMean {
+  margin: 14px 0 0;
+  color: #c00;
+  font-size: 14px;
+}
+
+.didYouMean a {
+  font-weight: bold;
+  font-style: italic;
+}
+
+.dym {
+  display: block;
+  margin-top: 4px;
+  color: #555;
+  font-size: 12px;
+}
+
+.list {
+  max-width: 640px;
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.result {
+  margin-bottom: 18px;
+}
+
+.title {
+  font-size: 15px;
+}
+
+.snippet {
+  margin: 2px 0 1px;
+  line-height: 1.35;
+}
+
+.url {
+  color: #008000;
+  font-size: 12px;
+  word-break: break-all;
+}
+
+.page .cached {
+  color: #77c;
+  font-size: 12px;
+}
+
+.pager {
+  font-size: 14px;
+}
+
+.pager a {
+  margin: 0 4px;
+}
+
+.pagerDog {
+  color: #8a5a1c;
+  font-family: Anton, Impact, sans-serif;
+  letter-spacing: 1px;
+}
+
+.bottomSearch {
+  margin: 0 -12px;
+  padding: 12px;
+  border-top: 1px solid #f2c230;
+  border-bottom: 1px solid #f2c230;
+  background: #fffaea;
+}
+
+@media (max-width: 700px) {
+  .home {
+    padding-top: 24px;
+  }
+
+  .wordmark {
+    font-size: 60px;
+  }
+
+  .dog {
+    width: 90px;
+    height: 75px;
+  }
+
+  .resultsHeader {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .formCompact {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .formCompact .input,
+  .input {
+    flex: none;
+    min-height: 44px;
+    font-size: 16px;
+  }
+
+  .buttons {
+    flex-wrap: wrap;
+  }
+
+  .button {
+    min-height: 44px;
+    flex: 1 1 auto;
+  }
+
+  .statBar {
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .tabs a,
+  .tabs b,
+  .footer a,
+  .pager a {
+    display: inline-block;
+    min-height: 40px;
+    min-width: 40px;
+    line-height: 40px;
+  }
+
+  .title {
+    display: inline-block;
+    padding: 8px 0;
+    font-size: 17px;
+  }
+
+  .page .cached {
+    display: inline-block;
+    min-height: 40px;
+    line-height: 40px;
+  }
+}

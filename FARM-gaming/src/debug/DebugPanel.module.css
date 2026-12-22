@@ -1,0 +1,155 @@
+/* A modern dev tool on purpose: it sits outside the 2006 fiction. */
+
+.toggle {
+  position: fixed;
+  z-index: 1000;
+  left: 8px;
+  bottom: 8px;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 50%;
+  background: #111;
+  color: #7cf29a;
+  font:
+    700 11px ui-monospace,
+    "DejaVu Sans Mono",
+    monospace;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 40%);
+  opacity: 0.75;
+  cursor: pointer;
+}
+
+.panel {
+  position: fixed;
+  z-index: 1000;
+  right: 8px;
+  bottom: 8px;
+  width: min(420px, calc(100vw - 16px));
+  max-height: calc(100dvh - 16px);
+  overflow: auto;
+  padding: 12px;
+  border-radius: 10px;
+  background: #16181d;
+  color: #e6e6e6;
+  font:
+    13px/1.4 system-ui,
+    "DejaVu Sans",
+    sans-serif;
+  box-shadow: 0 8px 30px rgb(0 0 0 / 50%);
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.title {
+  margin: 0;
+  font-size: 16px;
+}
+
+.summary {
+  margin: 6px 0;
+  color: #a8b0bd;
+  font-family: ui-monospace, "DejaVu Sans Mono", monospace;
+  font-size: 12px;
+}
+
+.message {
+  margin: 6px 0;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: #3a1d1d;
+  color: #ffb4b4;
+}
+
+.message[data-ok="true"] {
+  background: #17331f;
+  color: #a6f0b8;
+}
+
+.heading {
+  display: block;
+  margin: 12px 0 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #a8b0bd;
+}
+
+.scenarios {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.scenario {
+  display: grid;
+  gap: 2px;
+  min-height: 44px;
+  padding: 6px 8px;
+  text-align: left;
+}
+
+.scenario span {
+  color: #a8b0bd;
+  font-size: 11px;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.panel button {
+  min-height: 40px;
+  padding: 0 10px;
+  border: 1px solid #333944;
+  border-radius: 6px;
+  background: #222630;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.panel .scenario {
+  padding: 6px 8px;
+}
+
+.panel button:hover {
+  background: #2c3240;
+}
+
+.panel .danger {
+  border-color: #6b2a2a;
+  color: #ffb4b4;
+}
+
+.close {
+  flex: none;
+}
+
+.paste {
+  box-sizing: border-box;
+  width: 100%;
+  height: 72px;
+  margin-bottom: 6px;
+  border: 1px solid #333944;
+  border-radius: 6px;
+  background: #0f1115;
+  color: #e6e6e6;
+  font:
+    11px ui-monospace,
+    "DejaVu Sans Mono",
+    monospace;
+}
+
+@media (max-width: 700px) {
+  .panel {
+    left: 8px;
+    right: 8px;
+    width: auto;
+  }
+}

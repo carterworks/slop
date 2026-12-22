@@ -1,0 +1,82 @@
+.page {
+  min-height: 100%;
+  padding: 24px 12px;
+  background: #c0c0c0 repeating-linear-gradient(45deg, #b8b8b8 0 6px, #c8c8c8 6px 12px);
+  color: #000;
+  font:
+    16px "Times New Roman",
+    Times,
+    serif;
+}
+
+.sheet {
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 16px 20px;
+  border: 3px ridge #808080;
+  background: #fff;
+}
+
+.title {
+  margin: 0 0 12px;
+  color: #000080;
+  font:
+    700 30px "Times New Roman",
+    Times,
+    serif;
+  text-align: center;
+}
+
+.construction {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin: 0 0 16px;
+  font:
+    700 14px Arial,
+    sans-serif;
+}
+
+.stripes {
+  width: 48px;
+  height: 16px;
+  border: 1px solid #000;
+  background: repeating-linear-gradient(-45deg, #ffd800 0 8px, #000 8px 16px);
+}
+
+.subtitle {
+  margin: 18px 0 6px;
+  color: #800000;
+  font:
+    700 20px "Times New Roman",
+    Times,
+    serif;
+}
+
+.tried {
+  margin: 0;
+  padding-left: 24px;
+}
+
+.counter {
+  text-align: center;
+}
+
+.digits {
+  padding: 0 4px;
+  background: #000;
+  color: #39ff14;
+  font-family: "Courier New", monospace;
+  letter-spacing: 2px;
+}
+
+.rule {
+  border: 0;
+  border-top: 2px groove #c0c0c0;
+}
+
+.small {
+  font-size: 13px;
+  text-align: center;
+}

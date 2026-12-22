@@ -1,0 +1,264 @@
+.room {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  min-height: 0;
+  /* Keeps the verdict stamps' z-index below the stage's title/over overlays. */
+  isolation: isolate;
+  background: #27303d;
+  font-family: "PT Sans", "Trebuchet MS", sans-serif;
+}
+
+.belt {
+  position: relative;
+  min-height: 0;
+  margin: 0 12%;
+  overflow: hidden;
+  background: #1c1c1e;
+  border-inline: 6px solid #8d96a3;
+  box-shadow:
+    inset 8px 0 10px -6px #000,
+    inset -8px 0 10px -6px #000;
+  touch-action: none;
+}
+
+@container (max-width: 480px) {
+  .belt {
+    margin: 0 4%;
+  }
+}
+
+.rollers {
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(
+    180deg,
+    #2c2c30 0 10px,
+    #18181a 10px 12px,
+    #333338 12px 22px
+  );
+  background-position-y: calc(var(--t, 0) * 0.06px);
+}
+
+.chute {
+  position: absolute;
+  inset: auto 0 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 10%;
+  padding-inline: 6px;
+  background: repeating-linear-gradient(-45deg, #ffd21f 0 10px, #1c1c1e 10px 20px);
+  color: #1c1c1e;
+  opacity: 0.85;
+}
+
+.chuteLabel {
+  padding: 0 6px;
+  background: #ffd21f;
+  font:
+    700 clamp(9px, 2cqi, 12px) "PT Sans",
+    sans-serif;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+}
+
+.arrow {
+  width: 24px;
+  height: 16px;
+  padding: 0 2px;
+  background: #ffd21f;
+}
+
+.arrow[data-dir="right"] {
+  transform: scaleX(-1);
+}
+
+.envelope {
+  --h: 24%;
+  position: absolute;
+  left: 6%;
+  right: 6%;
+  top: calc(var(--y) * (90% - var(--h)));
+  height: var(--h);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto auto minmax(0, 1fr);
+  column-gap: 8px;
+  align-content: start;
+  padding: 5px 10px 5px 12px;
+  overflow: hidden;
+  background:
+    linear-gradient(#fdfcf6, #fdfcf6) padding-box,
+    repeating-linear-gradient(
+        -45deg,
+        #d81e1e 0 8px,
+        #fdfcf6 8px 14px,
+        #1c3f94 14px 22px,
+        #fdfcf6 22px 28px
+      )
+      border-box;
+  border: 5px solid transparent;
+  box-shadow: 0 4px 0 rgb(0 0 0 / 0.45);
+  color: #1b1b1b;
+  line-height: 1.15;
+  opacity: 0.8;
+}
+
+.envelope[data-front] {
+  opacity: 1;
+  outline: 3px solid #ffd21f;
+  outline-offset: 2px;
+  box-shadow:
+    0 4px 0 rgb(0 0 0 / 0.45),
+    0 0 18px rgb(255 210 31 / 0.6);
+}
+
+.envelope[data-ghost] {
+  pointer-events: none;
+}
+
+.envelope[data-dropped] {
+  filter: grayscale(0.6);
+}
+
+.stamp {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  width: clamp(18px, 5cqi, 30px);
+  aspect-ratio: 4 / 5;
+  background: radial-gradient(circle at 50% 45%, #d81e1e 0 28%, transparent 30%), #ffe7a8;
+  border: 2px dotted #1c3f94;
+  rotate: 4deg;
+}
+
+.name {
+  font-weight: 700;
+  font-size: clamp(12px, 2.8cqi, 17px);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.from {
+  grid-column: 1;
+  font-size: clamp(10px, 2.2cqi, 13px);
+  color: #1c3f94;
+  font-family: "Courier New", monospace;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.subject {
+  grid-column: 1 / -1;
+  margin-top: 2px;
+  font-size: clamp(12px, 2.8cqi, 17px);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.verdict {
+  position: absolute;
+  bottom: 14%;
+  z-index: 30;
+  padding: 2px 10px;
+  border: 4px solid currentColor;
+  border-radius: 6px;
+  background: rgb(253 252 246 / 0.92);
+  color: #c4141b;
+  font:
+    clamp(14px, 3.6cqi, 24px) Anton,
+    Impact,
+    sans-serif;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.verdict[data-good] {
+  color: #12813a;
+}
+
+.verdict[data-side="inbox"] {
+  left: 4%;
+}
+
+.verdict[data-side="spam"] {
+  right: 4%;
+}
+
+.verdict[data-side="drop"] {
+  left: 50%;
+  translate: -50% 0;
+}
+
+.liveRegion {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.controls {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  padding: 8px;
+  background: #8d96a3;
+  border-top: 3px solid #1c1c1e;
+}
+
+.inbox,
+.spam {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: clamp(48px, 13cqi, 72px);
+  border: 3px solid #1c1c1e;
+  border-radius: 8px;
+  font:
+    clamp(18px, 4.6cqi, 30px) Anton,
+    Impact,
+    sans-serif;
+  letter-spacing: 0.06em;
+  color: #fff;
+  cursor: pointer;
+  text-shadow: 2px 2px 0 rgb(0 0 0 / 0.4);
+}
+
+.inbox {
+  background: linear-gradient(#24a14d, #12813a);
+  box-shadow:
+    inset 0 3px 0 rgb(255 255 255 / 0.35),
+    0 4px 0 #062b12;
+}
+
+.spam {
+  background: linear-gradient(#e43a3a, #b51414);
+  box-shadow:
+    inset 0 3px 0 rgb(255 255 255 / 0.35),
+    0 4px 0 #4a0606;
+}
+
+.inbox:active,
+.spam:active {
+  box-shadow: inset 0 3px 6px rgb(0 0 0 / 0.4);
+  @media (prefers-reduced-motion: no-preference) {
+    transform: translateY(3px);
+  }
+}
+
+.inbox:focus-visible,
+.spam:focus-visible {
+  outline: 3px dashed #ffd21f;
+  outline-offset: 3px;
+}
+
+.icon {
+  width: clamp(28px, 7cqi, 44px);
+  height: auto;
+}

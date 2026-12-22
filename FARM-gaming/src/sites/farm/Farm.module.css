@@ -1,0 +1,500 @@
+.site {
+  min-height: 100%;
+  padding-bottom: 16px;
+  background:
+    radial-gradient(1px 1px at 10px 20px, #fff 50%, transparent 51%) 0 0 / 61px 53px,
+    radial-gradient(1px 1px at 40px 5px, #aaf 50%, transparent 51%) 0 0 / 97px 71px,
+    radial-gradient(1.5px 1.5px at 25px 40px, #fff 50%, transparent 51%) 0 0 / 113px 89px,
+    #000;
+  color: #33ff33;
+  font-family: VT323, "Courier New", monospace;
+  font-size: 20px;
+  line-height: 1.15;
+}
+
+.site a {
+  color: #5c7cff;
+}
+
+.site a:visited {
+  color: #b05cff;
+}
+
+.construction {
+  padding: 3px 0;
+  background: repeating-linear-gradient(45deg, #ffff00 0 14px, #000 14px 28px);
+  color: #000;
+  font-family: Silkscreen, monospace;
+  font-size: 12px;
+  text-align: center;
+}
+
+.construction span {
+  padding: 1px 8px;
+  background: #ffff00;
+  border: 1px solid #000;
+}
+
+.header {
+  max-width: 820px;
+  margin: 0 auto;
+  padding: 14px 12px 4px;
+  text-align: center;
+}
+
+.logo {
+  font-family: Silkscreen, monospace;
+  font-size: clamp(34px, 7vw + 8px, 60px);
+  color: #33ff33 !important;
+  text-decoration: none;
+  text-shadow:
+    3px 3px 0 #cc0000,
+    -1px -1px 0 #ffff00;
+}
+
+.logo span {
+  color: #ffff00;
+}
+
+.tagline {
+  margin: 4px 0 0;
+  color: #ffff00;
+}
+
+.nav {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px 12px;
+  max-width: 820px;
+  margin: 6px auto;
+  padding: 0 12px;
+}
+
+.navLink,
+.navVip {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  padding: 0 4px;
+  font-size: 24px;
+}
+
+.navLink[aria-current="page"] {
+  color: #ffff00 !important;
+  text-decoration: none;
+}
+
+.navVip {
+  color: #ff3366 !important;
+  @media (prefers-reduced-motion: no-preference) {
+    animation: blink 1.2s steps(2, start) infinite;
+  }
+}
+
+@keyframes blink {
+  to {
+    visibility: hidden;
+  }
+}
+
+.blink {
+  @media (prefers-reduced-motion: no-preference) {
+    animation: blink 1s steps(2, start) infinite;
+  }
+}
+
+.main {
+  max-width: 820px;
+  margin: 0 auto;
+  padding: 12px 16px;
+  border: 3px ridge #33ff33;
+  background: rgb(0 0 0 / 85%);
+}
+
+.ascii {
+  margin: 0 auto;
+  width: fit-content;
+  max-width: 100%;
+  overflow-x: auto;
+  color: #ffff00;
+  font-family: "Courier New", monospace;
+  font-size: 14px;
+  line-height: 1.1;
+}
+
+.title {
+  margin: 8px 0;
+  font-family: Silkscreen, monospace;
+  font-size: 26px;
+  font-weight: 400;
+  color: #ffff00;
+}
+
+.subtitle {
+  margin: 18px 0 6px;
+  padding-bottom: 2px;
+  border-bottom: 1px dashed #33ff33;
+  font-family: Silkscreen, monospace;
+  font-size: 18px;
+  font-weight: 400;
+  color: #33ff33;
+}
+
+.list {
+  padding-left: 22px;
+  list-style: square;
+}
+
+.cta {
+  text-align: center;
+}
+
+.button,
+.bigButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 40px;
+  padding: 0 14px;
+  border: 3px outset #33ff33;
+  background: #003300;
+  color: #33ff33 !important;
+  font-family: Silkscreen, monospace;
+  font-size: 14px;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.bigButton {
+  min-height: 48px;
+  padding: 0 18px;
+  font-size: 16px;
+  background: #330000;
+  border-color: #ff3333;
+  color: #ffff00 !important;
+}
+
+.button:hover,
+.bigButton:hover {
+  background: #33ff33;
+  color: #000 !important;
+}
+
+.button:active,
+.bigButton:active {
+  border-style: inset;
+}
+
+.button:disabled,
+.bigButton:disabled {
+  opacity: 0.5;
+  cursor: wait;
+}
+
+.quote {
+  margin: 6px 0;
+  padding: 4px 10px;
+  border-left: 4px solid #ffff00;
+  color: #ccc;
+}
+
+.quote blockquote,
+.quote figcaption {
+  display: inline;
+  margin: 0;
+}
+
+.money {
+  color: #ffff00;
+}
+
+.ok {
+  padding: 6px 10px;
+  border: 1px solid #33ff33;
+  background: #002200;
+}
+
+.error {
+  padding: 6px 10px;
+  border: 1px solid #ff3333;
+  background: #220000;
+  color: #ff5555;
+}
+
+.small {
+  font-size: 17px;
+  color: #999;
+}
+
+.shop {
+  width: 100%;
+  border-collapse: collapse;
+  border: 1px solid #33ff33;
+}
+
+.shop td,
+.shop th {
+  padding: 8px;
+  border: 1px solid #1f8f1f;
+  vertical-align: middle;
+}
+
+.item {
+  font-weight: 400;
+  text-align: left;
+}
+
+.item b {
+  color: #fff;
+}
+
+.level {
+  color: #ffff00;
+}
+
+.pitch {
+  color: #aaa;
+  font-size: 18px;
+}
+
+.buyCell {
+  width: 130px;
+  text-align: center;
+}
+
+.ownedTag {
+  color: #ffff00;
+  font-family: Silkscreen, monospace;
+  font-size: 13px;
+}
+
+.lockedTag {
+  color: #666;
+  font-size: 17px;
+}
+
+.download {
+  margin: 10px 0;
+  padding: 12px;
+  border: 2px dashed #ffff00;
+  text-align: center;
+}
+
+.installBackdrop {
+  position: fixed;
+  inset: 0;
+  background: rgb(0 0 0 / 30%);
+}
+
+.installDialog {
+  position: fixed;
+  inset: 50% auto auto 50%;
+  translate: -50% -50%;
+  width: min(440px, calc(100vw - 20px));
+  margin: 0;
+  padding: 0;
+  border: 1px solid #555;
+  background: #ece9d8;
+  color: #000;
+  font-family: "DejaVu Sans", Verdana, sans-serif;
+  font-size: 12px;
+  box-shadow: 3px 3px 8px rgb(0 0 0 / 50%);
+}
+
+.installTitleBar {
+  padding: 5px 8px;
+  background: linear-gradient(#3a7bd5, #1d4fa0);
+  color: #fff;
+  font-weight: 700;
+}
+
+.installBody {
+  padding: 12px;
+}
+
+.installHeading {
+  margin: 0 0 6px;
+  font-size: 13px;
+}
+
+.installText {
+  margin: 0 0 8px;
+}
+
+.installItem {
+  padding: 8px;
+  border: 1px solid #a9a69d;
+  background: #fff;
+  overflow-wrap: anywhere;
+}
+
+.installActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 12px;
+}
+
+.installButton {
+  min-width: 96px;
+  min-height: 32px;
+  border: 1px solid #555;
+  border-radius: 3px;
+  background: linear-gradient(#fff, #dcd9d1);
+}
+
+.installButton:disabled {
+  color: #999;
+}
+
+.vip {
+  text-align: center;
+}
+
+.vipTitle {
+  margin: 4px 0;
+  font-family: Silkscreen, monospace;
+  font-size: clamp(30px, 6vw + 6px, 52px);
+  font-weight: 400;
+  color: #ff3366;
+  text-shadow: 3px 3px 0 #ffff00;
+}
+
+.password {
+  display: inline-block;
+  padding: 10px 16px;
+  border: 2px solid #ff3366;
+  background: #110008;
+  color: #ff3366;
+  font-family: "Courier New", monospace;
+  font-size: 16px;
+  text-align: left;
+}
+
+.forum {
+  width: 100%;
+  border-collapse: collapse;
+  border: 1px solid #33ff33;
+}
+
+.forum th,
+.forum td {
+  padding: 8px;
+  border: 1px solid #1f8f1f;
+  text-align: left;
+}
+
+.forum th {
+  background: #003300;
+  color: #ffff00;
+  font-weight: 400;
+}
+
+.forum td a {
+  display: inline-block;
+  min-height: 28px;
+}
+
+.post {
+  display: grid;
+  grid-template-columns: 140px 1fr;
+  margin-bottom: 8px;
+  border: 1px solid #1f8f1f;
+}
+
+.postAuthor {
+  display: flex;
+  flex-direction: column;
+  padding: 8px;
+  border-right: 1px solid #1f8f1f;
+  background: #001a00;
+}
+
+.postAuthor b {
+  color: #fff;
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+
+.postAuthor span {
+  color: #ffff00;
+  font-size: 16px;
+}
+
+.postBody {
+  min-width: 0;
+  padding: 8px 10px;
+}
+
+.postBody p {
+  margin: 0 0 8px;
+}
+
+.sig {
+  margin-top: 10px;
+  padding-top: 4px;
+  border-top: 1px dashed #1f8f1f;
+  font-size: 16px;
+  color: #999;
+}
+
+.code {
+  margin: 4px 0;
+  padding: 8px;
+  border: 1px solid #333;
+  background: #111;
+  color: #ddd;
+  font-family: "Courier New", monospace;
+  font-size: 14px;
+  overflow-x: auto;
+}
+
+.footer {
+  max-width: 820px;
+  margin: 10px auto 0;
+  padding: 0 12px;
+  color: #999;
+  font-size: 17px;
+  text-align: center;
+}
+
+.counter span {
+  padding: 0 6px;
+  border: 2px inset #666;
+  background: #000;
+  color: #ff3333;
+  font-family: "Courier New", monospace;
+  letter-spacing: 3px;
+}
+
+.webring {
+  color: #ffff00;
+}
+
+@media (max-width: 699px) {
+  .main {
+    padding: 10px;
+    border-width: 2px;
+  }
+
+  .shop tr {
+    display: grid;
+  }
+
+  .buyCell {
+    width: auto;
+    text-align: left;
+  }
+
+  .post {
+    grid-template-columns: 1fr;
+  }
+
+  .postAuthor {
+    flex-direction: row;
+    gap: 10px;
+    border-right: 0;
+    border-bottom: 1px solid #1f8f1f;
+  }
+}

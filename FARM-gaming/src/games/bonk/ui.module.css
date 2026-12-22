@@ -1,0 +1,375 @@
+/* Stage skin: the --stage-* properties are read by GameStage.module.css. */
+.skin {
+  --stage-font: "Comic Neue", "Comic Sans MS", cursive;
+  --hud-bg: #6b3f17;
+  --hud-ink: #fff;
+  --accent: #d4282e;
+  --card-bg: #2fbf71;
+  --card-ink: #000;
+  font-weight: 700;
+  border-color: #000;
+  border-width: 4px;
+}
+
+/* Wooden HUD: two plank signs nailed either side of a dug-out time trench. */
+.hud {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: clamp(6px, 2cqi, 14px);
+  padding: 6px clamp(6px, 2cqi, 12px);
+  background:
+    repeating-linear-gradient(0deg, rgb(0 0 0 / 0.12) 0 2px, transparent 2px 9px),
+    linear-gradient(#a8642a, #7c4519);
+  border-bottom: 4px solid #000;
+}
+
+.sign {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  min-width: clamp(64px, 16cqi, 104px);
+  padding: 2px 10px 4px;
+  background:
+    radial-gradient(circle at 7px 7px, #3a2a1a 0 2px, transparent 3px),
+    radial-gradient(circle at calc(100% - 7px) 7px, #3a2a1a 0 2px, transparent 3px),
+    repeating-linear-gradient(90deg, rgb(0 0 0 / 0.08) 0 1px, transparent 1px 7px), #e9b46a;
+  border: 3px solid #000;
+  border-radius: 6px;
+  box-shadow:
+    inset 0 -4px 0 #b97f45,
+    3px 3px 0 #000;
+  transform: rotate(-2deg);
+}
+
+.sign + .trench + .sign {
+  transform: rotate(2deg);
+}
+
+.sign[data-combo] {
+  background-color: #ffe600;
+}
+
+.signLabel {
+  font-size: clamp(9px, 1.9cqi, 12px);
+  color: #5a2e0c;
+  letter-spacing: 0.08em;
+  line-height: 1;
+}
+
+.signValue {
+  display: block;
+  font-family: "Anton", Impact, sans-serif;
+  font-size: clamp(18px, 4.6cqi, 30px);
+  line-height: 1.05;
+  color: #fff;
+  -webkit-text-stroke: 5px #000;
+  paint-order: stroke fill;
+}
+
+.trench {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.dirt {
+  flex: 1;
+  height: clamp(14px, 3cqi, 20px);
+  background: #2a1406;
+  border: 3px solid #000;
+  border-radius: 999px;
+  box-shadow: inset 0 3px 0 #000;
+  overflow: hidden;
+  --progress-fill:
+    radial-gradient(circle at 20% 40%, #5fe08f 0 2px, transparent 3px) 0 0 / 14px 100%, #2fbf71;
+  --progress-fill-shadow: inset 0 -4px 0 rgb(0 0 0 / 0.25);
+}
+
+.dirt[data-low] {
+  --progress-fill: #ff3b3b;
+}
+
+.seconds {
+  min-width: 3ch;
+  font-family: "Anton", Impact, sans-serif;
+  font-size: clamp(14px, 3.2cqi, 22px);
+  color: #fff;
+  -webkit-text-stroke: 4px #000;
+  paint-order: stroke fill;
+}
+
+/* Title screen. */
+.title {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(4px, 1.6cqi, 12px);
+  padding: 12px;
+  text-align: center;
+  color: #000;
+  background:
+    radial-gradient(circle at 50% 58%, #8ff0b4 0 18%, transparent 46%),
+    repeating-conic-gradient(from 0deg at 50% 58%, #2fbf71 0 10deg, #27a862 10deg 20deg);
+}
+
+.logo {
+  display: grid;
+  margin: 0;
+  font-family: "Anton", Impact, sans-serif;
+  font-weight: 400;
+  line-height: 0.92;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  -webkit-text-stroke: 9px #000;
+  paint-order: stroke fill;
+  text-shadow: 5px 6px 0 #000;
+}
+
+.logoTop {
+  font-size: clamp(30px, 10cqi, 66px);
+  color: #ffe600;
+  transform: rotate(-4deg);
+}
+
+.logoBottom {
+  font-size: clamp(26px, 8cqi, 54px);
+  color: #ff5c2e;
+  transform: rotate(-4deg) translateX(8%);
+}
+
+.titleArt {
+  position: relative;
+  width: clamp(96px, 26cqi, 170px);
+  aspect-ratio: 5 / 4;
+}
+
+.titleHoleBack {
+  position: absolute;
+  left: 4%;
+  right: 4%;
+  bottom: 4%;
+  height: 30%;
+  border-radius: 50%;
+  background: #1a0a00;
+  border: 4px solid #000;
+}
+
+.titlePit {
+  position: absolute;
+  left: 14%;
+  right: 14%;
+  bottom: 18%;
+  height: 92%;
+  overflow: hidden;
+  display: grid;
+  place-items: end center;
+}
+
+.titleGopher {
+  display: grid;
+  width: 100%;
+  place-items: end center;
+}
+
+.titleGopher svg {
+  width: 100%;
+}
+
+.titleHoleFront {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 26%;
+  border-radius: 0 0 50% 50% / 0 0 100% 100%;
+  background: #8a5a2b;
+  border: 4px solid #000;
+  border-top: 0;
+  box-shadow: inset 0 -5px 0 #5a3210;
+}
+
+.titleMallet {
+  position: absolute;
+  right: -34%;
+  top: -10%;
+  width: 56%;
+  rotate: -30deg;
+}
+
+.titleMallet svg {
+  width: 100%;
+}
+
+.howTo {
+  margin: 0;
+  max-width: 36ch;
+  padding: 4px 10px;
+  font-size: clamp(13px, 2.6cqi, 16px);
+  line-height: 1.25;
+  background: #fff;
+  border: 3px solid #000;
+  border-radius: 12px;
+  box-shadow: 3px 3px 0 #000;
+}
+
+@media (pointer: coarse) {
+  .keysHint {
+    display: none;
+  }
+}
+
+.plank {
+  min-height: 48px;
+  padding: 6px 26px 8px;
+  font-family: "Anton", Impact, sans-serif;
+  font-size: clamp(18px, 4cqi, 26px);
+  letter-spacing: 0.04em;
+  color: #fff;
+  -webkit-text-stroke: 5px #000;
+  paint-order: stroke fill;
+  background:
+    radial-gradient(circle at 10px 50%, #3a2a1a 0 3px, transparent 4px),
+    radial-gradient(circle at calc(100% - 10px) 50%, #3a2a1a 0 3px, transparent 4px),
+    linear-gradient(#ff7a3d, #d4282e);
+  border: 4px solid #000;
+  border-radius: 10px;
+  box-shadow:
+    inset 0 -5px 0 rgb(0 0 0 / 0.3),
+    inset 0 4px 0 rgb(255 255 255 / 0.35),
+    4px 5px 0 #000;
+  cursor: pointer;
+}
+
+.plank:hover {
+  background:
+    radial-gradient(circle at 10px 50%, #3a2a1a 0 3px, transparent 4px),
+    radial-gradient(circle at calc(100% - 10px) 50%, #3a2a1a 0 3px, transparent 4px),
+    linear-gradient(#ffa13d, #ef4a1e);
+}
+
+.plank:active {
+  box-shadow:
+    inset 0 5px 0 rgb(0 0 0 / 0.3),
+    1px 1px 0 #000;
+  @media (prefers-reduced-motion: no-preference) {
+    transform: translate(3px, 4px);
+  }
+}
+
+.plank:focus-visible {
+  outline: 4px solid #ffe600;
+  outline-offset: 4px;
+}
+
+.studio {
+  margin: 0;
+  font-size: 11px;
+  color: #0b4a26;
+}
+
+/* Game over. */
+.over {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(8px, 2.4cqi, 16px);
+  padding: 12px;
+  text-align: center;
+  background: rgb(20 40 10 / 0.72);
+}
+
+.overTitle {
+  margin: 0;
+  font-family: "Anton", Impact, sans-serif;
+  font-weight: 400;
+  font-size: clamp(30px, 9cqi, 60px);
+  line-height: 1;
+  color: #ffe600;
+  -webkit-text-stroke: 9px #000;
+  paint-order: stroke fill;
+  text-shadow: 5px 6px 0 #000;
+  transform: rotate(-3deg);
+}
+
+.board {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  min-width: min(78%, 300px);
+  padding: 10px 28px 14px;
+  color: #5a2e0c;
+  background:
+    radial-gradient(circle at 12px 12px, #3a2a1a 0 3px, transparent 4px),
+    radial-gradient(circle at calc(100% - 12px) 12px, #3a2a1a 0 3px, transparent 4px),
+    radial-gradient(circle at 12px calc(100% - 12px), #3a2a1a 0 3px, transparent 4px),
+    radial-gradient(circle at calc(100% - 12px) calc(100% - 12px), #3a2a1a 0 3px, transparent 4px),
+    repeating-linear-gradient(0deg, rgb(0 0 0 / 0.07) 0 2px, transparent 2px 11px), #e9b46a;
+  border: 4px solid #000;
+  border-radius: 10px;
+  box-shadow:
+    inset 0 -6px 0 #b97f45,
+    5px 6px 0 #000;
+}
+
+.boardLabel {
+  font-size: clamp(12px, 2.4cqi, 15px);
+}
+
+.boardScore {
+  font-family: "Anton", Impact, sans-serif;
+  font-size: clamp(40px, 12cqi, 80px);
+  line-height: 1.05;
+  color: #fff;
+  -webkit-text-stroke: 9px #000;
+  paint-order: stroke fill;
+}
+
+/* Rubber-stamped rank, slapped across the bottom of the sign. */
+.stamp {
+  margin: 4px 0 -4px;
+  padding: 0 12px;
+  font-family: "Anton", Impact, sans-serif;
+  font-size: clamp(17px, 4cqi, 26px);
+  letter-spacing: 0.06em;
+  color: #c8101e;
+  border: 4px solid #c8101e;
+  border-radius: 8px;
+  box-shadow:
+    inset 0 0 0 2px #e9b46a,
+    inset 0 0 0 4px #c8101e;
+  white-space: nowrap;
+  opacity: 0.9;
+}
+
+/* Tile art on BuxBonanza. */
+.thumb {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 4px;
+  width: 100%;
+  height: 100%;
+  padding: 8px;
+  background:
+    linear-gradient(transparent 68%, #000 68% calc(68% + 3px), transparent 0),
+    linear-gradient(#6a3fd1 0 68%, transparent 68%),
+    conic-gradient(#2fbf71 25%, #27a862 0 50%, #2fbf71 0 75%, #27a862 0) 0 0 / 24px 24px;
+}
+
+.thumbCritter {
+  width: 30%;
+  height: 78%;
+}
+
+.thumbCritter svg {
+  width: 100%;
+  height: 100%;
+}
+
+.thumbGolden {
+  height: 62%;
+}

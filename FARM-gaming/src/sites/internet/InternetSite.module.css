@@ -1,0 +1,157 @@
+.page {
+  box-sizing: border-box;
+  min-height: 100%;
+  padding: 16px 20px 24px;
+  background: #fff;
+  color: #000;
+  font-family: "Times New Roman", Times, serif;
+  font-size: 16px;
+}
+
+.page a {
+  color: #00e;
+}
+
+.page a:visited {
+  color: #551a8b;
+}
+
+.page hr {
+  border: 0;
+  border-top: 1px solid #888;
+}
+
+.forbidden {
+  max-width: 760px;
+}
+
+.forbiddenTitle {
+  margin: 0 0 16px;
+  font-size: 32px;
+}
+
+.signature {
+  font-style: italic;
+  font-size: 14px;
+}
+
+.console {
+  max-width: 760px;
+}
+
+.top {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 8px;
+  border: 1px solid #888;
+  background: #e0e0e0;
+  font-family: "DejaVu Sans Mono", "Courier New", monospace;
+  font-size: 12px;
+}
+
+.headline {
+  margin: 24px 0 8px;
+  font-size: 30px;
+  line-height: 1.15;
+}
+
+.lede {
+  margin: 0 0 20px;
+}
+
+.section {
+  margin-bottom: 20px;
+}
+
+.sectionTitle {
+  margin: 0 0 6px;
+  padding: 2px 6px;
+  background: #ccc;
+  font-family: Arial, Helvetica, sans-serif;
+  font-size: 14px;
+}
+
+.pre {
+  margin: 0;
+  padding: 8px 10px;
+  overflow-x: auto;
+  border: 1px solid #aaa;
+  background: #f4f4f4;
+  font-family: "DejaVu Sans Mono", "Courier New", monospace;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.note {
+  margin: 0 0 8px;
+  font-size: 14px;
+}
+
+.fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.toggles {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.toggle {
+  margin-bottom: 6px;
+}
+
+.toggleLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: "DejaVu Sans Mono", "Courier New", monospace;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.checkbox {
+  margin: 0;
+}
+
+.response {
+  margin: 2px 0 0 22px;
+  white-space: pre-wrap;
+  color: #333;
+  font-family: "DejaVu Sans Mono", "Courier New", monospace;
+  font-size: 12px;
+}
+
+@media (max-width: 700px) {
+  .page {
+    padding: 12px 10px 20px;
+  }
+
+  .headline {
+    font-size: 24px;
+  }
+
+  .top a {
+    display: inline-block;
+    min-height: 40px;
+    line-height: 40px;
+  }
+
+  .toggleLabel {
+    min-height: 44px;
+  }
+
+  .checkbox {
+    width: 22px;
+    height: 22px;
+  }
+
+  .pre {
+    font-size: 11px;
+  }
+}

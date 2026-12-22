@@ -1,0 +1,103 @@
+@layer ui-sdk;
+
+@layer ui-sdk {
+  :where([data-slot][hidden]:not([hidden="until-found"])) {
+    display: none !important;
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  font-family: "DejaVu Sans", Verdana, Tahoma, sans-serif;
+  font-size: 12px;
+  color: #000;
+  background: #3a6ea5;
+  overscroll-behavior: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  touch-action: manipulation;
+}
+
+img,
+svg {
+  display: block;
+}
+
+:focus-visible {
+  outline: 2px dotted #000;
+  outline-offset: 1px;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@keyframes throb {
+  to {
+    rotate: 360deg;
+  }
+}
+
+/* Native <progress> drawn by each site's CSS: style the element as the track and set
+   --progress-fill (a background) and optionally --progress-fill-shadow for the bar.
+   WebKit and Gecko pseudo-elements stay in separate rules: an unknown one drops the whole rule. */
+progress {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: inherit;
+}
+
+progress::-webkit-progress-bar {
+  background: transparent;
+  border-radius: inherit;
+}
+
+progress::-webkit-progress-value {
+  background: var(--progress-fill, currentColor);
+  border-radius: inherit;
+  box-shadow: var(--progress-fill-shadow, none);
+}
+
+progress::-moz-progress-bar {
+  background: var(--progress-fill, currentColor);
+  border-radius: inherit;
+  box-shadow: var(--progress-fill-shadow, none);
+}
+
+/* <pre> carries each site's code font; the <code> inside marks it as code without restyling it. */
+pre > code {
+  font: inherit;
+}
