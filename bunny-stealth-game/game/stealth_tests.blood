@@ -88,10 +88,12 @@ test "a full charge clears a hedge-wide gap onto a planter, and a tap does not t
     assert (g.bunny.at.x - x).abs() < 0.2
 }
 
-test "a sandwich left in a fox's way becomes a nap" {
-    let g = lawn(6.0, false)
-    g.bunny.yaw = WEST
+test "a fox that smells a sandwich eats it and nods off" {
+    let g = lawn(4.0, false)
+    g.foxes[0].post_yaw = NORTH
+    g.foxes[0].yaw = NORTH
     g.press(GIVE)
+    g.wait(0.6, SNEAK)
     g.bunny.at = m.v3(21.5, 0.0, 4.5)
     g.wait(20.0, SNEAK)
     assert g.foxes[0].mind == .Asleep && g.phase == .Hidden

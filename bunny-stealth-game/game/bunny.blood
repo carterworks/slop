@@ -70,7 +70,8 @@ fn Bunny.start(mut b: Bunny, act: cast.BunnyMove) {
 
 fn busy_for(act: cast.BunnyMove) -> f32 {
     match act {
-        .Puff => 0.45,
+        .Puff => 0.5,
+        .Give => 0.6,
         .Thump => 0.5,
         .Throw => 0.35,
         .Pick => 0.6,
@@ -88,6 +89,7 @@ pub fn Bunny.busy(b: Bunny) -> bool { b.act_t < busy_for(b.act) }
 pub fn Game.step_bunny(mut g: Game, input: Input, dt: f32) {
     let b = g.bunny
     let breath = b.act == .Puff && b.act_t < 0.18 && b.act_t + dt >= 0.18
+    let offered = b.act == .Give && b.act_t < 0.35 && b.act_t + dt >= 0.35
     b.act_t += dt
     b.netted_t += dt
     b.noise = m.toward(b.noise, 0.0, dt * 9.0)
@@ -112,6 +114,7 @@ pub fn Game.step_bunny(mut g: Game, input: Input, dt: f32) {
     if b.grounded { g.step_ground(input, dir, push, dt) } else { g.step_air(dir, push, dt) }
     g.step_touch(input)
     if breath { g.puff() }
+    if offered { g.give() }
 
     let b = g.bunny
     let l = g.level.light_at(b.chest(), m.ZERO)
@@ -188,7 +191,7 @@ fn Game.step_ground(mut g: Game, input: Input, dir: m.V3, push: f32, dt: f32) {
         g.eat()
         g.bunny.start(.Eat)
     } else if input.hit & GIVE != 0 && b.sandwiches > 0 && b.drag < 0 {
-        g.give()
+        g.bunny.start(.Give)
     } else if input.freed & AIM != 0 && b.pebbles > 0 && b.drag < 0 {
         g.bunny.start(.Throw)
         g.bunny.pebbles -= 1
@@ -303,7 +306,7 @@ fn Game.puff(mut g: Game) {
         if f.up() && dist < 1.8 && d.x * ahead.x + d.z * ahead.z > dist * 0.3 {
             if f.mind == .Chase || f.mind == .Sneezing {
                 f.mind = .Sneezing
-                f.act = .Startle
+                f.act = .Sneeze
                 g.say(.Sneeze, f.at, 1.0)
             } else {
                 f.lull(50.0)
@@ -324,7 +327,6 @@ fn Game.give(mut g: Game) {
             let b = g.bunny
             g.baits[i] = Bait { at: b.at.add(m.heading(b.yaw).scale(0.45)), life: 1.0 }
             g.bunny.sandwiches -= 1
-            g.bunny.start(.Pick)
             g.say(.GiveSandwich, b.at, 0.7)
             return
         }
