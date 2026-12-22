@@ -1,0 +1,199 @@
+namespace scene
+
+const GRASS: Sheet = sheet(0, 0, 0, 128, 128)
+const GRAVEL: Sheet = sheet(0, 128, 0, 128, 64)
+const SOIL: Sheet = sheet(0, 128, 64, 64, 64)
+const SLAB: Sheet = sheet(0, 192, 64, 64, 64)
+const MARBLE: Sheet = sheet(0, 0, 128, 128, 64)
+const CARPET: Sheet = sheet(0, 128, 128, 64, 64)
+const CARPET_EDGE: Sheet = sheet(0, 192, 128, 64, 32)
+const CARPET_CORNER: Sheet = sheet(0, 192, 160, 32, 32)
+const CARPET_ELBOW: Sheet = sheet(0, 224, 160, 32, 32)
+const WATER: Sheet = sheet(0, 0, 192, 64, 64)
+
+const TURF: [u32; 6] = [0x24381c, 0x304a22, 0x3f5e2a, 0x527434, 0x6a8c40, 0x8caa56]
+const PEBBLES: [u32; 7] = [0x9c9282, 0xb4aa96, 0x82786a, 0xc8c0ae, 0x786c62, 0xa29890, 0x8e7c68]
+const EARTH: [u32; 5] = [0x2a2018, 0x3a2c1f, 0x4c3a28, 0x604a34, 0x786046]
+
+fn paint_ground(mut g: gfx.Gfx) {
+    paint_grass(mut g)
+    paint_gravel(mut g)
+    paint_soil(mut g)
+    paint_slab(mut g)
+    paint_marble(mut g)
+    paint_carpet(mut g)
+    paint_water(mut g)
+}
+
+/// Mown in two-metre stripes: the blades lean one way, then the other.
+fn paint_grass(mut g: gfx.Gfx) {
+    let r = m.Rng { s: 7 }
+    for y: i32 in 0..128 {
+        for x: i32 in 0..128 {
+            let t = cloudy(GRASS, x, y, 16, 1) * 0.34 + cloudy(GRASS, x, y, 4, 2) * 0.22
+            put(mut g, GRASS, x, y, ramp(TURF, t, x, y))
+        }
+    }
+    for i: i32 in 0..3400 {
+        let x = r.span(0.0, 128.0)
+        let y = r.span(0.0, 128.0)
+        let first = x < 64.0
+        let lush = cloudy(GRASS, x.to_i32(), y.to_i32(), 16, 1)
+        let lean = (if first { 1.6f32 } else { -1.6 }) + r.span(-1.4, 1.4)
+        let t = 0.16 + lush * 0.4 + r.unit() * 0.3 + (if first { 0.14f32 } else { 0.0 })
+        let tip = ramp(TURF, t + 0.18, 0, 0)
+        stroke(mut g, GRASS, x, y, x + lean, y - r.span(2.0, 5.0), gfx.shade(tip, 0.6), tip)
+    }
+}
+
+fn paint_gravel(mut g: gfx.Gfx) {
+    let r = m.Rng { s: 21 }
+    wipe(mut g, GRAVEL, ink(0x544a40))
+    for i: i32 in 0..2300 {
+        let big = r.unit()
+        let rx = 0.9 + big * big * 1.7
+        let c = gfx.shade(any_of(PEBBLES, mut r), r.span(0.74, 1.06))
+        stone(mut g, GRAVEL, r.span(0.0, 128.0), r.span(0.0, 64.0), rx, rx * r.span(0.65, 0.95), c)
+    }
+    for y: i32 in 0..64 {
+        for x: i32 in 0..128 {
+            let rake = std.f32.sin((y.to_f32() + cloudy(GRAVEL, x, y, 16, 5) * 6.0) * std.f32.TAU / 16.0)
+            tone(mut g, GRAVEL, x, y, 0.92 + rake * 0.1)
+        }
+    }
+}
+
+fn paint_soil(mut g: gfx.Gfx) {
+    let r = m.Rng { s: 5 }
+    for y: i32 in 0..64 {
+        for x: i32 in 0..64 {
+            let t = cloudy(SOIL, x, y, 16, 3) * 0.4 + cloudy(SOIL, x, y, 4, 4) * 0.45
+            put(mut g, SOIL, x, y, ramp(EARTH, t, x, y))
+        }
+    }
+    for i: i32 in 0..130 {
+        let size = r.span(1.0, 2.8)
+        stone(mut g, SOIL, r.span(0.0, 64.0), r.span(0.0, 64.0), size, size * 0.7, any_of(EARTH, mut r))
+    }
+    for i: i32 in 0..26 {
+        let c = any_of([0x6a5228, 0x7c5a2a, 0x54602c, 0x8a6a34], mut r)
+        leaf(mut g, SOIL, r.span(0.0, 64.0), r.span(0.0, 64.0), 2.6, 1.4, r.span(0.0, 6.28), c)
+    }
+}
+
+fn paint_slab(mut g: gfx.Gfx) {
+    wipe(mut g, SLAB, ink(0x3c4030))
+    ashlar(mut g, SLAB, 1, 1, 30, 30, ink(0xa8a294), 40)
+    ashlar(mut g, SLAB, 33, 1, 30, 30, ink(0x9c988c), 41)
+    ashlar(mut g, SLAB, 1, 33, 30, 30, ink(0x989082), 42)
+    ashlar(mut g, SLAB, 33, 33, 30, 30, ink(0xaca89c), 43)
+    let r = m.Rng { s: 77 }
+    for i: i32 in 0..7 {
+        let x = r.span(0.0, 64.0)
+        let y = r.span(0.0, 64.0)
+        for k: i32 in 0..7 {
+            let nx = x + r.span(-3.0, 4.0)
+            let ny = y + r.span(0.0, 3.0)
+            stroke(mut g, SLAB, x, y, nx, ny, ink(0x5c584e), ink(0x6e6a5e))
+            x = nx
+            y = ny
+        }
+    }
+    for i: i32 in 0..90 {
+        let along = r.span(0.0, 64.0)
+        let off = r.span(-2.0, 2.0) + (if r.unit() < 0.5 { 0.0f32 } else { 32.0 })
+        let c = any_of([0x56683a, 0x465a30, 0x6a7a48], mut r)
+        if r.unit() < 0.5 { stone(mut g, SLAB, along, off, 1.3, 1.0, c) } else { stone(mut g, SLAB, off, along, 1.0, 1.3, c) }
+    }
+}
+
+fn paint_marble(mut g: gfx.Gfx) {
+    for y: i32 in 0..64 {
+        for x: i32 in 0..128 {
+            let (cx, cy) = (x / 16, y / 16)
+            let pale = (cx + cy) % 2 == 0
+            let seed: u32 = (50 + cx + cy * 8).to_u32()
+            let bend = cloudy(MARBLE, x + cy * 9, y + cx * 5, 8, seed) * 9.0 + cloudy(MARBLE, x, y, 4, seed + 9) * 3.0
+            let vein = std.f32.sin((x.to_f32() * 0.5 + y.to_f32() * 0.8 + bend * 1.6) * 0.42 + cx.to_f32()).abs()
+            let cloud = cloudy(MARBLE, x, y, 8, 61) * 0.3
+            let c = if pale {
+                ramp([0x8c8a8a, 0xb4b0a8, 0xcfcabe, 0xe0dccf, 0xece8dc], vein * 1.4 + cloud - 0.1, x, y)
+            } else {
+                ramp([0x6c6a78, 0x3c3a46, 0x2a2832, 0x22202a, 0x1c1a22], vein * 2.2 + cloud, x, y)
+            }
+            let (ex, ey) = (x % 16, y % 16)
+            let k = if ex == 0 || ey == 0 { 1.14f32 } else if ex == 15 || ey == 15 { 0.62 } else { 0.95 + m.hash2(cx, cy, 8) * 0.1 }
+            put(mut g, MARBLE, x, y, gfx.shade(c, k))
+        }
+    }
+}
+
+const CRIMSON: u32 = 0x7c2028
+const GOLD: u32 = 0xc09a48
+
+fn weave(x: i32, y: i32) -> f32 { (if (x + y) & 1 == 0 { 1.05f32 } else { 0.9 }) * (0.92 + grit(x, y, 90) * 0.14) }
+
+/// The border, by its distance from the carpet's edge in texels.
+fn border(depth: i32, along: i32) -> u32 {
+    if depth < 2 { return 0xb8a47c }
+    if depth < 4 { return 0x281218 }
+    if depth < 6 || depth == 23 || depth == 20 { return GOLD }
+    if depth > 20 { return 0x281218 }
+    let u = ((along + 64) % 16 - 8).abs()
+    let v = (depth - 13).abs()
+    if u + v < 3 { return 0xe0c880 }
+    if u + v < 5 { return 0x8c2c34 }
+    if u + v == 6 { return GOLD }
+    if u > 5 && v < 2 { return 0x4c7060 }
+    0x20283c
+}
+
+fn paint_carpet(mut g: gfx.Gfx) {
+    for y: i32 in 0..64 {
+        for x: i32 in 0..64 {
+            let u = ((x + (if y >= 32 { 16 } else { 0 })) % 32 - 16).abs()
+            let v = (y % 32 - 16).abs()
+            let petal = u * u + v * v
+            let c = if petal < 5 { 0xe0c880 } else if petal < 18 { 0x9c3038 } else if petal < 30 { GOLD } else if u + v == 15 {
+                0x4c141c
+            } else if (u - v).abs() < 1 && petal < 110 { 0xa87c3c } else if u < 3 && v > 10 { 0x5c7058 } else { CRIMSON }
+            put(mut g, CARPET, x, y, gfx.shade(ink(c), weave(x, y)))
+        }
+    }
+    for y: i32 in 0..32 {
+        for x: i32 in 0..64 {
+            let c = if y < 24 { border(y, x) } else { CRIMSON }
+            put(mut g, CARPET_EDGE, x, y, gfx.shade(ink(c), weave(x, y)))
+        }
+        for x: i32 in 0..32 {
+            let near = std.num.min(x, y)
+            let out = if near < 24 { border(near, std.num.max(x, y)) } else { CRIMSON }
+            put(mut g, CARPET_CORNER, x, y, gfx.shade(ink(out), weave(x, y)))
+            let far = std.num.max(x, y)
+            let turn = if far < 24 { border(far, std.num.min(x, y)) } else { CRIMSON }
+            put(mut g, CARPET_ELBOW, x, y, gfx.shade(ink(turn), weave(x, y)))
+        }
+    }
+}
+
+const WATER_FRAMES: i32 = 4
+
+/// Four frames of a looping ripple, side by side.
+fn paint_water(mut g: gfx.Gfx) {
+    let turn = std.f32.TAU / 64.0
+    for f: i32 in 0..WATER_FRAMES {
+        let s = Sheet { u: f * 64, ..WATER }
+        let phase = f.to_f32() * std.f32.TAU / WATER_FRAMES.to_f32()
+        for y: i32 in 0..64 {
+            for x: i32 in 0..64 {
+                let (fx, fy) = (x.to_f32() * turn, y.to_f32() * turn)
+                let bend = std.f32.sin(fy * 2.0 + phase) + std.f32.sin(fx * 3.0 - fy + 1.7)
+                let a = std.f32.sin(fx * 2.0 + fy * 3.0 + bend * 1.1 + phase)
+                let b = std.f32.sin(fx * 3.0 - fy * 4.0 - bend * 1.3 - phase)
+                let ridge = 1.0 - std.f32.min(a.abs(), b.abs() * 1.15)
+                let t = ridge * ridge * ridge * 0.62 + cloudy(s, x, y, 16, 12) * 0.2
+                put(mut g, s, x, y, ramp([0x122430, 0x18323e, 0x22444e, 0x32606a, 0x5c929a, 0xb4dcdc], t, x, y))
+            }
+        }
+    }
+}

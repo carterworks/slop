@@ -1,0 +1,186 @@
+namespace scene
+
+const CLOUDS: Sheet = sheet(2, 0, 0, 256, 64)
+const TREELINE: Sheet = sheet(2, 0, 64, 256, 64)
+const MOON: Sheet = cutout(2, 0, 128, 64, 64)
+const GLOW: Sheet = cutout(2, 64, 128, 64, 64)
+const PANE: Sheet = sheet(2, 128, 128, 64, 64)
+const PUFF: Sheet = cutout(2, 192, 128, 64, 64)
+const IVY: Sheet = cutout(2, 0, 192, 128, 64)
+
+fn paint_sky(mut g: gfx.Gfx) {
+    paint_clouds(mut g)
+    paint_treeline(mut g)
+    paint_moon(mut g)
+    paint_glow(mut g)
+    paint_pane(mut g)
+    paint_ivy(mut g)
+}
+
+fn billow(s: Sheet, x: i32, y: i32, seed: u32) -> f32 {
+    cloudy(s, x, y * 2, 32, seed) * 0.5 + cloudy(s, x, y * 2, 16, seed + 1) * 0.28 + cloudy(s, x, y, 8, seed + 2) * 0.15 + cloudy(s, x, y, 4, seed + 3) * 0.07
+}
+
+fn paint_clouds(mut g: gfx.Gfx) {
+    for y: i32 in 0..64 {
+        let band = std.f32.sin(y.to_f32() * std.f32.PI / 63.0)
+        for x: i32 in 0..256 {
+            let here = billow(CLOUDS, x, y, 80)
+            let above = billow(CLOUDS, x + 2, y - 3, 80)
+            let body = m.clamp01((here - 0.46) * 4.0) * band
+            let edge = m.clamp01(0.45 + (here - above) * 5.0)
+            put(mut g, CLOUDS, x, y, ramp([0x000000, 0x0a0f1a, 0x141c2c, 0x222e44, 0x34445e, 0x4c5e7a], body * (0.35 + edge * 0.65), x, y))
+        }
+    }
+}
+
+/// Woods and chimneys on the horizon, solid black-blue against the sky.
+fn paint_treeline(mut g: gfx.Gfx) {
+    let s = TREELINE
+    for x: i32 in 0..256 {
+        let crown = cloudy(s, x, 0, 32, 90) * 26.0 + cloudy(s, x, 0, 8, 91) * 12.0 + cloudy(s, x, 0, 4, 92) * 5.0
+        for y: i32 in 0..64 {
+            let depth = y.to_f32() - (44.0 - crown)
+            let c = if depth < 0.0 { 0 } else {
+                let rim = m.clamp01(1.0 - depth / 5.0) * 0.5 + cloudy(s, x, y, 4, 93) * 0.3
+                ramp([0x070b12, 0x0a1018, 0x0e1620, 0x141f2c], rim, x, y)
+            }
+            put(mut g, s, x, y, c)
+        }
+    }
+}
+
+fn paint_moon(mut g: gfx.Gfx) {
+    wipe(mut g, MOON, 0)
+    for y: i32 in 0..64 {
+        for x: i32 in 0..64 {
+            let (dx, dy) = ((x.to_f32() - 31.5) / 27.0, (y.to_f32() - 31.5) / 27.0)
+            let d = (dx * dx + dy * dy).sqrt()
+            if d < 1.0 {
+                let sea = cloudy(MOON, x, y, 16, 95) * 0.7 + cloudy(MOON, x, y, 8, 96) * 0.4
+                let t = 0.96 - m.clamp01(sea - 0.5) * 1.3 - d * d * 0.2
+                put(mut g, MOON, x, y, ramp([0x6c7484, 0x949aa4, 0xb4b8bc, 0xd4d4d0, 0xecead8, 0xfcf8e4], t, x, y))
+            }
+        }
+    }
+    for c in [(22i32, 40i32, 5i32), (40, 24, 4), (44, 42, 3), (28, 22, 3), (34, 48, 2)] {
+        let (cx, cy, r) = c
+        for a: i32 in 0..24 {
+            let (sn, cs) = std.f32.sin_cos(a.to_f32() * std.f32.TAU / 24.0)
+            tone(mut g, MOON, cx + (cs * r.to_f32()).round().to_i32(), cy + (sn * r.to_f32()).round().to_i32(), if sn + cs > 0.0 { 1.1 } else { 0.8 })
+        }
+    }
+}
+
+/// White falloffs that blended sprites tint: a lamp's halo, and a billow of dust.
+fn paint_glow(mut g: gfx.Gfx) {
+    wipe(mut g, GLOW, 0)
+    wipe(mut g, PUFF, 0)
+    for y: i32 in 0..64 {
+        for x: i32 in 0..64 {
+            let (dx, dy) = ((x.to_f32() - 31.5) / 31.0, (y.to_f32() - 31.5) / 31.0)
+            let near = m.clamp01(1.0 - (dx * dx + dy * dy).sqrt())
+            if near <= 0.0 { continue }
+            let halo = ((near * near * 0.72 + near * near * near * near * 0.4) * 16.0 + DITHER[(((y & 3) << 2) | (x & 3)).to_u64()]).floor() * 15.9
+            put(mut g, GLOW, x, y, gfx.pack(halo, halo, halo))
+            let dust = m.clamp01(near * 2.2 - 0.2) * (0.35 + cloudy(PUFF, x, y, 16, 98) * 0.5 + cloudy(PUFF, x, y, 8, 99) * 0.4)
+            let k = ((dust * 12.0 + DITHER[(((y & 3) << 2) | (x & 3)).to_u64()]).floor() * 20.0)
+            put(mut g, PUFF, x, y, gfx.pack(k, k, k))
+        }
+    }
+}
+
+/// Added over what is behind: a faint green cast, streaks of sheen, and mist low down.
+fn paint_pane(mut g: gfx.Gfx) {
+    for y: i32 in 0..64 {
+        for x: i32 in 0..64 {
+            let streak = std.f32.sin((x.to_f32() * 1.0 + y.to_f32() * 0.6) * std.f32.TAU / 32.0 + (y / 16).to_f32() * 1.7)
+            let mist = m.clamp01((y.to_f32() - 34.0) / 40.0) * cloudy(PANE, x, y, 8, 100)
+            let t = 0.12 + m.clamp01(streak - 0.55) * 0.9 + mist * 0.6
+            put(mut g, PANE, x, y, ramp([0x0c1614, 0x162420, 0x22342e, 0x384e48, 0x5c7470], t, x, y))
+        }
+    }
+}
+
+fn paint_ivy(mut g: gfx.Gfx) {
+    let r = m.Rng { s: 64 }
+    wipe(mut g, IVY, 0)
+    for i: i32 in 0..14 {
+        let x = r.span(10.0, 118.0)
+        let y = 64.0f32
+        while y > r.span(0.0, 34.0) {
+            let nx = x + r.span(-5.0, 5.0)
+            let ny = y - r.span(3.0, 7.0)
+            stroke(mut g, IVY, x, y, nx, ny, ink(0x3a2c20), ink(0x4a3a28))
+            for k: i32 in 0..7 {
+                let c = ramp([0x1c3420, 0x2a4a28, 0x3c6432, 0x587e40, 0x86985a], r.unit(), 0, 0)
+                leaf(mut g, IVY, nx + r.span(-7.0, 7.0), ny + r.span(-4.0, 4.0), 2.6, 1.9, r.span(0.0, 6.28), c)
+            }
+            x = nx
+            y = ny
+        }
+    }
+}
+
+/// The painted moon hangs lower than the light's true direction, where the camera can find it.
+fn moon_dir() -> m.V3 { m.v3(0.62, 0.42, -0.6).norm() }
+
+fn draw_sky(mut g: gfx.Gfx, time: f32) {
+    for y: u64 in 0..gfx.H {
+        let slope = g.cam.fwd.y + g.cam.up.y * (135.0 - y.to_f32()) / (135.0 * g.cam.zoom)
+        let t = m.clamp01(slope * 1.3)
+        let c = if slope < 0.0 { gfx.rgb(8, 12, 20) } else { gfx.pack(m.mix(26.0, 6.0, t), m.mix(36.0, 9.0, t), m.mix(62.0, 24.0, t)) }
+        for x: u64 in y * gfx.W..(y + 1) * gfx.W { g.fb[x] = c }
+    }
+    stars(mut g, time)
+    let eye = g.cam.eye
+    let d = moon_dir()
+    let at = eye.add(d.scale(90.0))
+    glow(mut g, at, 46.0, 0xff483828)
+    facing_quad(mut g, at, 7.5, MOON, 0xff808080, gfx.UNLIT)
+    for layer: i32 in 0..2 {
+        let drift = time * (0.9 + layer.to_f32() * 0.8) + layer.to_f32() * 97.0
+        let (low, high): (f32, f32) = if layer == 0 { (0.06, 0.42) } else { (0.3, 0.95) }
+        let tint: u32 = if layer == 0 { 0xff807870 } else { 0xff685c50 }
+        dome_band(mut g, low, high, CLOUDS, drift, tint, 2 | gfx.ADD, 80.0)
+    }
+    dome_band(mut g, -0.05, 0.14, TREELINE, 0.0, 0xff808080, 2, 70.0)
+    for i: u64 in 0..gfx.PIXELS { g.depth[i] = 0.0 }
+}
+
+/// A ring of sixteen panels round the eye. Heights are the sine-like rise per metre outward.
+fn dome_band(mut g: gfx.Gfx, low: f32, high: f32, s: Sheet, drift: f32, tint: u32, mat: u32, radius: f32) {
+    let eye = g.cam.eye
+    for i: i32 in 0..16 {
+        let a = m.heading(i.to_f32() * std.f32.TAU / 16.0).scale(radius)
+        let b = m.heading((i + 1).to_f32() * std.f32.TAU / 16.0).scale(radius)
+        let mid = a.add(b).scale(0.5)
+        if g.cam.fwd.x * mid.x + g.cam.fwd.z * mid.z < -radius * 0.5 { continue }
+        let (y0, y1) = (m.v3(0.0, low * radius, 0.0), m.v3(0.0, high * radius, 0.0))
+        let u0 = (i * 32).to_f32() + drift
+        let (v0, v1) = (s.v.to_f32() + 0.5, (s.v + s.h).to_f32() - 0.5)
+        let tl = g.at(eye.add(a).add(y1), u0, v0, tint)
+        let tr = g.at(eye.add(b).add(y1), u0 + 32.0, v0, tint)
+        let br = g.at(eye.add(b).add(y0), u0 + 32.0, v1, tint)
+        let bl = g.at(eye.add(a).add(y0), u0, v1, tint)
+        g.tri(tl, tr, br, mat | gfx.TWO_SIDED)
+        g.tri(tl, br, bl, mat | gfx.TWO_SIDED)
+    }
+}
+
+fn stars(mut g: gfx.Gfx, time: f32) {
+    let r = m.Rng { s: 4242 }
+    for i: u32 in 0..420 {
+        let d = m.v3(r.span(-1.0, 1.0), r.span(0.05, 1.0), r.span(-1.0, 1.0))
+        let bright = r.unit()
+        let q = g.cam.project(g.cam.eye.add(d.scale(50.0)))
+        if q.z <= 0.0 || q.x < 1.0 || q.x >= 479.0 || q.y < 1.0 || q.y >= 269.0 { continue }
+        let twinkle = 0.75 + std.f32.sin(time * (1.0 + bright * 3.0) + i.to_f32()) * 0.25
+        let k = (60.0 + bright * bright * 190.0) * twinkle
+        let at = q.y.to_u64() * gfx.W + q.x.to_u64()
+        g.fb[at] = gfx.pack(k * 0.88, k * 0.94, k)
+        if bright > 0.94 {
+            for o in [at - 1, at + 1, at - gfx.W, at + gfx.W] { g.fb[o] = gfx.pack(k * 0.4, k * 0.45, k * 0.55) }
+        }
+    }
+}

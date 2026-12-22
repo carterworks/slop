@@ -4,7 +4,8 @@ import { boot, W, H } from "../web/blood.js"
 
 const usage = `node tools/shot.mjs view MODEL ANIM OUT.png [t=0.3] [yaw=0.6] [pitch=0.2] [dist=4] [height=0.6] [flags=0]
 node tools/shot.mjs turn MODEL ANIM OUT.png [...]     eight angles
-node tools/shot.mjs strip MODEL ANIM OUT.png [span=1] eight moments`
+node tools/shot.mjs strip MODEL ANIM OUT.png [span=1] eight moments
+node tools/shot.mjs stage EYE TARGET OUT.png [t=0] [flags=0]   demo level; EYE and TARGET are x,y,z`
 
 export const wasm = new URL("../web/bunny.wasm", import.meta.url)
 
@@ -46,7 +47,16 @@ export function png(path, tiles, columns = 1) {
   ]))
 }
 
-if (import.meta.main) {
+function stage([eye, target, out, ...rest]) {
+  const game = open()
+  const o = { t: 0, flags: 0, ...Object.fromEntries(rest.map((pair) => pair.split("="))) }
+  const at = [...eye.split(","), ...target.split(",")].map(Number)
+  game.blood.app_stage(game.app, ...at, Number(o.t), Number(o.flags))
+  png(out, [game.pixels()])
+}
+
+if (import.meta.main && process.argv[2] === "stage" && process.argv[5]) stage(process.argv.slice(3))
+else if (import.meta.main) {
   const [mode, model, anim = "0", out, ...rest] = process.argv.slice(2)
   const game = open()
   const items = game.shelf()

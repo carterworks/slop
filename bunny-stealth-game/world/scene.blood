@@ -24,6 +24,14 @@ pub struct Kit {
     pub things: [gfx.Model; 16]
     pub props: [gfx.Model; 16]
     pub chunks: [gfx.Model; 64]
+    pub meadows: [gfx.Model; 64]
+    pub pools: [gfx.Model; 64]
+    pub panes: [gfx.Model; 64]
+    pub shades: [gfx.Model; 64]
+    pub lamps_on: [gfx.Model; 4]
+    pub lamps_off: [gfx.Model; 4]
+    pub pole: gfx.Model
+    pub fine: [bool; 4096]
     pub nchunks: u32
     pub base_verts: u32
     pub base_faces: u32
@@ -31,13 +39,13 @@ pub struct Kit {
 
 /// Paints the scenery textures and builds every prop and thing. Runs once.
 pub fn Kit.init(mut k: Kit, mut g: gfx.Gfx) {
-    let pen = g.pen()
-    g.block(mut pen, m.v3(-0.15, 0.0, -0.15), m.v3(0.15, 0.5, 0.15), gfx.PLAIN)
-    let cube = g.done(pen)
-    for i: u64 in 0..16 {
-        k.things[i] = cube
-        k.props[i] = cube
-    }
+    paint_ground(mut g)
+    paint_uprights(mut g)
+    paint_sky(mut g)
+    paint_props(mut g)
+    for i: u64 in 0..KINDS.len() { k.props[i] = build_prop(mut g, KINDS[i]) }
+    k.things = build_things(mut g)
+    k.build_lamps(mut g)
     k.base_verts = g.nverts
     k.base_faces = g.nfaces
 }
@@ -46,49 +54,202 @@ pub fn Kit.init(mut k: Kit, mut g: gfx.Gfx) {
 pub fn Kit.load(mut k: Kit, mut g: gfx.Gfx, l: lv.Level) {
     g.nverts = k.base_verts
     g.nfaces = k.base_faces
-    let pen = g.pen()
-    for z: i32 in 0..l.h.to_i32() {
-        for x: i32 in 0..l.w.to_i32() {
-            let c = l.cell(x, z)
-            let h = c.height()
-            pen.tint = if h > 0.0 { 0xff406040 } else { 0xff405040 }
-            let lo = m.v3(x.to_f32(), 0.0, z.to_f32())
-            let hi = m.v3(lo.x + 1.0, h, lo.z + 1.0)
-            if c != .Void && h > 0.0 {
-                g.block(mut pen, lo, hi, gfx.PLAIN)
-            } else if c != .Void {
-                g.quad(mut pen, m.v3(lo.x, 0.0, hi.z), hi, m.v3(hi.x, 0.0, lo.z), lo, gfx.PLAIN)
-            }
+    k.nchunks = 0
+    k.find_shadow_edges(l)
+    let z: i32 = 0
+    while z < l.h.to_i32() {
+        let x: i32 = 0
+        while x < l.w.to_i32() {
+            let i = k.nchunks.to_u64()
+            let solid = g.pen()
+            k.lay_floor(mut g, mut solid, l, x, z)
+            build_masses(mut g, mut solid, l, x, z)
+            build_cells(mut g, mut solid, l, x, z)
+            k.plant_props(mut g, mut solid, l, x, z)
+            k.chunks[i] = g.done(solid)
+            let meadow = g.pen()
+            build_meadow(mut g, mut meadow, l, x, z)
+            k.meadows[i] = g.done(meadow)
+            let water = g.pen()
+            build_water(mut g, mut water, l, x, z)
+            k.pools[i] = g.done(water)
+            let glass = g.pen()
+            build_panes(mut g, mut glass, l, x, z)
+            k.panes[i] = g.done(glass)
+            let shade = g.pen()
+            build_shades(mut g, mut shade, l, x, z)
+            k.shades[i] = g.done(shade)
+            k.nchunks += 1
+            x += CHUNK
+        }
+        z += CHUNK
+    }
+    k.relight(mut g, l)
+}
+
+fn in_chunk(p: m.V3, x0: i32, z0: i32) -> bool {
+    let (x, z) = (p.x.floor().to_i32(), p.z.floor().to_i32())
+    x >= x0 && z >= z0 && x < x0 + CHUNK && z < z0 + CHUNK
+}
+
+/// Copies each prop into its chunk, so lamplight and shadows bake into it.
+fn Kit.plant_props(k: Kit, mut g: gfx.Gfx, mut pen: gfx.Pen, l: lv.Level, x0: i32, z0: i32) {
+    for i: u64 in 0..l.nprops.to_u64() {
+        let p = l.props[i]
+        if !in_chunk(p.at, x0, z0) { continue }
+        let t = m.move_to(p.at).ry(p.yaw)
+        let from = k.props[prop_index(p.kind)]
+        let first = pen.model.nv
+        for j: u32 in 0..from.nv {
+            let v = g.verts[(from.v0 + j).to_u64()]
+            pen.tint = v.tint
+            let _ = g.vert(mut pen, t.point(v.p), t.dir(v.n))
+        }
+        for j: u32 in 0..from.nf {
+            let f = g.faces[(from.f0 + j).to_u64()]
+            let o = first.to_u16()
+            g.face(mut pen, f.a + o, f.b + o, f.c + o, f.d + o, f.ab, f.cd, f.mat)
         }
     }
-    k.chunks[0] = g.done(pen)
-    k.nchunks = 1
-    k.relight(mut g, l)
+}
+
+/// Soft dark patches that sit each prop on the ground.
+fn build_shades(mut g: gfx.Gfx, mut pen: gfx.Pen, l: lv.Level, x0: i32, z0: i32) {
+    pen.tint = 0xff30343c
+    for i: u64 in 0..l.nprops.to_u64() {
+        let p = l.props[i]
+        let r = footprint(p.kind)
+        if r == 0.0 || !in_chunk(p.at, x0, z0) { continue }
+        let c = p.at.add(m.v3(0.0, 0.012, 0.0))
+        let keep = pen.model.nf
+        g.quad(mut pen, c.add(m.v3(-r, 0.0, r)), c.add(m.v3(r, 0.0, r)), c.add(m.v3(r, 0.0, -r)), c.add(m.v3(-r, 0.0, -r)), GLOW.whole())
+        g.faces[(pen.model.f0 + keep).to_u64()].mat |= gfx.SUBTRACT | gfx.UNLIT
+    }
 }
 
 /// Bakes lamp and moon light into the loaded geometry again, after a lamp changes.
 pub fn Kit.relight(k: Kit, mut g: gfx.Gfx, l: lv.Level) {
+    for i: u64 in k.base_verts.to_u64()..g.nverts.to_u64() { relight_vert(mut g.verts[i], l) }
+}
+
+/// The same, for the vertices a lamp at `at` can touch.
+pub fn Kit.relight_near(k: Kit, mut g: gfx.Gfx, l: lv.Level, at: m.V3, reach: f32) {
     for i: u64 in k.base_verts.to_u64()..g.nverts.to_u64() {
-        let v = g.verts[i]
-        let c = l.light_at(v.p.add(v.n.scale(0.05)), v.n)
-        g.verts[i].lit = gfx.pack(c.x * 128.0, c.y * 128.0, c.z * 128.0)
+        let d = g.verts[i].p.sub(at)
+        if d.dot(d) < reach * reach { relight_vert(mut g.verts[i], l) }
     }
 }
+
+/// A corner on a cell boundary is lit from the middle of the open cells around it, so a wall never
+/// lights the floor through its own foot.
+fn relight_vert(mut v: gfx.Vert, l: lv.Level) {
+    let p = v.p.add(v.n.scale(0.06))
+    let lean = m.ZERO
+    for side in SIDES {
+        let (dx, dz) = side
+        let o = m.v3((dx + dz).to_f32() * 0.05, 0.0, (dz - dx).to_f32() * 0.05)
+        if l.cell_at(p.add(o)).shade_height() <= p.y { lean = lean.add(o) }
+    }
+    let c = exposed(l.light_at(p.add(lean), v.n))
+    v.lit = gfx.pack(c.x * 128.0, c.y * 128.0, c.z * 128.0)
+}
+
+/// Scenery is developed a little brighter than the light the guards see by.
+pub fn exposed(c: m.V3) -> m.V3 { m.v3(c.x * 1.4 + 0.02, c.y * 1.4 + 0.03, c.z * 1.4 + 0.05) }
+
+const FAR: f32 = 34.0
 
 /// Sky, level geometry, props, lamps and lamp glow, nearest chunks only.
 pub fn Kit.draw(k: Kit, mut g: gfx.Gfx, l: lv.Level, time: f32) {
-    for i: u64 in 0..k.nchunks.to_u64() { g.draw_baked(k.chunks[i]) }
+    draw_sky(mut g, time)
+    let order: [u8; 64] = [0; 64]
+    let far: [f32; 64] = [0.0; 64]
+    let n: u64 = 0
+    for i: u64 in 0..k.nchunks.to_u64() {
+        let c = k.chunks[i]
+        let hi = m.v3(c.hi.x, std.f32.max(c.hi.y, 1.2), c.hi.z)
+        if c.nf == 0 || !g.cam.sees(c.lo, hi, FAR) { continue }
+        let d = g.cam.view(c.lo.lerp(c.hi, 0.5)).z
+        let at = n
+        while at > 0 && far[at - 1] > d {
+            far[at] = far[at - 1]
+            order[at] = order[at - 1]
+            at -= 1
+        }
+        far[at] = d
+        order[at] = i.to_u8()
+        n += 1
+    }
+    let frame = ((time * 5.0).to_i32() & 3).to_u32()
+    for i: u64 in 0..n {
+        let c = order[i].to_u64()
+        g.draw_baked(k.chunks[c])
+        if k.pools[c].nf > 0 {
+            ripple(mut g, k.pools[c], frame)
+            g.draw_baked(k.pools[c])
+        }
+        if k.meadows[c].nf > 0 { g.draw_baked(k.meadows[c]) }
+    }
+    k.draw_lamps(mut g, l)
+    for i: u64 in 0..n {
+        let c = order[n - 1 - i].to_u64()
+        if k.shades[c].nf > 0 { g.draw_baked(k.shades[c]) }
+        if k.panes[c].nf > 0 { g.draw_baked(k.panes[c]) }
+    }
+    draw_lamp_glow(mut g, l, time)
+    draw_falling_water(mut g, l, time)
+    moon_glitter(mut g, l, time)
+}
+
+fn ripple(mut g: gfx.Gfx, w: gfx.Model, frame: u32) {
+    let shift = (frame << 6) | (frame << 22)
+    for i: u64 in w.f0.to_u64()..(w.f0 + w.nf).to_u64() {
+        g.faces[i].ab = (g.faces[i].ab & 0xff3fff3f) | shift
+        g.faces[i].cd = (g.faces[i].cd & 0xff3fff3f) | shift
+    }
 }
 
 pub fn Kit.show(k: Kit, mut g: gfx.Gfx, thing: Thing, at: m.Xf, state: u32, light: gfx.Light) {
-    let i: u64 = match thing {
-        .Flower => 0,
-        .Vase => 1,
-        .Sandwich => 2,
-        .SpyCam => 3,
-        .Emitter => 4,
-        .Pebble => 5,
-        .Exit => 6,
+    match thing {
+        .Flower => k.show_flower(mut g, at, state, light),
+        .Vase => {
+            g.draw(k.things[5], [at], light)
+            if state > 0 { k.show_flower(mut g, at.moved(m.v3(0.0, VASE_LIP - 0.2, 0.0)), state - 1, light) }
+        }
+        .Sandwich => g.draw(k.things[6], [at], light),
+        .SpyCam => {
+            g.draw(k.things[7], [at], light)
+            if state > 0 {
+                let c: u32 = [0xff30f040u32, 0xff20a0ff, 0xff2020ff][std.num.min(state - 1, 2).to_u64()]
+                glow(mut g, at.point(m.v3(0.06, 0.05, 0.33)), 0.1, 0xff808080)
+                glow(mut g, at.point(m.v3(0.06, 0.05, 0.33)), 0.42, c)
+            }
+        }
+        .Emitter => {
+            g.draw(k.things[8], [at], light)
+            for y in EMITTER_BEAMS { glow(mut g, at.point(m.v3(0.0, y, 0.0)), 0.3, 0xff2010a0) }
+        }
+        .Pebble => g.draw(k.things[9], [at], light),
+        .Exit => {
+            g.draw(k.things[10], [at], light)
+            if state == 0 { g.draw(k.things[11], [at], light) } else {
+                g.draw(k.things[12], [at], light)
+                glow(mut g, at.point(m.v3(0.0, 0.45, 0.3)), 2.4, 0xff184070)
+                glow(mut g, at.point(m.v3(0.0, 0.1, 0.9)), 1.6, 0xff102c50)
+            }
+        }
     }
-    g.draw(k.things[i], [at], light)
+}
+
+/// Blooms hold their colour in the dark and carry a faint halo, so a thief can find them.
+fn Kit.show_flower(k: Kit, mut g: gfx.Gfx, at: m.Xf, color: u32, light: gfx.Light) {
+    let i = std.num.min(color, 4).to_u64()
+    let lift = gfx.Light { ambient: light.ambient.scale(0.6).add(m.v3(0.5, 0.5, 0.5)), ..light }
+    g.draw(k.things[i], [at], lift)
+    glow(mut g, at.point(m.v3(0.0, 0.54, 0.05)), 1.0, gfx.shade(BLOOMS[i], 0.3))
+}
+
+/// One prop on its own, for a viewer or a close-up.
+pub fn Kit.show_prop(k: Kit, mut g: gfx.Gfx, kind: lv.PropKind, at: m.Xf, light: gfx.Light) {
+    g.draw(k.props[prop_index(kind)], [at], light)
 }
