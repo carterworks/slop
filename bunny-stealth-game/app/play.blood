@@ -11,9 +11,9 @@ pub struct Stage {
     pub ears: f32
 }
 
-/// Starts `mission` from the top.
-@export("app_mission") pub fn app_mission(mut a: App, mission: u32) {
+fn App.stage_mission(mut a: App, mission: u32) {
     a.game.load(mission)
+    a.hud = hud.Hud { pad: a.hud.pad, ..hud.FRESH }
     a.kit.load(mut a.gfx, a.game.level)
     a.stage.bunny = cast.bunny_pose(.Idle, 0.0)
     for i: u64 in 0..16 { a.stage.foxes[i] = cast.fox_pose(.Idle, 0.0) }
@@ -28,16 +28,12 @@ pub struct Stage {
     a.stage.held = held
 }
 
-@export("app_frame") pub fn app_frame(mut a: App, dt: f32) {
-    a.game.nstings = 0
-    a.game.step(a.stage.input, dt)
+fn App.play(mut a: App, input: sim.Input, dt: f32) {
+    a.game.step(input, dt)
     if a.game.relight {
         a.game.relight = false
         a.kit.relight(mut a.gfx, a.game.level)
     }
-    a.draw_world(dt)
-    a.gfx.finish()
-    hud.draw(mut a.gfx, a.game)
 }
 
 /// Four floats per sound: cue, gain, pan, pitch. Returns how many sounds this frame made.
@@ -57,6 +53,7 @@ pub struct Stage {
 
 @export("app_mood") pub fn app_mood(a: App) -> u32 {
     let mood: snd.Mood = match a.game.ending {
+        _ if a.desk.scene == .Title || a.desk.scene == .Select => .Title,
         .Won => .Win,
         .Caught => .Lose,
         .Playing => match a.game.phase {
@@ -115,8 +112,8 @@ fn App.draw_world(mut a: App, dt: f32) {
         fog_near: 8.0,
         fog_far: m.mix(34.0, 50.0, night),
         night_vision: night,
-        flash: m.clamp01(1.0 - b.netted_t * 3.0) * 0.5,
-        fade: if a.game.ending == .Playing { 0.0 } else { m.clamp01(a.game.ending_t - 2.0) * 0.6 },
+        flash: m.clamp01(1.0 - (if a.game.ending == .Playing { b.netted_t } else { b.netted_t + a.game.ending_t }) * 3.0) * 0.5,
+        fade: if a.game.ending == .Playing { 0.0 } else { m.clamp01(a.game.ending_t - 1.0) * 0.6 },
         grain: a.gfx.look.grain,
     }
     a.gfx.clear(0xff1c0f0a)
@@ -141,6 +138,7 @@ fn App.draw_world(mut a: App, dt: f32) {
     a.stage.ears = m.damp(a.stage.ears, a.perk(), 8.0, dt)
     if a.game.cam.eye.sub(b.chest()).len() > 0.75 { a.draw_bunny() }
     a.draw_effects()
+    hud.marks(mut a.gfx, a.game)
 }
 
 fn App.draw_bunny(mut a: App) {

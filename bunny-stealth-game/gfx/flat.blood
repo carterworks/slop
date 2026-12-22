@@ -35,25 +35,149 @@ pub fn Gfx.line(mut g: Gfx, x0: f32, y0: f32, x1: f32, y1: f32, color: u32) {
     }
 }
 
+/// Mixes `color` into one pixel.
+@inline pub fn Gfx.tint(mut g: Gfx, x: i32, y: i32, color: u32, alpha: f32) {
+    if x >= 0 && y >= 0 && x < 480 && y < 270 {
+        let i = (y * 480 + x).to_u64()
+        g.fb[i] = mix_color(g.fb[i], color, (m.clamp01(alpha) * 256.0).to_u32())
+    }
+}
+
+/// `t` runs from 0 to 256.
+@inline @overflow(wrap)
+pub fn mix_color(a: u32, b: u32, t: u32) -> u32 {
+    let k = 256 - t
+    let rb = ((a & 0xff00ff) * k + (b & 0xff00ff) * t) >> 8
+    let mid = ((a & 0xff00) * k + (b & 0xff00) * t) >> 8
+    0xff000000 | (rb & 0xff00ff) | (mid & 0xff00)
+}
+
+/// A filled box with its corners rounded by `r`.
+pub fn Gfx.panel(mut g: Gfx, x: i32, y: i32, w: i32, h: i32, r: i32, color: u32, alpha: f32) {
+    for row: i32 in 0..h {
+        let inset = corner_inset(row, h, r)
+        g.rect(x + inset, y + row, w - inset * 2, 1, color, alpha)
+    }
+}
+
+/// How far a rounded box's edge sits in from its side on one row.
+pub fn corner_inset(row: i32, h: i32, r: i32) -> i32 {
+    let from_end = std.num.min(row, h - 1 - row)
+    if from_end >= r { return 0 }
+    let d = r.to_f32() - from_end.to_f32() - 0.5
+    r - (r.to_f32() * r.to_f32() - d * d).sqrt().round().to_i32()
+}
+
+/// An arc of a ring, clockwise from the top, both angles in turns.
+pub fn Gfx.arc(mut g: Gfx, x: f32, y: f32, inner: f32, outer: f32, from: f32, to: f32, color: u32, alpha: f32) {
+    let reach = outer.ceil().to_i32() + 1
+    let cx = x.floor().to_i32()
+    let cy = y.floor().to_i32()
+    for py: i32 in cy - reach..cy + reach + 1 {
+        for px: i32 in cx - reach..cx + reach + 1 {
+            let dx = px.to_f32() + 0.5 - x
+            let dy = py.to_f32() + 0.5 - y
+            let d = (dx * dx + dy * dy).sqrt()
+            let cover = m.clamp01(d - inner + 0.5) * m.clamp01(outer - d + 0.5)
+            if cover > 0.0 {
+                let turn = std.f32.rem_euclid(std.f32.atan2(dx, -dy) / std.f32.TAU, 1.0)
+                if turn >= from && turn <= to { g.tint(px, py, color, alpha * cover) }
+            }
+        }
+    }
+}
+
+/// A filled triangle in screen space.
+pub fn Gfx.wedge(mut g: Gfx, a: (f32, f32), b: (f32, f32), c: (f32, f32), color: u32, alpha: f32) {
+    let top = std.f32.min(a.1, std.f32.min(b.1, c.1)).floor().to_i32()
+    let end = std.f32.max(a.1, std.f32.max(b.1, c.1)).ceil().to_i32()
+    for y: i32 in std.num.max(top, 0)..std.num.min(end, 270) {
+        let fy = y.to_f32() + 0.5
+        let left: f32 = 480.0
+        let right: f32 = 0.0
+        side(a, b, fy, mut left, mut right)
+        side(b, c, fy, mut left, mut right)
+        side(c, a, fy, mut left, mut right)
+        if right > left {
+            let x = (left - 0.5).ceil().to_i32()
+            g.rect(x, y, (right - 0.5).ceil().to_i32() - x, 1, color, alpha)
+        }
+    }
+}
+
+fn side(p: (f32, f32), q: (f32, f32), y: f32, mut left: f32, mut right: f32) {
+    if (p.1 <= y) != (q.1 <= y) {
+        let x = p.0 + (y - p.1) * (q.0 - p.0) / (q.1 - p.1)
+        left = std.f32.min(left, x)
+        right = std.f32.max(right, x)
+    }
+}
+
+/// Darkens the finished picture. `keep` runs from 0, black, to 32, untouched.
+@overflow(wrap)
+pub fn Gfx.dim(mut g: Gfx, keep: u32) {
+    if keep >= 32 { return }
+    for i: u64 in 0..PIXELS {
+        let c = g.fb[i]
+        let rb = ((c & 0xff00ff) * keep >> 5) & 0xf800f8
+        let mid = ((c & 0xff00) * keep >> 5) & 0xf800
+        g.fb[i] = 0xff000000 | rb | mid
+    }
+}
+
+/// Texels of `EDGE` are the dark rim that `Gfx.outline` picks out.
+pub const EDGE: u32 = 0xff0b0907
+
+/// Part of a texture page, centred on `x`, `y` and scaled by whole nearest texels.
+pub fn Gfx.sprite(mut g: Gfx, s: Area, x: f32, y: f32, scale_x: f32, scale_y: f32, alpha: f32) {
+    if scale_x < 0.05 || scale_y < 0.05 { return }
+    let w = s.w.to_f32() * scale_x
+    let h = s.h.to_f32() * scale_y
+    let x0 = (x - w * 0.5).round().to_i32()
+    let y0 = (y - h * 0.5).round().to_i32()
+    for py: i32 in 0..h.round().to_i32() {
+        for px: i32 in 0..w.round().to_i32() {
+            let u = std.num.min((px.to_f32() / scale_x).to_u32(), s.w.to_u32() - 1)
+            let v = std.num.min((py.to_f32() / scale_y).to_u32(), s.h.to_u32() - 1)
+            let t = g.texel(s, u, v)
+            if t >> 24 != 0 { g.tint(x0 + px, y0 + py, t, alpha) }
+        }
+    }
+}
+
+/// Only the sprite's rim, in one colour.
+pub fn Gfx.outline(mut g: Gfx, s: Area, x: i32, y: i32, color: u32, alpha: f32) {
+    for v: u32 in 0..s.h.to_u32() {
+        for u: u32 in 0..s.w.to_u32() {
+            if g.texel(s, u, v) == EDGE { g.tint(x + u.to_i32(), y + v.to_i32(), color, alpha) }
+        }
+    }
+}
+
+@inline pub fn Gfx.texel(g: Gfx, s: Area, u: u32, v: u32) -> u32 {
+    g.tex[((s.mat & 7) * 65536 + (s.v.to_u32() + v) * 256 + s.u.to_u32() + u).to_u64()]
+}
+
 pub fn text_width(s: str, scale: i32) -> i32 { (s.len().to_i32() * 6 - 1) * scale }
+
+pub fn Gfx.glyph(mut g: Gfx, raw: u8, x: i32, y: i32, scale: i32, color: u32, alpha: f32) {
+    let c = if raw >= 'a' && raw <= 'z' { raw - 32 } else { raw }
+    if c <= ' ' || c > 'Z' { return }
+    let at = (c - ' ').to_u64() * 5
+    for col: u64 in 0..5 {
+        let bits = FONT[at + col]
+        for r: u8 in 0..7 {
+            if (bits >> r) & 1 != 0 { g.rect(x + col.to_i32() * scale, y + r.to_i32() * scale, scale, scale, color, alpha) }
+        }
+    }
+}
 
 /// Lower case draws as upper case. Returns the x after the text.
 pub fn Gfx.text(mut g: Gfx, s: str, x: i32, y: i32, scale: i32, color: u32) -> i32 {
     let bytes: [u8] = s
     let at = x
-    for raw in bytes {
-        let c = if raw >= 'a' && raw <= 'z' { raw - 32 } else { raw }
-        if c > ' ' && c <= 'Z' {
-            let glyph = (c - ' ').to_u64() * 5
-            for col: u64 in 0..5 {
-                let bits = FONT[glyph + col]
-                for r: u8 in 0..7 {
-                    if (bits >> r) & 1 != 0 {
-                        g.rect(at + col.to_i32() * scale, y + r.to_i32() * scale, scale, scale, color, 1.0)
-                    }
-                }
-            }
-        }
+    for c in bytes {
+        g.glyph(c, at, y, scale, color, 1.0)
         at += 6 * scale
     }
     at
@@ -62,4 +186,42 @@ pub fn Gfx.text(mut g: Gfx, s: str, x: i32, y: i32, scale: i32, color: u32) -> i
 pub fn Gfx.label(mut g: Gfx, s: str, x: i32, y: i32, scale: i32, color: u32) {
     let _ = g.text(s, x + scale, y + scale, scale, 0xff000000)
     let _ = g.text(s, x, y, scale, color)
+}
+
+/// `n` with leading zeros up to `digits`. Returns the x after it.
+pub fn Gfx.number(mut g: Gfx, n: u32, digits: i32, x: i32, y: i32, scale: i32, color: u32) -> i32 {
+    let count: i32 = 1
+    let rest = n / 10
+    while rest > 0 {
+        count += 1
+        rest /= 10
+    }
+    count = std.num.max(count, digits)
+    let left = n
+    for i: i32 in 0..count {
+        let at = x + (count - 1 - i) * 6 * scale
+        let c = '0' + (left % 10).to_u8()
+        g.glyph(c, at + scale, y + scale, scale, 0xff000000, 1.0)
+        g.glyph(c, at, y, scale, color, 1.0)
+        left /= 10
+    }
+    x + count * 6 * scale
+}
+
+/// `whole.hundredths`, such as 07.25, 5 characters wide.
+pub fn Gfx.decimal(mut g: Gfx, value: f32, x: i32, y: i32, scale: i32, color: u32) {
+    let n = (m.clamp(value, 0.0, 99.99) * 100.0).to_u32()
+    let at = g.number(n / 100, 2, x, y, scale, color)
+    g.label(".", at, y, scale, color)
+    let _ = g.number(n % 100, 2, at + 6 * scale, y, scale, color)
+}
+
+/// `minutes:seconds.tenth`, 7 characters wide.
+pub fn Gfx.clock(mut g: Gfx, seconds: f32, x: i32, y: i32, scale: i32, color: u32) {
+    let n = (m.clamp(seconds, 0.0, 5999.9) * 10.0).to_u32()
+    let at = g.number(n / 600, 2, x, y, scale, color)
+    g.label(":", at, y, scale, color)
+    let at = g.number(n / 10 % 60, 2, at + 6 * scale, y, scale, color)
+    g.label(".", at, y, scale, color)
+    let _ = g.number(n % 10, 1, at + 6 * scale, y, scale, color)
 }

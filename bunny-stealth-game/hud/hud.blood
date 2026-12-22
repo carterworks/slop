@@ -1,41 +1,317 @@
 namespace hud
 
-const PALE: u32 = 0xffd0e8d8
+pub const PALE: u32 = 0xffd8ecdc
+const DIM: u32 = 0xff7c8c80
+const INK: u32 = 0xff0c0a08
 
-pub fn draw(mut g: gfx.Gfx, s: sim.Game) {
+@repr(C, u8) @derive(Copy, Eq)
+pub enum Mark { Clear, Bang, Query, Asleep }
+
+@repr(C) @derive(Copy)
+pub struct Over { pub mark: Mark, pub age: f32, pub aware: f32, pub rising: f32 }
+
+const OVER0: Over = Over { mark: .Clear, age: 9.0, aware: 0.0, rising: 0.0 }
+
+/// What the display remembers between frames, in real seconds.
+@repr(C) @derive(Copy)
+pub struct Hud {
+    pub ghost: f32
+    pub time: f32
+    pub over: [Over; 16]
+    pub offer: sim.Offer
+    pub offer_t: f32
+    pub pad: bool
+    pub rng: m.Rng
+}
+
+pub const FRESH: Hud = Hud {
+    ghost: 100.0, time: 0.0, over: [OVER0; 16], offer: .Nothing, offer_t: 0.0, pad: false, rng: m.Rng { s: 77 },
+}
+
+pub fn Hud.draw(mut h: Hud, mut g: gfx.Gfx, s: sim.Game, dt: f32) {
+    h.time += dt
     let b = s.bunny
-    g.label("PLUCK", 14, 12, 1, PALE)
-    g.rect(14, 22, 100, 6, 0xff101010, 0.7)
-    g.rect(14, 22, b.pluck.to_i32(), 6, 0xff60d080, 1.0)
-    let lit = m.smooth((b.light - 0.16) / 0.6)
-    g.rect(14, 32, 100, 3, 0xff101010, 0.7)
-    g.rect(14, 32, (lit * 100.0).to_i32(), 3, 0xff60e0f0, 1.0)
-    let word = match s.phase {
-        .Hidden => "",
-        .Caution => "CAUTION",
-        .Evade => "EVASION",
-        .Alert => "ALERT",
-    }
-    g.label(word, 400, 100, 1, 0xff4040ff)
-    for i: u64 in 0..s.nfoxes.to_u64() {
-        let f = s.foxes[i]
-        let p = s.cam.project(f.at.add(m.v3(0.0, 2.4, 0.0)))
-        if p.z > 0.3 {
-            let mark = match f.mind {
-                .Curious | .Investigate => "?",
-                .Startled | .Radio => "!",
-                _ => "",
-            }
-            g.label(mark, p.x.to_i32() - 5, p.y.to_i32(), 2, 0xff30d0ff)
+    if b.pluck > h.ghost { h.ghost = b.pluck }
+    if b.netted_t > 0.45 { h.ghost = m.toward(h.ghost, b.pluck, dt * 45.0) }
+    if b.goggles { lens(mut g) }
+    h.watch(mut g, s, dt)
+    h.prompt(mut g, s, dt)
+    if b.aiming { sight(mut g) }
+    h.vitals(mut g, s)
+    h.radar(mut g, s)
+    satchel(mut g, s)
+}
+
+fn Hud.vitals(h: Hud, mut g: gfx.Gfx, s: sim.Game) {
+    let b = s.bunny
+    let hit = b.netted_t < 0.3
+    let jolt: i32 = if hit { (h.time * 60.0).to_i32() % 3 - 1 } else { 0 }
+    let x = 14 + jolt
+    g.label("PLUCK", x, 12, 1, if hit { 0xffffffff } else { PALE })
+    g.rect(x - 1, 21, 104, 9, INK, 0.75)
+    let full = m.clamp(b.pluck, 0.0, 100.0)
+    let weak = full <= 30.0 && std.f32.rem_euclid(h.time, 0.5) < 0.25
+    let live = (full * 1.02).ceil().to_i32()
+    let ghost = (h.ghost * 1.02).ceil().to_i32()
+    for col: i32 in 0..102 {
+        for row: i32 in 0..7 {
+            let shine = 1.15 - row.to_f32() * 0.09
+            let color = if col < live {
+                if hit { 0xffffffff } else if full <= 30.0 { if weak { 0xff60d0ff } else { 0xff3098e0 } } else { gfx.mix_color(0xff78a040, 0xff98e078, (col * 2).to_u32()) }
+            } else if col < ghost { 0xffc8d0c8 } else { 0xff201c18 }
+            g.dot(x + col, 22 + row, gfx.shade(color, shine))
         }
     }
-    let c = s.chance()
-    let word = match c.offer {
-        .Nothing => "",
-        .Pick => "E PICK",
-        .Place => "E ARRANGE",
-        .Drag => "E DRAG",
-        .LetGo => "E LET GO",
+
+    let lit = m.clamp01((b.light - 0.16) / 0.6)
+    let at = (lit * 101.0).to_i32()
+    g.rect(13, 34, 104, 7, INK, 0.75)
+    for k: i32 in 0..17 {
+        let t = k.to_f32() / 16.0
+        let on = k * 6 <= at
+        let tone = gfx.blend(0xff584838, 0xffc0f8ff, t)
+        g.rect(14 + k * 6, 35, 5, 5, tone, if on { 1.0 } else { 0.28 })
     }
-    g.label(word, 240 - gfx.text_width(word, 1) / 2, 240, 1, PALE)
+    for row: i32 in 0..4 {
+        g.rect(14 + at - row, 41 + row, row * 2 + 1, 1, 0xffffffff, 1.0)
+    }
+    g.rect(14 + at, 33, 1, 8, 0xffffffff, 1.0)
+
+    g.rect(13, 47, 104, 4, INK, 0.6)
+    let loud = (m.clamp01(b.noise / 9.0) * 102.0).to_i32()
+    for col: i32 in 0..102 {
+        if col % 3 != 2 { g.rect(14 + col, 48, 1, 2, if col < loud { 0xffe8d8a0 } else { 0xff383430 }, 1.0) }
+    }
+}
+
+fn satchel(mut g: gfx.Gfx, s: sim.Game) {
+    let x: i32 = 14
+    for i: u64 in 0..s.nblooms.to_u64() {
+        let f = s.blooms[i]
+        let icon = flower_icon(f.color)
+        let held = s.bunny.carried[f.color.to_u64()]
+        g.panel(x - 2, 236, 22, 22, 4, INK, if held { 0.7 } else { 0.45 })
+        if held {
+            g.sprite(icon, x.to_f32() + 9.0, 247.0, 1.0, 1.0, 1.0)
+            g.rect(x + 1, 259, 16, 1, scene.FLOWERS[f.color.to_u64()], 1.0)
+        } else if f.taken {
+            g.sprite(icon, x.to_f32() + 9.0, 247.0, 1.0, 1.0, 0.35)
+            g.line(x.to_f32() + 10.0, 251.0, x.to_f32() + 12.0, 253.0, PALE)
+            g.line(x.to_f32() + 12.0, 253.0, x.to_f32() + 17.0, 247.0, PALE)
+        } else {
+            g.outline(icon, x, 238, gfx.blend(scene.FLOWERS[f.color.to_u64()], DIM, 0.45), 0.9)
+        }
+        x += 24
+    }
+    tally(mut g, SANDWICH, s.bunny.sandwiches, 390)
+    tally(mut g, PEBBLES, s.bunny.pebbles, 432)
+}
+
+fn tally(mut g: gfx.Gfx, icon: gfx.Area, count: u32, x: i32) {
+    g.panel(x - 2, 236, 38, 22, 4, INK, 0.45)
+    g.sprite(icon, x.to_f32() + 9.0, 247.0, 1.0, 1.0, if count > 0 { 1.0 } else { 0.3 })
+    let _ = g.number(count, 1, if count > 9 { x + 21 } else { x + 24 }, 244, 1, if count > 0 { PALE } else { DIM })
+}
+
+/// The goggle mask: black corners, corner ticks and the three lens pips.
+fn lens(mut g: gfx.Gfx) {
+    let r: i32 = 62
+    for row: i32 in 0..r {
+        let inset = gfx.corner_inset(row, 270, r)
+        for y in [row, 269 - row] {
+            g.rect(0, y, inset, 1, 0xff000000, 0.8)
+            g.rect(480 - inset, y, inset, 1, 0xff000000, 0.8)
+            g.rect(inset, y, 2, 1, 0xff60a040, 0.35)
+            g.rect(478 - inset, y, 2, 1, 0xff60a040, 0.35)
+        }
+    }
+    for side: i32 in 0..2 {
+        for end: i32 in 0..2 {
+            let x: i32 = if side == 0 { 132 } else { 336 }
+            let y: i32 = if end == 0 { 78 } else { 191 }
+            g.rect(x, y, 12, 1, 0xffa0e890, 0.55)
+            g.rect(if side == 0 { x } else { x + 11 }, if end == 0 { y } else { y - 7 }, 1, 8, 0xffa0e890, 0.55)
+        }
+    }
+    for k: i32 in 0..9 {
+        let w: i32 = if k % 4 == 0 { 6 } else { 3 }
+        g.rect(4, 95 + k * 10, w, 1, 0xffa0e890, 0.5)
+        g.rect(476 - w, 95 + k * 10, w, 1, 0xffa0e890, 0.5)
+    }
+    g.arc(240.0, 8.0, 0.0, 2.5, 0.0, 1.0, 0xffc0ffb0, 0.9)
+    g.arc(234.0, 17.0, 0.0, 2.5, 0.0, 1.0, 0xffc0ffb0, 0.9)
+    g.arc(246.0, 17.0, 0.0, 2.5, 0.0, 1.0, 0xffc0ffb0, 0.9)
+}
+
+fn sight(mut g: gfx.Gfx) {
+    for d: i32 in 4..8 {
+        g.tint(240 + d, 135, PALE, 0.7)
+        g.tint(240 - d, 135, PALE, 0.7)
+        g.tint(240, 135 + d, PALE, 0.7)
+        g.tint(240, 135 - d, PALE, 0.7)
+    }
+}
+
+fn wants(f: sim.Fox) -> Mark {
+    match f.mind {
+        .Startled | .Radio => .Bang,
+        .Chase if f.t < 1.0 => .Bang,
+        .Curious | .Investigate => .Query,
+        .Asleep => .Asleep,
+        _ => .Clear,
+    }
+}
+
+/// From nothing, past full size, and back to 1.
+fn pop(age: f32) -> f32 {
+    if age < 0.08 { return age / 0.08 * 1.6 }
+    if age < 0.18 { return m.mix(1.6, 0.88, (age - 0.08) / 0.1) }
+    m.mix(0.88, 1.0, m.clamp01((age - 0.18) / 0.08))
+}
+
+fn Hud.watch(mut h: Hud, mut g: gfx.Gfx, s: sim.Game, dt: f32) {
+    for i: u64 in 0..s.nfoxes.to_u64() {
+        let f = s.foxes[i]
+        let o = h.over[i]
+        let want = wants(f)
+        o.age = if want == o.mark { o.age + dt } else { 0.0 }
+        o.mark = want
+        o.rising = if f.aware > o.aware + 0.0005 { 0.5 } else { std.f32.max(o.rising - dt, 0.0) }
+        o.aware = f.aware
+        h.over[i] = o
+        let high = if want == .Asleep { 0.6f32 } else { 2.05 }
+        let p = s.cam.project(f.at.add(m.v3(0.0, high, 0.0)))
+        let shown = p.z > 0.3 && p.x > -10.0 && p.x < 490.0 && p.y > -30.0 && p.y < 290.0
+        if shown { over_fox(mut g, o, p, h.time + i.to_f32() * 0.7) } else if o.rising > 0.0 && f.up() { pointer(mut g, s, f, o) }
+    }
+}
+
+fn over_fox(mut g: gfx.Gfx, o: Over, p: m.V3, time: f32) {
+    let near = m.clamp(9.0 / p.z, 0.75, 1.5)
+    let y = std.f32.max(p.y, 40.0)
+    match o.mark {
+        .Bang => {
+            bang(mut g, p.x, y, 34.0 * near * pop(o.age))
+        }
+        .Query => {
+            query(mut g, p.x, if o.aware > 0.05 { y - 9.0 } else { y }, 24.0 * near * pop(o.age))
+        }
+        .Asleep => {
+            if p.z > 18.0 { return }
+            for j: i32 in 0..3 {
+                let t = std.f32.rem_euclid(time * 0.42 + j.to_f32() / 3.0, 1.0)
+                let x = p.x + t * 13.0 + std.f32.sin(t * 9.0) * 3.0
+                let size: i32 = if t > 0.55 { 2 } else { 1 }
+                let glow = std.f32.min(t * 6.0, (1.0 - t) * 2.5)
+                g.glyph('Z', x.to_i32() + 1, (p.y - t * 34.0).to_i32() + 1, size, 0xff000000, glow * 0.7)
+                g.glyph('Z', x.to_i32(), (p.y - t * 34.0).to_i32(), size, 0xffffe0b0, glow)
+            }
+        }
+        .Clear => {}
+    }
+    if o.aware > 0.05 && o.aware < 1.0 && o.mark != .Bang && o.mark != .Asleep {
+        let color = gfx.blend(0xff40e0ff, 0xff2828f0, o.aware)
+        let low = p.y + 4.0
+        g.arc(p.x, low, 4.5, 9.0, 0.0, 1.0, 0xff000000, 0.55)
+        g.arc(p.x, low, 5.5, 8.0, 0.0, 1.0, 0xff808080, 0.4)
+        g.arc(p.x, low, 5.5, 8.0, 0.0, o.aware, color, 1.0)
+    }
+}
+
+/// A tapered `!` that stands on `foot`, `h` pixels tall.
+fn bang(mut g: gfx.Gfx, x: f32, foot: f32, h: f32) {
+    if h < 2.0 { return }
+    let rim = 1.6
+    let reach = (h * 0.2 + rim).ceil().to_i32() + 1
+    let mid = x.floor().to_i32()
+    let end = foot.floor().to_i32()
+    for py: i32 in end - h.ceil().to_i32() - 3..end + 3 {
+        let up = foot - py.to_f32() - 0.5
+        let dot = up < h * 0.26
+        let half = if dot { h * 0.095 } else { m.mix(h * 0.07, h * 0.185, (up / h - 0.3) / 0.7) }
+        let low = if dot { 0.0 } else { h * 0.3 }
+        let high = if dot { h * 0.2 } else { h }
+        let along = std.f32.min(up - low, high - up)
+        for px: i32 in mid - reach..mid + reach + 1 {
+            let dx = px.to_f32() + 0.5 - x
+            let depth = std.f32.min(half - dx.abs(), along)
+            g.tint(px, py, gfx.EDGE, m.clamp01(depth + rim + 0.5))
+            let color = if dx < -half * 0.3 { 0xff6a60ff } else if dx > half * 0.45 { 0xff1810a0 } else { 0xff2820ec }
+            g.tint(px, py, color, m.clamp01(depth + 0.5))
+        }
+    }
+}
+
+fn query(mut g: gfx.Gfx, x: f32, foot: f32, h: f32) {
+    if h < 4.0 { return }
+    let w = h * 0.5
+    let thick = h * 0.17
+    let back = gfx.lettering('?', w, h, thick + 3.2)
+    let face = gfx.lettering('?', w, h, thick)
+    let left = x - w * 0.5
+    let top = foot - h
+    for py: i32 in top.floor().to_i32() - 4..foot.ceil().to_i32() + 4 {
+        for px: i32 in left.floor().to_i32() - 4..(left + w).ceil().to_i32() + 5 {
+            let fx = px.to_f32() + 0.5 - left
+            let fy = py.to_f32() + 0.5 - top
+            let under = back.cover(fx, fy)
+            if under > 0.0 {
+                g.tint(px, py, gfx.EDGE, under)
+                g.tint(px, py, gfx.mix_color(0xff80f4ff, 0xff10a0f0, (m.clamp01(fy / h) * 256.0).to_u32()), face.cover(fx, fy))
+            }
+        }
+    }
+}
+
+/// Points at a fox that is off the screen: up is ahead, down is behind.
+fn pointer(mut g: gfx.Gfx, s: sim.Game, f: sim.Fox, o: Over) {
+    let v = s.cam.view(f.at)
+    let (dx, dy) = std.f32.sin_cos(std.f32.atan2(v.x, v.z))
+    let x = 240.0 + dx * 172.0
+    let y = 135.0 - dy * 104.0
+    let ux = dx
+    let uy = -dy
+    let color = gfx.blend(0xff40e0ff, 0xff2828f0, o.aware)
+    let grow = 7.0 + o.aware * 6.0
+    let fade = m.clamp01(o.rising * 4.0)
+    let tip = (x + ux * grow, y + uy * grow)
+    let left = (x - uy * grow, y + ux * grow)
+    let right = (x + uy * grow, y - ux * grow)
+    let notch = (x + ux * grow * 0.25, y + uy * grow * 0.25)
+    g.wedge((tip.0 + ux * 3.0, tip.1 + uy * 3.0), (left.0 - uy * 3.0, left.1 + ux * 3.0), (right.0 + uy * 3.0, right.1 - ux * 3.0), 0xff000000, 0.45 * fade)
+    g.wedge(tip, left, notch, color, fade)
+    g.wedge(tip, notch, right, gfx.shade(color, 0.75), fade)
+}
+
+/// A key or pad button. Returns the x after it.
+pub fn keycap(mut g: gfx.Gfx, name: str, x: i32, y: i32, pad: bool) -> i32 {
+    let w = gfx.text_width(name, 1) + 8
+    let r: i32 = if pad { 6 } else { 2 }
+    g.panel(x - 1, y - 1, w + 2, 16, r + 1, INK, 0.8)
+    g.panel(x, y, w, 14, r, 0xff889080, 1.0)
+    g.panel(x, y, w, 12, r, PALE, 1.0)
+    let _ = g.text(name, x + 4, y + 3, 1, INK)
+    x + w
+}
+
+fn Hud.prompt(mut h: Hud, mut g: gfx.Gfx, s: sim.Game, dt: f32) {
+    let c = s.chance()
+    h.offer_t = if c.offer == h.offer { h.offer_t + dt } else { 0.0 }
+    h.offer = c.offer
+    let (word, high): (str, f32) = match c.offer {
+        .Nothing => { return }
+        .Pick => ("PICK", 0.95),
+        .Place => ("PLACE", 1.75),
+        .Drag => ("DRAG", 0.0),
+        .LetGo => ("DROP", 1.7),
+    }
+    let p = s.cam.project(c.at.add(m.v3(0.0, high, 0.0)))
+    if p.z < 0.3 { return }
+    let key = if h.pad { "Y" } else { "E" }
+    let w = gfx.text_width(word, 1) + 18
+    let x = std.num.clamp(p.x.to_i32() - w / 2, 8, 470 - w)
+    let rise = ((1.0 - m.clamp01(h.offer_t * 9.0)) * 6.0).to_i32()
+    let y = std.num.clamp(p.y.to_i32() + rise + if c.offer == .Drag { 6 } else { -16 }, 60, 214)
+    let after = keycap(mut g, key, x, y, h.pad)
+    g.label(word, after + 4, y + 3, 1, 0xffffffff)
 }
