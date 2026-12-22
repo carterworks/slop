@@ -274,6 +274,7 @@ fn Game.step_air(mut g: Game, dir: m.V3, push: f32, dt: f32) {
     g.bunny = b
     g.slide(b.vel.scale(dt))
 
+    if g.boing() { return }
     let b = g.bunny
     let floor = g.top_at(b.at, false, b.at.y - b.vel.y * dt + 0.3)
     if b.vel.y <= 0.0 && b.at.y <= floor {
@@ -290,6 +291,29 @@ fn Game.step_air(mut g: Game, dir: m.V3, push: f32, dt: f32) {
         g.burst(.Dust, b.at, 4, 0.8, 0xff607070)
         g.shake = std.f32.max(g.shake, 0.06)
     }
+}
+
+/// A bunny that drops onto a fox's head bounces off, and the fox nods off. Only high ground gives the height.
+fn Game.boing(mut g: Game) -> bool {
+    let b = g.bunny
+    if b.vel.y >= 0.0 { return false }
+    for i: u64 in 0..g.nfoxes.to_u64() {
+        let f = g.foxes[i]
+        let above = b.at.y - f.at.y
+        if f.up() && above > 1.1 && above < 1.75 && f.at.flat_dist(b.at) < 0.7 {
+            g.foxes[i].lull(50.0)
+            g.tally.naps += 1
+            g.bunny.vel.y = 5.4
+            g.bunny.air_t = 0.0
+            g.bunny.air_len = 2.0 * 5.4 / GRAVITY
+            g.shake = std.f32.max(g.shake, 0.12)
+            g.say(.Thump, f.at, 0.7)
+            g.say(.FoxYawn, f.at, 0.9)
+            g.burst(.Dust, f.at.add(m.v3(0.0, 1.7, 0.0)), 10, 1.6, 0xffe0f0ff)
+            return true
+        }
+    }
+    false
 }
 
 /// Pollen sends a calm fox to sleep. One in full chase only sneezes.
