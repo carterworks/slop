@@ -34,6 +34,7 @@ pub fn Game.step(mut g: Game, input: Input, real_dt: f32) {
     for i: u64 in 0..g.neyes.to_u64() { g.step_eye(i, dt) }
     for i: u64 in 0..g.nlasers.to_u64() { g.step_laser(i, dt) }
     g.step_shots(dt)
+    g.step_clouds(dt)
     g.step_phase(dt)
     for i: u64 in 0..g.bits.len() {
         let b = g.bits[i]

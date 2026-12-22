@@ -41,7 +41,6 @@ pub fn bunny_pose(move_: BunnyMove, t: f32) -> Pose {
         .Sneak => bunny_sneak(t),
         .Leap => play(LEAP, t),
         .Land => play(LAND, t),
-        .Puff => play(PUFF, t),
         .Thump => play(THUMP, t),
         .Throw => play(THROW, t),
         .Pick => play(PICK, t),
@@ -260,28 +259,6 @@ const LAND: [Key; 3] = [
 ]
 
 const POLLEN_PAW: Grip = Grip { at: m.V3 { x: 0.04, y: 0.225, z: 0.2 }, turn: m.V3 { x: -1.1, y: 0.0, z: -0.5 }, elbow: 0.9 }
-
-const PUFF: [Key; 6] = [
-    Key { t: 0.0, ease: .Smooth, to: STAND },
-    Key { t: 0.12, ease: .Settle, to: Stance {
-        at: m.V3 { x: 0.0, y: -0.04, z: -0.03 }, hips: m.V3 { x: -0.04, y: -0.1, z: 0.0 }, spine: m.V3 { x: -0.12, y: 0.0, z: 0.0 },
-        chest: m.V3 { x: -0.14, y: 0.0, z: 0.0 }, head: m.V3 { x: -0.12, y: 0.0, z: 0.0 },
-        ears: m.V3 { x: -0.45, y: 0.0, z: -0.12 }, tips: m.V3 { x: -0.3, y: 0.0, z: 0.0 }, hand_r: POLLEN_PAW, ..STAND
-    } },
-    Key { t: 0.18, ease: .Strike, to: Stance {
-        at: m.V3 { x: 0.0, y: -0.06, z: 0.04 }, hips: m.V3 { x: 0.2, y: -0.1, z: 0.0 }, spine: m.V3 { x: 0.14, y: 0.0, z: 0.0 },
-        chest: m.V3 { x: 0.08, y: 0.0, z: 0.0 }, head: m.V3 { x: -0.5, y: 0.0, z: 0.0 },
-        ears: m.V3 { x: -0.75, y: 0.0, z: -0.1 }, tips: m.V3 { x: -0.45, y: 0.0, z: 0.0 },
-        hand_r: Grip { at: m.V3 { x: 0.05, y: 0.25, z: 0.22 }, turn: m.V3 { x: -1.1, y: 0.0, z: -0.4 }, elbow: 0.9 }, ..STAND
-    } },
-    Key { t: 0.32, ease: .Settle, to: Stance {
-        at: m.V3 { x: 0.0, y: -0.06, z: 0.05 }, hips: m.V3 { x: 0.24, y: -0.1, z: 0.0 }, spine: m.V3 { x: 0.16, y: 0.0, z: 0.0 },
-        head: m.V3 { x: -0.55, y: 0.0, z: 0.0 }, ears: m.V3 { x: -0.3, y: 0.0, z: -0.1 }, tips: m.V3 { x: 0.1, y: 0.0, z: 0.0 },
-        hand_r: Grip { at: m.V3 { x: 0.06, y: 0.25, z: 0.25 }, turn: m.V3 { x: -0.9, y: 0.0, z: -0.2 }, elbow: 0.8 }, ..STAND
-    } },
-    Key { t: 0.4, ease: .Smooth, to: Stance { hand_r: Grip { at: m.V3 { x: 0.15, y: 0.02, z: 0.16 } }, ..STAND } },
-    Key { t: 0.5, ease: .Smooth, to: STAND },
-]
 
 const THUMP: [Key; 6] = [
     Key { t: 0.0, ease: .Smooth, to: STAND },

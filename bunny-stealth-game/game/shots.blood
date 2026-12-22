@@ -62,3 +62,33 @@ fn Game.step_pebble(mut g: Game, mut s: Flying, struck: bool) {
         g.noise(s.at, 9.0)
     }
 }
+
+pub const CLOUD_FOR: f32 = 8.0
+const CLOUD_WIDE: f32 = 1.5
+
+fn Game.step_clouds(mut g: Game, dt: f32) {
+    for i: u64 in 0..g.clouds.len() {
+        let c = g.clouds[i]
+        c.age += dt
+        if c.pouch.life > 0.0 && g.fly(mut c.pouch, dt) {
+            c.pouch.life = 0.0
+            c.age = 0.0
+            c.at = m.v3(c.pouch.at.x, g.tall_at(c.pouch.at), c.pouch.at.z)
+            g.say(.Puff, c.at, 0.8)
+            g.burst(.Dust, c.at, 6, 1.0, 0xffe0a0d0)
+        }
+        g.clouds[i] = c
+        if c.age > CLOUD_FOR { continue }
+        for k: u64 in 0..g.nfoxes.to_u64() {
+            let f = g.foxes[k]
+            if f.up() && f.mind != .Sneezing && f.tickle <= 0.0 && f.at.flat_dist(c.at) < CLOUD_WIDE && f.at.level_with(c.at) {
+                f.dazed = f.mind
+                f.aware = std.f32.min(f.aware, 0.5)
+                f.think(.Sneezing)
+                f.start(.Sneeze)
+                g.foxes[k] = f
+                g.say(.Sneeze, f.at, 1.0)
+            }
+        }
+    }
+}

@@ -1,13 +1,14 @@
 namespace cast
 
 @repr(C, u8) @derive(Copy, Eq)
-pub enum BunnyMove { Idle, Walk, Run, Crouch, Sneak, Leap, Land, Puff, Thump, Throw, Pick, Arrange, Drag, Eat, Wriggle, Caught, Give }
+pub enum BunnyMove { Idle, Walk, Run, Crouch, Sneak, Leap, Land, Thump, Throw, Pick, Arrange, Drag, Eat, Wriggle, Caught, Give }
 
 pub const EAR_TIP_R: u64 = 21
 pub const EAR_TIP_L: u64 = 22
 pub const GOGGLES: u64 = 23
 
 const GOGGLES_UP: f32 = -0.86
+const TOSS_FOR: f32 = 0.34
 const BUNNY_BALL: m.V3 = m.V3 { x: 0.0, y: -0.04, z: 0.1 }
 
 pub const BUNNY_RIG: [Joint; 24] = [
@@ -49,6 +50,16 @@ pub fn bunny_look(mut p: Pose, yaw: f32, pitch: f32) {
     p.turn[HEAD].x += pitch * 0.8
     p.turn[CHEST].y += yaw * 0.3
     p.turn[CHEST].x += pitch * 0.2
+}
+
+/// Lays an over-the-shoulder flick, `t` seconds in, onto whatever the body is doing.
+pub fn bunny_toss(mut p: Pose, t: f32) {
+    let k = hold(t, 0.0, TOSS_FOR, 0.09)
+    if k <= 0.0 { return }
+    let arm = bunny_pose(.Throw, 0.11)
+    for i: u64 in ARM_R..ARM_R + 3 { p.turn[i] = turn_mix(p.turn[i], arm.turn[i], k) }
+    p.turn[HEAD].y -= k * 0.5
+    p.turn[CHEST].y += k * 0.25
 }
 
 /// 0 rests the goggles on the forehead, 1 pulls them over the eyes.

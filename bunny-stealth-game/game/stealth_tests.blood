@@ -38,14 +38,11 @@ test "light gives the bunny away and darkness keeps it" {
     assert dark.phase == .Hidden && dark.foxes[0].mind == .Patrol
 }
 
-test "a fox lulled before it finishes its radio call raises no alarm" {
+test "a sneeze cuts off a fox's radio call before it raises the alarm" {
     let g = lawn(4.0, true)
     while g.foxes[0].mind != .Radio { g.wait(STEP, 0) }
-    g.bunny.at = g.foxes[0].at.add(m.v3(1.0, 0.0, 0.0))
-    g.bunny.yaw = WEST
-    g.press(PUFF)
-    g.wait(0.3, 0)
-    assert g.foxes[0].mind == .Dozing
+    g.clouds[0] = Cloud { at: g.foxes[0].at, age: 0.0, ..g.clouds[0] }
+    g.bunny.at = m.v3(21.5, 0.0, 4.5)
     g.wait(8.0, SNEAK)
     assert g.phase == .Hidden && g.tally.alerts == 0
 }
@@ -67,45 +64,53 @@ test "a thump draws a fox over, and it goes back to its post" {
     assert g.foxes[0].mind == .Patrol && g.foxes[0].at.flat_dist(g.foxes[0].route[0]) < 0.6
 }
 
-/// The highest point of a leap held for `hold` seconds toward whatever is drawn in the third row.
+/// Runs east holding leap for `hold` seconds, lets go, and says how high it rose and where it came down.
 priv fn leap_east(map: str, hold: f32) -> (f32, Bunny) {
     let g = lawn(4.0, false)
     g.nfoxes = 0
     g.level.set_cells(map)
-    g.bunny.at = m.v3(2.4, 0.0, 2.5)
+    g.bunny.at = m.v3(1.5, 0.0, 2.5)
     g.cam_yaw = EAST
     let top: f32 = 0.0
-    for i: u32 in 0..72 {
+    let flown = false
+    for i: u32 in 0..150 {
         g.nstings = 0
-        g.step(Input { move_y: 1.0, held: if i.to_f32() * STEP < hold { LEAP } else { 0 }, hit: if i == 0 { LEAP } else { 0 }, ..NO_INPUT }, STEP)
+        let held = if i.to_f32() * STEP < hold { LEAP } else { 0 }
+        assert held == 0 || i < 2 || g.bunny.grounded
+        g.step(Input { move_y: 1.0, held, hit: if i == 0 { LEAP } else { 0 }, ..NO_INPUT }, STEP)
         top = std.f32.max(top, g.bunny.at.y)
-        if g.bunny.grounded { break }
+        if flown && g.bunny.grounded { break }
+        flown = flown || i > 1 && !g.bunny.grounded
     }
     (top, g.bunny)
 }
 
-test "a leap starts at once, rises further while held, and never clears a hedge from the ground" {
-    let open = "............\n............\n............\n............"
+test "a leap waits for the release, winds up on the run, and only a full one gets onto a hedge" {
+    let open = "....................\n....................\n....................\n...................."
+    let hedge = "....................\n......H.............\n......H.............\n......H............."
     let (tap, _) = leap_east(open, 0.05)
-    let (full, _) = leap_east(open, 1.0)
-    assert tap > 0.9 && tap < 1.4 && full > 1.75 && full < 1.95
-    let (_, b) = leap_east("............\n............\n....h.......\n............", 0.05)
-    assert b.at.y > 0.8
-    let (_, b) = leap_east("............\n....H.......\n....H.......\n....H.......", 1.0)
-    assert b.at.x < 4.0
+    let (full, far) = leap_east(open, 0.7)
+    assert tap > 0.8 && tap < 1.2 && full > 2.1 && far.at.x > 10.0
+    let (_, b) = leap_east(hedge, 0.05)
+    assert b.at.x < 6.0
+    let (_, b) = leap_east(hedge, 0.6)
+    assert b.at.x > 6.0
 }
 
-test "two puffs put a charging fox to sleep, whichever way the bunny faces" {
-    let g = lawn(2.4, true)
+test "lavender dropped on the run makes the fox behind sneeze, then it comes on again" {
+    let g = lawn(4.0, true)
     g.wait(0.1, 0)
     g.alarm()
-    g.bunny.yaw = EAST
-    g.press(PUFF)
-    g.wait(0.6, 0)
-    assert g.foxes[0].mind == .Sneezing
-    g.press(PUFF)
-    g.wait(0.6, 0)
-    assert g.foxes[0].mind == .Dozing && g.tally.nets == 0
+    let sneezed = false
+    for i: u32 in 0..90 {
+        g.nstings = 0
+        g.cam_yaw = EAST
+        g.step(Input { move_y: 1.0, held: if i == 20 { PUFF } else { 0 }, ..NO_INPUT }, STEP)
+        sneezed = sneezed || g.foxes[0].mind == .Sneezing
+    }
+    assert sneezed && g.tally.naps == 0
+    g.wait(1.5, 0)
+    assert g.foxes[0].mind == .Chase
 }
 
 test "a fox that smells a sandwich eats it and nods off" {
@@ -126,21 +131,22 @@ test "a net wears the bunny down until it is caught" {
     assert g.ending == .Caught && g.tally.nets == 3
 }
 
-/// Hops at a fox that has its back turned, from ground `rise` quarter metres above it.
-priv fn hop_at_fox(rise: u8) -> Game {
-    let g = lawn(3.0, false)
+/// Leaps at a fox that has its back turned, from `gap` metres away and `rise` quarter metres above it.
+priv fn pounce(rise: u8, gap: f32, hold: u64) -> u32 {
+    let g = lawn(gap, false)
     g.foxes[0].post_yaw = WEST
     g.foxes[0].yaw = WEST
     for z: u64 in 1..5 { for x: u64 in 4..23 { g.level.rise[z * 64 + x] = rise } }
-    g.spawn(6.0, 2.0, WEST)
-    for i: u64 in 0..90 {
+    g.spawn(2.0 + gap, 2.0, WEST)
+    for i: u64 in 0..100 {
         g.nstings = 0
-        g.step(Input { move_y: 1.0, held: LEAP, hit: if i == 0 { LEAP } else { 0 }, ..NO_INPUT }, STEP)
+        g.step(Input { move_y: if i < hold { 0.0 } else { 1.0 }, held: if i < hold { LEAP } else { 0 }, hit: if i == 0 { LEAP } else { 0 }, ..NO_INPUT }, STEP)
     }
-    g
+    g.tally.naps
 }
 
-test "a bunny can only bounce a fox to sleep from higher ground" {
-    assert hop_at_fox(5).tally.naps == 1
-    assert hop_at_fox(0).tally.naps == 0
+test "a pounce on a fox's head takes a wind-up or higher ground" {
+    assert pounce(0, 5.0, 40) == 1
+    assert pounce(5, 4.0, 3) == 1
+    assert pounce(0, 2.5, 3) == 0
 }

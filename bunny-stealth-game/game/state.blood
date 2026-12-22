@@ -42,10 +42,14 @@ pub struct Bunny {
     pub crouch_latch: bool
     pub goggles: bool
     pub aiming: bool
-    /// Time left in which a leap pressed early still counts, and in which one pressed late does.
+    /// Above 0 while a leap is being wound up, and 1 when it can go no further.
+    pub charge: f32
+    /// Time left in which a leap released early still counts, and in which one released late does.
     pub hop_t: f32
+    pub hop_charge: f32
     pub edge_t: f32
-    pub leaping: bool
+    /// Time since the last pouch went over the shoulder.
+    pub toss_t: f32
     pub pluck: f32
     pub light: f32
     pub noise: f32
@@ -91,6 +95,9 @@ pub struct Fox {
     pub post_yaw: f32
     pub shown: m.V3
     pub nap: f32
+    /// What it was doing before it sneezed, and how long until lavender can make it sneeze again.
+    pub dazed: Mind
+    pub tickle: f32
     pub found: bool
     pub look: f32
 }
@@ -129,8 +136,12 @@ pub struct Bait { pub at: m.V3, pub life: f32 }
 @repr(C) @derive(Copy)
 pub struct Flying { pub at: m.V3, pub vel: m.V3, pub life: f32 }
 
+/// A pouch of lavender: it flies while `pouch.life` lasts, then hangs over `at` as a cloud.
+@repr(C) @derive(Copy)
+pub struct Cloud { pub pouch: Flying, pub at: m.V3, pub age: f32 }
+
 @repr(C, u8) @derive(Copy, Eq)
-pub enum Speck { Dust, Petal, Spark, Glass, Pollen, Ring }
+pub enum Speck { Dust, Petal, Spark, Glass, Ring }
 
 @repr(C) @derive(Copy)
 pub struct Bit { pub kind: Speck, pub at: m.V3, pub vel: m.V3, pub age: f32, pub span: f32, pub color: u32 }
@@ -163,6 +174,8 @@ pub struct Game {
     pub nlasers: u32
     pub shots: [Flying; 16]
     pub baits: [Bait; 4]
+    pub clouds: [Cloud; 8]
+    pub next_cloud: u32
     pub bits: [Bit; 96]
     pub next_bit: u32
     pub petals: [Petal; 48]
@@ -204,7 +217,7 @@ pub struct Game {
 const BUNNY0: Bunny = Bunny {
     at: m.ZERO, vel: m.ZERO, yaw: 0.0,
     grounded: true, low: false, crouch_latch: false, goggles: false, aiming: false,
-    hop_t: 0.0, edge_t: 0.0, leaping: false, pluck: 100.0, light: 0.0, noise: 0.0, stride: 0.0, speed: 0.0,
+    hop_t: 0.0, hop_charge: 0.0, edge_t: 0.0, toss_t: 9.0, charge: 0.0, pluck: 100.0, light: 0.0, noise: 0.0, stride: 0.0, speed: 0.0,
     act: .Idle, act_t: 0.0, air_t: 0.0, air_len: 1.0, netted_t: 9.0,
     drag: -1, sandwiches: 1, pebbles: 4, petal_gap: 0.0, carried: [false; 5],
 }
@@ -214,7 +227,7 @@ pub const FOX0: Fox = Fox {
     goal: m.ZERO, step_to: m.ZERO, plan_t: 0.0,
     route: [m.ZERO; 8], stops: 0, stop: 0, rest: 0.0,
     act: .Idle, act_t: 0.0, cycle: 0.0, speed: 0.0, reload: 0.0,
-    trail: -1, bait: -1, post_yaw: 0.0, shown: m.ZERO, nap: 0.0, found: false, look: 0.0,
+    trail: -1, bait: -1, post_yaw: 0.0, shown: m.ZERO, nap: 0.0, dazed: .Patrol, tickle: 0.0, found: false, look: 0.0,
 }
 
 const BLOOM0: Bloom = Bloom { at: m.ZERO, color: 0, taken: true }
@@ -239,6 +252,7 @@ pub const BLANK: Game = Game {
     eyes: [EYE0; 8], neyes: 0,
     lasers: [LASER0; 16], nlasers: 0,
     shots: [SHOT0; 16], baits: [Bait { at: m.ZERO, life: 0.0 }; 4],
+    clouds: [Cloud { pouch: SHOT0, at: m.ZERO, age: 99.0 }; 8], next_cloud: 0,
     bits: [BIT0; 96], next_bit: 0,
     petals: [PETAL0; 48], npetals: 0,
     stings: [STING0; 32], nstings: 0,

@@ -7,12 +7,14 @@ const STRIDE_UP: f32 = 0.3
 const RUN: f32 = 5.0
 const CREEP: f32 = 1.75
 const HAUL: f32 = 1.5
-/// A held leap rises 1.9 m, which with the ledge a bunny can scramble over stays just under a hedge.
-const LEAP_UP: f32 = 8.72
-const LEAP_PULL: f32 = 20.0
-const LEDGE: f32 = 0.4
-const GLIDE: f32 = 5.4
-const PUFF_REACH: f32 = 2.8
+/// A tap rises 0.9 m. A full charge rises 2.35 m, enough to scramble onto a hedge but not a wall.
+const LEAP_LOW: f32 = 6.0
+const LEAP_HIGH: f32 = 9.7
+const WIND_UP: f32 = 0.6
+pub const LEAP_PULL: f32 = 20.0
+pub const LEDGE: f32 = 0.4
+pub const GLIDE: f32 = 5.4
+const TOSS_EVERY: f32 = 0.7
 
 pub fn Bunny.height(b: Bunny) -> f32 { if b.low { 0.8 } else { 1.05 } }
 pub fn Bunny.chest(b: Bunny) -> m.V3 { b.at.add(m.v3(0.0, b.height() * 0.6, 0.0)) }
@@ -75,7 +77,6 @@ fn Bunny.start(mut b: Bunny, act: cast.BunnyMove) {
 
 fn busy_for(act: cast.BunnyMove) -> f32 {
     match act {
-        .Puff => 0.5,
         .Give => 0.6,
         .Thump => 0.5,
         .Throw => 0.35,
@@ -95,12 +96,19 @@ fn Bunny.free(b: Bunny) -> bool { !b.busy() || b.act == .Land }
 
 pub fn Game.step_bunny(mut g: Game, input: Input, dt: f32) {
     let b = g.bunny
-    let breath = b.act == .Puff && b.act_t < 0.14 && b.act_t + dt >= 0.14
     let offered = b.act == .Give && b.act_t < 0.35 && b.act_t + dt >= 0.35
     b.act_t += dt
     b.netted_t += dt
     b.noise = m.toward(b.noise, 0.0, dt * 9.0)
-    b.hop_t = if input.hit & LEAP != 0 { 0.14 } else { b.hop_t - dt }
+    b.toss_t += dt
+    b.hop_t -= dt
+    if input.hit & LEAP != 0 || b.charge > 0.0 && input.held & LEAP != 0 {
+        b.charge = std.f32.min(b.charge + dt / WIND_UP, 1.0)
+    } else if b.charge > 0.0 {
+        b.hop_t = 0.14
+        b.hop_charge = b.charge
+        b.charge = 0.0
+    }
     b.edge_t = if b.grounded { 0.1 } else { b.edge_t - dt }
 
     if input.hit & CROUCH != 0 { b.crouch_latch = !b.crouch_latch }
@@ -121,10 +129,9 @@ pub fn Game.step_bunny(mut g: Game, input: Input, dt: f32) {
     g.bunny = b
 
     if b.hop_t > 0.0 && b.edge_t > 0.0 && b.free() && b.drag < 0 && !cramped { g.leap(dir, push) }
-    if g.bunny.grounded { g.step_ground(input, dir, push, dt) } else { g.step_air(input, dir, push, dt) }
+    if g.bunny.grounded { g.step_ground(input, dir, push, dt) } else { g.step_air(dir, push, dt) }
     g.step_touch(input)
-    if breath { g.breathe_out() }
-    if g.bunny.act == .Puff && g.bunny.act_t >= 0.14 && g.bunny.act_t < 0.45 { g.puff() }
+    if input.held & PUFF != 0 && g.bunny.toss_t > TOSS_EVERY && g.bunny.drag < 0 && g.bunny.free() { g.toss() }
     if offered { g.give() }
 
     let b = g.bunny
@@ -169,15 +176,7 @@ fn Game.step_ground(mut g: Game, input: Input, dir: m.V3, push: f32, dt: f32) {
     g.bunny = b
     if !free { return }
 
-    if input.hit & PUFF != 0 && b.drag < 0 {
-        let target = g.puff_target()
-        g.bunny.start(.Puff)
-        if target is .Some(i) {
-            let to = m.v3(g.foxes[i].at.x - b.at.x, 0.0, g.foxes[i].at.z - b.at.z)
-            g.bunny.yaw = m.yaw_of(to)
-            g.bunny.vel = to.norm().scale(std.f32.max(to.len() - 1.3, 0.0) * 5.0)
-        }
-    } else if input.hit & THUMP != 0 && b.drag < 0 {
+    if input.hit & THUMP != 0 && b.drag < 0 {
         g.bunny.start(.Thump)
         g.say(.Thump, b.at, 1.0)
         g.noise(b.at, 9.0)
@@ -256,38 +255,41 @@ fn Game.drop_petal(mut g: Game) {
     g.npetals += 1
 }
 
+/// How a leap wound up to `charge` sets off along `dir`, which is as long as the stick is pushed.
+pub fn leap_velocity(b: Bunny, dir: m.V3, charge: f32) -> m.V3 {
+    let pace = std.f32.max(b.speed, m.mix(GLIDE, 6.8, charge))
+    dir.scale(pace).add(m.v3(0.0, m.mix(LEAP_LOW, LEAP_HIGH, charge), 0.0))
+}
+
 fn Game.leap(mut g: Game, dir: m.V3, push: f32) {
     let b = g.bunny
     if push > 0.1 { b.yaw = m.yaw_of(dir) }
-    let pace = std.f32.max(m.v3(b.vel.x, 0.0, b.vel.z).len(), GLIDE) * push
-    b.vel = dir.scale(pace).add(m.v3(0.0, LEAP_UP, 0.0))
+    b.vel = leap_velocity(b, dir.scale(push), b.hop_charge)
     b.grounded = false
     b.low = false
-    b.leaping = true
     b.hop_t = 0.0
     b.edge_t = 0.0
     b.air_t = 0.0
-    b.air_len = 2.0 * LEAP_UP / LEAP_PULL
+    b.air_len = 2.0 * b.vel.y / LEAP_PULL
     b.start(.Leap)
     g.bunny = b
     g.say(.Leap, b.at, 0.6)
     g.burst(.Dust, b.at, 5, 1.0, 0xff607070)
 }
 
-/// Letting go early cuts a leap short.
-fn Game.step_air(mut g: Game, input: Input, dir: m.V3, push: f32, dt: f32) {
+fn Game.step_air(mut g: Game, dir: m.V3, push: f32, dt: f32) {
     let b = g.bunny
     b.air_t += dt
     let grip = if push > 0.1 { 5.0f32 } else { 1.5 }
-    b.vel.x = m.damp(b.vel.x, dir.x * push * GLIDE, grip, dt)
-    b.vel.z = m.damp(b.vel.z, dir.z * push * GLIDE, grip, dt)
-    if input.held & LEAP == 0 && b.vel.y > 0.0 && b.leaping { b.vel.y -= LEAP_PULL * 1.6 * dt }
+    let pace = std.f32.max(m.v3(b.vel.x, 0.0, b.vel.z).len(), GLIDE) * push
+    b.vel.x = m.damp(b.vel.x, dir.x * pace, grip, dt)
+    b.vel.z = m.damp(b.vel.z, dir.z * pace, grip, dt)
     b.vel.y -= LEAP_PULL * dt
     b.at.y += b.vel.y * dt
     g.bunny = b
     g.slide(b.vel.scale(dt))
 
-    if g.boing(input.held & LEAP != 0) { return }
+    if g.boing() { return }
     let b = g.bunny
     let floor = g.top_at(b.at, false, b.at.y - b.vel.y * dt + LEDGE)
     if b.vel.y <= 0.0 && b.at.y <= floor {
@@ -306,19 +308,18 @@ fn Game.step_air(mut g: Game, input: Input, dir: m.V3, push: f32, dt: f32) {
     }
 }
 
-/// A bunny that drops onto a fox's head bounces off, and the fox nods off. Only a leap from higher
-/// ground falls fast enough.
-fn Game.boing(mut g: Game, high: bool) -> bool {
+/// A bunny that drops onto a fox's head bounces off, and the fox nods off. It takes a
+/// good wind-up or higher ground to come down fast enough.
+fn Game.boing(mut g: Game) -> bool {
     let b = g.bunny
-    if b.vel.y > -6.2 { return false }
+    if b.vel.y > -4.2 { return false }
     for i: u64 in 0..g.nfoxes.to_u64() {
         let f = g.foxes[i]
         let above = b.at.y - f.at.y
         if f.up() && above > 1.1 && above < 1.75 && f.at.flat_dist(b.at) < 0.7 {
             g.foxes[i].lull(50.0)
             g.tally.naps += 1
-            g.bunny.vel.y = if high { 7.6 } else { 5.4 }
-            g.bunny.leaping = false
+            g.bunny.vel.y = 7.0
             g.bunny.air_t = 0.0
             g.bunny.air_len = 2.0 * g.bunny.vel.y / LEAP_PULL
             g.shake = std.f32.max(g.shake, 0.12)
@@ -331,61 +332,17 @@ fn Game.boing(mut g: Game, high: bool) -> bool {
     false
 }
 
-/// The nearest fox a puff would reach. The bunny turns to it, so the player need not line it up.
-pub fn Game.puff_target(g: Game) -> Option<u64> {
+/// Flips a pouch of lavender over the shoulder, to burst on the ground behind.
+fn Game.toss(mut g: Game) {
     let b = g.bunny
-    let best: Option<u64> = .None
-    let near = PUFF_REACH
-    if !b.grounded || !b.free() || b.drag >= 0 { return best }
-    for i: u64 in 0..g.nfoxes.to_u64() {
-        let f = g.foxes[i]
-        let d = f.at.flat_dist(b.at)
-        if f.up() && d < near && (f.at.y - b.at.y).abs() < 1.6 && g.level.clear(b.chest(), f.at.add(m.UP)) {
-            near = d
-            best = .Some(i)
-        }
-    }
-    best
-}
-
-fn Game.breathe_out(mut g: Game) {
-    let b = g.bunny
-    let ahead = m.heading(b.yaw)
-    let from = b.at.add(ahead.scale(0.4)).add(m.v3(0.0, 0.95, 0.0))
-    g.say(.Puff, b.at, 0.9)
-    for _: u64 in 0..18 {
-        let vel = ahead.scale(g.rng.span(1.2, 4.6)).add(m.v3(g.rng.span(-0.8, 0.8), g.rng.span(0.3, 1.2), g.rng.span(-0.8, 0.8)))
-        let span = g.rng.span(0.6, 1.2)
-        g.emit(Bit { kind: .Pollen, at: from, vel, age: 0.0, span, color: 0xffe0a0d0 })
-    }
-}
-
-/// Pollen sends a calm or sneezing fox to sleep. One in full chase sneezes first.
-fn Game.puff(mut g: Game) {
-    let b = g.bunny
-    let ahead = m.heading(b.yaw)
-    for i: u64 in 0..g.nfoxes.to_u64() {
-        let f = g.foxes[i]
-        let d = f.at.sub(b.at)
-        let dist = f.at.flat_dist(b.at)
-        let fresh = f.mind != .Sneezing || f.t > 0.4
-        if f.up() && fresh && dist < PUFF_REACH + 0.2 && d.y.abs() < 1.6 && d.x * ahead.x + d.z * ahead.z > dist * 0.3
-            && g.level.clear(b.chest(), f.at.add(m.UP)) {
-            if f.mind == .Chase {
-                f.mind = .Sneezing
-                f.act = .Sneeze
-                g.say(.Sneeze, f.at, 1.0)
-            } else {
-                f.lull(50.0)
-                g.tally.naps += 1
-                g.say(.FoxYawn, f.at, 0.9)
-                g.say(.LieDown, f.at, 0.6)
-            }
-            f.t = 0.0
-            f.act_t = 0.0
-            g.foxes[i] = f
-        }
-    }
+    let behind = m.heading(b.yaw + std.f32.PI)
+    let vel = behind.scale(1.9).add(m.v3(b.vel.x * 0.25, 2.6, b.vel.z * 0.25))
+    let shoulder = m.heading(b.yaw + std.f32.PI * 0.5).scale(0.22)
+    let pouch = Flying { at: b.at.add(shoulder).add(behind.scale(0.2)).add(m.v3(0.0, b.height(), 0.0)), vel, life: 3.0 }
+    g.clouds[g.next_cloud.to_u64()] = Cloud { pouch, at: b.at, age: 99.0 }
+    g.next_cloud = (g.next_cloud + 1) % 8
+    g.bunny.toss_t = 0.0
+    g.say(.Throw, b.at, 0.35)
 }
 
 fn Game.give(mut g: Game) {

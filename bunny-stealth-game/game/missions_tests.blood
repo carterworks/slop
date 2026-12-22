@@ -114,8 +114,8 @@ priv fn Game.dash(mut g: Game) -> Input {
     let crawl = g.level.cell_at(aim) == .Burrow || g.level.cell_at(me) == .Burrow
     let hop = g.tall_at(aim) > me.y + 0.3 && !crawl
     let tick = (g.time * 6.0).to_u64() % 2 == 0
-    let held = (if crawl { SNEAK } else { 0 }) | (if hop && tick { LEAP } else { 0 }) | if tick { ACT } else { 0 }
-    Input { move_x: d.x, move_y: d.z, held, hit: held & (LEAP | ACT), ..NO_INPUT }
+    let held = (if crawl { SNEAK } else { 0 }) | (if hop && g.bunny.charge < 0.4 { LEAP } else { 0 }) | if tick { ACT } else { 0 }
+    Input { move_x: d.x, move_y: d.z, held, hit: held & (ACT | if g.bunny.charge > 0.0 { 0 } else { LEAP }), ..NO_INPUT }
 }
 
 test "a bunny that never tires can rush every mission to its end" {

@@ -15,8 +15,8 @@ const SCENES = ["title", "select", "play", "paused", "caught", "results"]
 const PHASES = ["hidden", "caution", "evade", "alert"]
 const MINDS = ["patrol", "curious", "investigate", "search", "startled", "radio", "chase", "sneezing", "munching", "dozing", "asleep", "waking"]
 const FIELDS = ["scene", "mission", "ending", "phase", "x", "y", "z", "yaw", "camYaw", "camPitch", "speed", "pluck", "light", "aware", "foxAway", "foxMind", "grounded", "low", "busy", "sandwiches", "pebbles", "carried", "placed"]
-/// A press that never got its sound did nothing, which is worth knowing about the controls.
-const PRESSES = { 1: ["leap", ["Leap"]], 4: ["act", ["PickFlower", "PlaceFlower", "Drag"]], 8: ["puff", ["Puff"]], 32: ["thump", ["Thump"]], 128: ["eat", ["Eat"]], 512: ["give", ["GiveSandwich"]] }
+/// A press (for a leap, a release) that never got its sound did nothing, which is worth knowing about the controls.
+const PRESSES = { 1: ["leap", ["Leap"]], 4: ["act", ["PickFlower", "PlaceFlower", "Drag"]], 8: ["lavender", ["Throw"]], 32: ["thump", ["Thump"]], 128: ["eat", ["Eat"]], 512: ["give", ["GiveSandwich"]] }
 const TOLD = new Set(["Spotted", "NetCatch", "LaserTrip", "CameraLock", "FoxYawn", "Sneeze", "LampBreak", "PickFlower", "PlaceFlower", "ExitOpen", "Eat", "GiveSandwich", "Caught", "Rank", "Thump", "Throw", "AllClear"])
 const PATIENCE = 0.6
 
@@ -71,7 +71,8 @@ export function timeline(folder) {
       for (const cue of heard) if (TOLD.has(cue)) say(t, `${cue}  ${where(now)}  ${fox}`)
       if (was.scene === 2) {
         for (const [bit, [name, sounds]] of Object.entries(PRESSES)) {
-          if (m.held & ~held & bit) {
+          const from = name === "leap" ? held & ~m.held : m.held & ~held
+          if (from & bit) {
             presses[name] ??= { pressed: 0, ignored: 0 }
             presses[name].pressed++
             waiting.push({ name, sounds, until: t + PATIENCE, at: t, now, fox })
@@ -90,7 +91,7 @@ export function timeline(folder) {
       else if (t > w.until || now.scene !== 2) {
         waiting.splice(i, 1)
         presses[w.name].ignored++
-        say(w.at, `${w.name} pressed, nothing happened  ${where(w.now)}${w.now.grounded ? "" : "  in the air"}${w.now.busy ? "  busy" : ""}  ${w.fox}`)
+        say(w.at, `${w.name} tried, nothing happened  ${where(w.now)}${w.now.grounded ? "" : "  in the air"}${w.now.busy ? "  busy" : ""}  ${w.fox}`)
       }
     }
     held = m.held
@@ -100,7 +101,7 @@ export function timeline(folder) {
   lines.push("")
   lines.push(`${clock(last)} long, ${frames} frames, ${slow} of them slower than 30 a second`)
   for (const [mission, time] of Object.entries(spent)) lines.push(`mission ${Number(mission) + 1}: played ${clock(time)}`)
-  for (const [name, p] of Object.entries(presses)) lines.push(`${name}: pressed ${p.pressed}, ignored ${p.ignored}`)
+  for (const [name, p] of Object.entries(presses)) lines.push(`${name}: ${p.pressed}, ignored ${p.ignored}`)
   return lines
 }
 

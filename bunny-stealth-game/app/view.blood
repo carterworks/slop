@@ -32,8 +32,8 @@ const SHELF: [str; 23] = [
     "lamp-flood|on|off",
 ]
 
-const BUNNY_MOVES: [cast.BunnyMove; 17] = [
-    .Idle, .Walk, .Run, .Crouch, .Sneak, .Leap, .Land, .Puff,
+const BUNNY_MOVES: [cast.BunnyMove; 16] = [
+    .Idle, .Walk, .Run, .Crouch, .Sneak, .Leap, .Land,
     .Thump, .Throw, .Pick, .Arrange, .Drag, .Eat, .Wriggle, .Caught, .Give,
 ]
 
@@ -42,7 +42,7 @@ const FOX_MOVES: [cast.FoxMove; 14] = [
     .Munch, .Sneeze,
 ]
 
-const THINGS: [scene.Thing; 7] = [.Flower, .Vase, .Sandwich, .SpyCam, .Emitter, .Pebble, .Exit]
+const THINGS: [scene.Thing; 8] = [.Flower, .Vase, .Sandwich, .SpyCam, .Emitter, .Pebble, .Pouch, .Exit]
 
 const LAMPS: [lv.LampKind; 4] = [.Post, .Wall, .Hanging, .Flood]
 

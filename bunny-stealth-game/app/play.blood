@@ -147,6 +147,7 @@ fn App.draw_bunny(mut a: App) {
     let pose = a.stage.bunny
     cast.bunny_goggles(mut pose, a.stage.visor)
     if !b.busy() && b.grounded { cast.bunny_ears(mut pose, a.stage.ears) }
+    cast.bunny_toss(mut pose, b.toss_t)
     if b.aiming { cast.bunny_look(mut pose, 0.0, m.clamp(a.game.cam_pitch - 0.4, -0.5, 0.5)) }
     let bones = cast.bunny_bones(pose, m.move_to(b.at).ry(b.yaw))
     let lit = a.light_on(b.chest())
@@ -215,6 +216,11 @@ fn App.draw_things(mut a: App) {
     for i: u64 in 0..a.game.shots.len() {
         let s = a.game.shots[i]
         if s.life > 0.0 { a.kit.show(mut a.gfx, .Pebble, m.move_to(s.at), 0, gfx.FULL_LIGHT) }
+    }
+    for c in a.game.clouds {
+        let bag = c.pouch
+        if bag.life > 0.0 { a.kit.show(mut a.gfx, .Pouch, m.move_to(bag.at).rx(bag.life * -9.0), 0, a.light_on(bag.at)) }
+        else if c.age < sim.CLOUD_FOR { a.kit.show(mut a.gfx, .Pouch, m.move_to(c.at).rx(1.4), 0, a.light_on(c.at.add(m.v3(0.0, 0.3, 0.0)))) }
     }
 }
 

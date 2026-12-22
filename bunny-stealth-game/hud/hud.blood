@@ -294,9 +294,6 @@ pub fn keycap(mut g: gfx.Gfx, name: str, x: i32, y: i32, pad: bool) -> i32 {
 }
 
 fn Hud.prompt(mut h: Hud, mut g: gfx.Gfx, s: sim.Game, dt: f32) {
-    if s.puff_target() is .Some(i) {
-        h.card(mut g, s.cam.project(s.foxes[i].at.add(m.v3(0.0, 0.9, 0.0))), if h.pad { "X" } else { "F" }, "PUFF", 0)
-    }
     let c = s.chance()
     h.offer_t = if c.offer == h.offer { h.offer_t + dt } else { 0.0 }
     h.offer = c.offer

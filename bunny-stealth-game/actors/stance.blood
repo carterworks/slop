@@ -269,7 +269,7 @@ fn lowest_ball(bones: [m.Xf; 24], ball: m.V3) -> f32 {
 test "someone is always standing on the ground" {
     for i: u64 in 0..20 {
         let t = i.to_f32() / 20.0
-        for move_ in [BunnyMove.Idle, .Walk, .Crouch, .Sneak, .Land, .Puff, .Thump, .Throw, .Pick, .Arrange, .Drag, .Eat, .Give] {
+        for move_ in [BunnyMove.Idle, .Walk, .Crouch, .Sneak, .Land, .Thump, .Throw, .Pick, .Arrange, .Drag, .Eat, .Give] {
             assert (lowest_ball(bunny_bones(bunny_pose(move_, t), m.IDENT), BUNNY_BALL) - 0.025).abs() < 0.03
         }
         for move_ in [FoxMove.Idle, .Walk, .Look, .Ready, .Swing, .Radio, .Sneeze] {

@@ -49,12 +49,12 @@ const NIGHT_INK: u32 = 0xff0a0806
 const RANKS: str = "-DCBAS"
 
 const KEYS: [(str, str); 12] = [
-    ("WASD", "MOVE"), ("SHIFT", "SNEAK"), ("C", "CROUCH"), ("SPACE", "LEAP"), ("E", "ACT"), ("F", "PUFF"),
+    ("WASD", "MOVE"), ("SHIFT", "SNEAK"), ("C", "CROUCH"), ("SPACE", "LEAP"), ("E", "ACT"), ("F", "LAVENDER"),
     ("RMB", "AIM"), ("Q", "THUMP"), ("V", "GOGGLES"), ("R", "EAT"), ("G", "GIVE"), ("M", "MUTE"),
 ]
 
 const BUTTONS: [(str, str); 12] = [
-    ("LS", "MOVE"), ("LT", "SNEAK"), ("B", "CROUCH"), ("A", "LEAP"), ("Y", "ACT"), ("X", "PUFF"),
+    ("LS", "MOVE"), ("LT", "SNEAK"), ("B", "CROUCH"), ("A", "LEAP"), ("Y", "ACT"), ("X", "LAVENDER"),
     ("RT", "AIM"), ("LB", "THUMP"), ("RB", "GOGGLES"), ("UP", "EAT"), ("DOWN", "GIVE"), ("RS", "LOOK"),
 ]
 
@@ -159,6 +159,7 @@ fn App.open(mut a: App, scene: Scene) {
         }
         .Play => a.stage_mission(a.desk.mission),
         .Pause => {
+            a.game.bunny.charge = 0.0
             a.game.say(.MenuPick, a.game.bunny.at, 0.6)
         }
         .Over => {}

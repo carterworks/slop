@@ -155,6 +155,7 @@ pub fn Game.step_fox(mut g: Game, i: u64, dt: f32) {
     let f = g.foxes[i]
     f.t += dt
     f.act_t += dt
+    f.tickle -= dt
     if g.bunny.drag != i.to_i32() { f.at.y = m.toward(f.at.y, g.level.ground_at(f.at), dt * 3.0) }
     if !f.up() {
         g.step_sleeper(i, mut f, dt)
@@ -232,7 +233,10 @@ pub fn Game.step_fox(mut g: Game, i: u64, dt: f32) {
         }
         .Sneezing => {
             Game.halt(mut f, dt)
-            if f.t > 2.8 { if g.phase == .Alert { f.think(.Chase) } else { f.think(.Search) } }
+            if f.t > 1.2 {
+                f.tickle = 3.0
+                f.think(if g.phase == .Alert { .Chase } else if f.dazed == .Patrol { .Patrol } else { .Search })
+            }
         }
         .Chase => g.chase(mut f, dt),
         _ => {}
@@ -372,6 +376,9 @@ fn Game.give_up(mut g: Game, mut f: Fox) {
     }
 }
 
+/// A net on a pole reaches up onto a hedge, but passes under a bunny in the air.
+fn Bunny.in_reach(b: Bunny, f: Fox) -> bool { b.at.level_with(f.at) || b.grounded && b.at.y > f.at.y && b.at.y < f.at.y + 2.6 }
+
 fn Game.chase(mut g: Game, mut f: Fox, dt: f32) {
     let b = g.bunny
     if g.phase != .Alert {
@@ -383,7 +390,7 @@ fn Game.chase(mut g: Game, mut f: Fox, dt: f32) {
         Game.halt(mut f, dt)
         if f.act_t - dt < 0.28 && f.act_t >= 0.28 {
             let gap = f.at.flat_dist(b.at)
-            if gap < NET_REACH && b.at.level_with(f.at) && (gap < 0.6 || off_axis(f.at, f.yaw, b.at) < 0.5) { g.net(f.at) }
+            if gap < NET_REACH && b.in_reach(f) && (gap < 0.6 || off_axis(f.at, f.yaw, b.at) < 0.5) { g.net(f.at) }
         } else if f.act_t < 0.16 {
             f.turn_to(b.at, 9.0, dt)
         }
@@ -392,7 +399,7 @@ fn Game.chase(mut g: Game, mut f: Fox, dt: f32) {
     if f.sees && g.ending == .Playing {
         g.last_seen = b.at
         g.any_sees = true
-        if f.at.flat_dist(b.at) < NET_REACH && b.at.level_with(f.at) && f.reload <= 0.0 && off_axis(f.at, f.yaw, b.at) < 0.6 {
+        if f.at.flat_dist(b.at) < NET_REACH && b.in_reach(f) && f.reload <= 0.0 && off_axis(f.at, f.yaw, b.at) < 0.6 {
             f.start(.Swing)
             f.reload = 1.5
             g.say(.NetSwing, f.at, 0.9)
