@@ -1,9 +1,11 @@
 export const W = 480
 export const H = 270
 
-export async function load(url = "bunny.wasm") {
+/// `watch` may stand between the page and the game: it gets the exports and the module's bytes.
+export async function load(url = "bunny.wasm", watch = (blood) => blood) {
   const bytes = typeof url === "string" ? await (await fetch(url)).arrayBuffer() : url
-  return boot(await WebAssembly.instantiate(bytes, {}).then((r) => r.instance.exports))
+  const { instance } = await WebAssembly.instantiate(bytes, {})
+  return boot(await watch(instance.exports, bytes))
 }
 
 export function boot(blood) {

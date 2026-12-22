@@ -26,10 +26,10 @@ pub struct Input {
 
 pub const NO_INPUT: Input = Input { move_x: 0.0, move_y: 0.0, look_x: 0.0, look_y: 0.0, zoom: 0.0, held: 0, hit: 0, freed: 0 }
 
-@repr(C, u8) @derive(Copy, Eq)
+@repr(C, u8) @derive(Copy, Eq, std.EnumTag)
 pub enum Phase { Hidden, Caution, Evade, Alert }
 
-@repr(C, u8) @derive(Copy, Eq)
+@repr(C, u8) @derive(Copy, Eq, std.EnumTag)
 pub enum Ending { Playing, Won, Caught }
 
 @repr(C) @derive(Copy)
@@ -63,7 +63,7 @@ pub struct Bunny {
     pub carried: [bool; 5]
 }
 
-@repr(C, u8) @derive(Copy, Eq)
+@repr(C, u8) @derive(Copy, Eq, std.EnumTag)
 pub enum Mind { Patrol, Curious, Investigate, Search, Startled, Radio, Chase, Sneezing, Munching, Dozing, Asleep, Waking }
 
 @repr(C) @derive(Copy)

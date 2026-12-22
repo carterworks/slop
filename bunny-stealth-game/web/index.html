@@ -26,7 +26,9 @@
 
   const canvas = document.querySelector("canvas")
   const screen = canvas.getContext("2d", { alpha: false })
-  const { blood, app } = await load()
+  const playtest = new URLSearchParams(location.search).has("playtest") ? await import("./playtest.js") : null
+  const { blood, app } = await load("bunny.wasm", playtest?.watch)
+  playtest?.listen(blood, app)
 
   const SOUNDS = 32
   const soundsAt = blood.blood_alloc(SOUNDS * 16, 16) >>> 0

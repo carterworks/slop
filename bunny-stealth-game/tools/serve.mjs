@@ -4,9 +4,8 @@ import { extname, join, normalize } from "node:path"
 
 const root = new URL("../web/", import.meta.url).pathname
 const types = { ".html": "text/html", ".js": "text/javascript", ".wasm": "application/wasm", ".png": "image/png" }
-const port = Number(process.argv[2] ?? 8130)
 
-createServer(async (req, res) => {
+export async function serveFile(req, res) {
   const path = normalize(decodeURIComponent(new URL(req.url, "http://x").pathname))
   const file = path.endsWith("/") ? `${path}index.html` : path
   try {
@@ -15,4 +14,9 @@ createServer(async (req, res) => {
   } catch {
     res.writeHead(404).end()
   }
-}).listen(port, () => console.log(`http://localhost:${port}/`))
+}
+
+if (import.meta.main) {
+  const port = Number(process.argv[2] ?? 8130)
+  createServer(serveFile).listen(port, () => console.log(`http://localhost:${port}/`))
+}

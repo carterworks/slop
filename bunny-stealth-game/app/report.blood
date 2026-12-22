@@ -1,0 +1,28 @@
+namespace app
+
+/// What `tools/replay.mjs` reads after each frame, in the order it names them.
+@export("app_report") pub fn app_report(a: App, mut out: [f32]) -> u32 {
+    let g = a.game
+    let b = g.bunny
+    let near: f32 = 99.0
+    let mind = 0.0
+    let most: f32 = 0.0
+    for i: u64 in 0..g.nfoxes.to_u64() {
+        let f = g.foxes[i]
+        most = std.f32.max(most, f.aware)
+        if f.at.sub(b.at).len() < near {
+            near = f.at.sub(b.at).len()
+            mind = f.mind.tag().to_f32()
+        }
+    }
+    let placed: f32 = 0.0
+    for i: u64 in 0..g.nvases.to_u64() { if g.vases[i].full { placed += 1.0 } }
+    let list = [
+        a.desk.scene.tag().to_f32(), a.desk.mission.to_f32(), g.ending.tag().to_f32(), g.phase.tag().to_f32(),
+        b.at.x, b.at.y, b.at.z, b.yaw, g.cam_yaw, g.cam_pitch, b.speed, b.pluck, b.light, most, near, mind,
+        if b.grounded { 1.0 } else { 0.0 }, if b.low { 1.0 } else { 0.0 }, if b.busy() { 1.0 } else { 0.0 },
+        b.sandwiches.to_f32(), b.pebbles.to_f32(), b.carrying().to_f32(), placed,
+    ]
+    for i: u64 in 0..list.len() { out[i] = list[i] }
+    list.len().to_u32()
+}
