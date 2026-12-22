@@ -1,10 +1,10 @@
 namespace app
 
 /// Input bits above the ones the game itself reads.
-const CONFIRM: u32 = 512
-const BACK: u32 = 1024
-const START: u32 = 2048
-const PAD: u32 = 4096
+const CONFIRM: u32 = 65536
+const BACK: u32 = 131072
+const START: u32 = 262144
+const PAD: u32 = 524288
 
 @repr(C, u32) @derive(Copy, Eq, std.EnumTag)
 pub enum Scene { Title, Select, Play, Pause, Over, Results }
@@ -46,18 +46,17 @@ const PALE: u32 = 0xffd8ecdc
 const SOFT: u32 = 0xff90a898
 const FAINT: u32 = 0xff586860
 const NIGHT_INK: u32 = 0xff0a0806
-const RED: u32 = 0xff3030e8
 
 const RANKS: str = "-DCBAS"
 
-const KEYS: [(str, str); 11] = [
-    ("WASD", "MOVE"), ("SHIFT", "SNEAK"), ("C", "CROUCH"), ("SPACE", "LEAP"), ("E", "ACT"), ("F", "KICK"),
-    ("RMB", "AIM"), ("Q", "THUMP"), ("V", "GOGGLES"), ("R", "EAT"), ("M", "MUTE"),
+const KEYS: [(str, str); 12] = [
+    ("WASD", "MOVE"), ("SHIFT", "SNEAK"), ("C", "CROUCH"), ("SPACE", "LEAP"), ("E", "ACT"), ("F", "PUFF"),
+    ("RMB", "AIM"), ("Q", "THUMP"), ("V", "GOGGLES"), ("R", "EAT"), ("G", "GIVE"), ("M", "MUTE"),
 ]
 
-const BUTTONS: [(str, str); 11] = [
-    ("LS", "MOVE"), ("LT", "SNEAK"), ("B", "CROUCH"), ("A", "LEAP"), ("Y", "ACT"), ("X", "KICK"),
-    ("RT", "AIM"), ("LB", "THUMP"), ("RB", "GOGGLES"), ("UP", "EAT"), ("RS", "LOOK"),
+const BUTTONS: [(str, str); 12] = [
+    ("LS", "MOVE"), ("LT", "SNEAK"), ("B", "CROUCH"), ("A", "LEAP"), ("Y", "ACT"), ("X", "PUFF"),
+    ("RT", "AIM"), ("LB", "THUMP"), ("RB", "GOGGLES"), ("UP", "EAT"), ("DOWN", "GIVE"), ("RS", "LOOK"),
 ]
 
 /// Starts `mission` from the top, without a fade.
@@ -290,11 +289,11 @@ fn App.paused(mut a: App, input: sim.Input, dt: f32) {
     a.item(0, "RESUME")
     a.item(1, "RESTART")
     a.item(2, "QUIT")
-    a.gfx.rect(268, 38, 1, 194, SOFT, 0.5)
+    a.gfx.rect(268, 26, 1, 214, SOFT, 0.5)
     let list = if a.hud.pad { BUTTONS } else { KEYS }
     for i: u64 in 0..list.len() {
         let (key, what) = list[i]
-        let y = 40 + i.to_i32() * 18
+        let y = 27 + i.to_i32() * 18
         let w = gfx.text_width(key, 1) + 8
         let _ = hud.keycap(mut a.gfx, key, 326 - w, y, a.hud.pad)
         a.gfx.label(what, 338, y + 3, 1, PALE)
@@ -316,10 +315,10 @@ fn App.caught(mut a: App, input: sim.Input, dt: f32) {
     a.gfx.finish()
     let rise = m.smooth(a.desk.t * 2.5)
     a.gfx.rect(0, 92, 480, 46, 0xff000000, 0.55 * rise)
-    a.gfx.rect(0, 92, 480, 1, RED, 0.7 * rise)
-    a.gfx.rect(0, 137, 480, 1, RED, 0.7 * rise)
+    a.gfx.rect(0, 92, 480, 1, PALE, 0.6 * rise)
+    a.gfx.rect(0, 137, 480, 1, PALE, 0.6 * rise)
     let gap = m.mix(26.0, 12.0, rise)
-    a.gfx.heading("CAUGHT", 240.0 - gfx.heading_width("CAUGHT", 18.0, gap) * 0.5, 102.0, 18.0, 25.0, 5.5, gap, 0xff6060ff, 0xff1818b0, rise)
+    a.gfx.heading("CAUGHT", 240.0 - gfx.heading_width("CAUGHT", 18.0, gap) * 0.5, 102.0, 18.0, 25.0, 5.5, gap, 0xffffffff, SOFT, rise)
     if a.desk.t > 0.35 {
         a.item(0, "RETRY")
         a.item(1, "QUIT")
@@ -327,7 +326,7 @@ fn App.caught(mut a: App, input: sim.Input, dt: f32) {
     if pick == .Pick && a.desk.cursor == 0 { a.go(.Play) } else if pick != .None { a.go(.Select) }
 }
 
-const RESULT_ROWS: [str; 5] = ["TIME", "ALERTS", "KICKS", "HITS", "SANDWICHES"]
+const RESULT_ROWS: [str; 5] = ["TIME", "ALERTS", "NETS", "NAPS", "SANDWICHES"]
 const STAMP_AT: f32 = 1.55
 
 fn rank_color(rank: u32) -> u32 {
@@ -349,12 +348,12 @@ fn App.results(mut a: App, input: sim.Input, dt: f32) {
     }
     a.draw_world(0.0)
     a.gfx.finish()
-    a.gfx.dim(9)
+    a.gfx.dim(15)
     let t = a.desk.t
     let tally = a.game.tally
     a.head("MISSION", 41.0, 32.0, SOFT)
     let _ = a.gfx.number(a.desk.mission + 1, 2, 148, 33, 2, 0xffffffff)
-    let counts: [u32; 5] = [0, tally.alerts, tally.kicks, tally.hits, tally.sandwiches]
+    let counts: [u32; 5] = [0, tally.alerts, tally.hits, tally.kicks, tally.sandwiches]
     for i: u64 in 0..5 {
         let y = 66 + i.to_i32() * 20
         if t > 0.35 + i.to_f32() * 0.2 {
@@ -367,7 +366,7 @@ fn App.results(mut a: App, input: sim.Input, dt: f32) {
             } else {
                 let n = counts[i]
                 let wide: i32 = if n > 99 { 3 } else if n > 9 { 2 } else { 1 }
-                let _ = a.gfx.number(n, 1, 250 - wide * 6, y, 1, if n > 0 && (i == 1 || i == 3) { 0xff60a0ff } else { PALE })
+                let _ = a.gfx.number(n, 1, 250 - wide * 6, y, 1, if n > 0 && (i == 1 || i == 2) { 0xff60a0ff } else { PALE })
             }
         }
     }
@@ -458,10 +457,10 @@ fn App.film(mut a: App) -> f32 {
     let take = (t / TAKE).to_u32() % 3
     let b = a.game.bunny.at
     a.game.cam = match take {
-        0 => a.boom(b.add(m.v3(0.0, 0.78, 0.0)), a.game.bunny.yaw + 0.75 - part * 0.09, 0.08, 2.3 - part * 0.03, 1.9),
+        0 => a.boom(b.add(m.v3(0.0, 1.15, 0.0)), a.game.bunny.yaw + 0.75 - part * 0.09, 0.02, 2.1 - part * 0.03, 1.9),
         1 if a.game.nfoxes > 0 => {
             let f = a.game.foxes[0]
-            a.boom(f.at.add(m.v3(0.0, 1.25, 0.0)), 0.6 + part * 0.07, 0.1, 3.4, 1.9)
+            a.boom(f.at.add(m.v3(0.0, 1.45, 0.0)), 0.6 + part * 0.07, 0.1, 3.4, 1.9)
         }
         _ => {
             let l = a.game.level

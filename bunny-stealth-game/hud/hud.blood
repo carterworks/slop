@@ -47,7 +47,7 @@ fn Hud.vitals(h: Hud, mut g: gfx.Gfx, s: sim.Game) {
     let hit = b.hurt_t < 0.3
     let jolt: i32 = if hit { (h.time * 60.0).to_i32() % 3 - 1 } else { 0 }
     let x = 14 + jolt
-    g.label("LIFE", x, 12, 1, if hit { 0xffffffff } else { PALE })
+    g.label("PLUCK", x, 12, 1, if hit { 0xffffffff } else { PALE })
     g.rect(x - 1, 21, 104, 9, INK, 0.75)
     let full = m.clamp(b.life, 0.0, 100.0)
     let weak = full <= 30.0 && std.f32.rem_euclid(h.time, 0.5) < 0.25
@@ -57,8 +57,8 @@ fn Hud.vitals(h: Hud, mut g: gfx.Gfx, s: sim.Game) {
         for row: i32 in 0..7 {
             let shine = 1.15 - row.to_f32() * 0.09
             let color = if col < live {
-                if hit { 0xffffffff } else if full <= 30.0 { if weak { 0xff4080ff } else { 0xff2840e0 } } else { gfx.mix_color(0xff78a040, 0xff98e078, (col * 2).to_u32()) }
-            } else if col < ghost { 0xff2020c8 } else { 0xff201c18 }
+                if hit { 0xffffffff } else if full <= 30.0 { if weak { 0xff60d0ff } else { 0xff3098e0 } } else { gfx.mix_color(0xff78a040, 0xff98e078, (col * 2).to_u32()) }
+            } else if col < ghost { 0xffc8d0c8 } else { 0xff201c18 }
             g.dot(x + col, 22 + row, gfx.shade(color, shine))
         }
     }

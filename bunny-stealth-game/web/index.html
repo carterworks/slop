@@ -13,16 +13,16 @@
 <script type="module">
   import { load, W, H } from "./blood.js"
 
-  const LEAP = 1, SNEAK = 2, ACT = 4, KICK = 8, AIM = 16, THUMP = 32, GOGGLES = 64, EAT = 128, CROUCH = 256
-  const CONFIRM = 512, BACK = 1024, START = 2048, PAD = 4096
+  const LEAP = 1, SNEAK = 2, ACT = 4, PUFF = 8, AIM = 16, THUMP = 32, GOGGLES = 64, EAT = 128, CROUCH = 256, GIVE = 512
+  const CONFIRM = 65536, BACK = 131072, START = 262144, PAD = 524288
   const PLAY = 2, PAUSE = 3, RESULTS = 5
 
   const KEYS = {
-    ShiftLeft: SNEAK, ShiftRight: SNEAK, KeyC: CROUCH, Space: LEAP, KeyE: ACT, KeyF: KICK, KeyQ: THUMP,
-    KeyV: GOGGLES, KeyR: EAT, Enter: CONFIRM, NumpadEnter: CONFIRM, Escape: BACK, KeyP: BACK,
+    ShiftLeft: SNEAK, ShiftRight: SNEAK, KeyC: CROUCH, Space: LEAP, KeyE: ACT, KeyF: PUFF, KeyQ: THUMP,
+    KeyV: GOGGLES, KeyR: EAT, KeyG: GIVE, Enter: CONFIRM, NumpadEnter: CONFIRM, Escape: BACK, KeyP: BACK,
   }
   const MOVES = { KeyW: 1, ArrowUp: 1, KeyS: 1, ArrowDown: 1, KeyA: 1, ArrowLeft: 1, KeyD: 1, ArrowRight: 1 }
-  const BUTTONS = [LEAP | CONFIRM, CROUCH, KICK, ACT, THUMP, GOGGLES, SNEAK, AIM, 0, START, 0, 0, EAT]
+  const BUTTONS = [LEAP | CONFIRM, CROUCH, PUFF, ACT, THUMP, GOGGLES, SNEAK, AIM, 0, START, 0, 0, EAT, GIVE]
 
   const canvas = document.querySelector("canvas")
   const screen = canvas.getContext("2d", { alpha: false })
@@ -138,13 +138,13 @@
   canvas.addEventListener("mousedown", (e) => {
     if (scene !== PLAY) return
     if (e.button === 2) { mouse |= AIM; tap(AIM) }
-    if (e.button === 0 && locked()) { mouse |= KICK; tap(KICK) }
+    if (e.button === 0 && locked()) { mouse |= PUFF; tap(PUFF) }
   })
   addEventListener("mouseup", (e) => {
     if (e.button === 2) mouse &= ~AIM
     if (e.button === 0) {
-      mouse &= ~KICK
-      if (scene === PLAY && !locked() && refusals > 0 && dragged < 5) tap(KICK)
+      mouse &= ~PUFF
+      if (scene === PLAY && !locked() && refusals > 0 && dragged < 5) tap(PUFF)
     }
   })
   addEventListener("mousemove", (e) => {
