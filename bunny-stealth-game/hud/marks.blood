@@ -1,0 +1,194 @@
+namespace hud
+
+const GLOW: u32 = 6 | gfx.ADD | gfx.TWO_SIDED
+const SMOKE: u32 = 6 | gfx.AVERAGE | gfx.TWO_SIDED
+const SOLID: u32 = 6 | gfx.TWO_SIDED
+const LINE: u32 = 7 | gfx.ADD | gfx.TWO_SIDED
+
+/// Effects that belong in the world. Call it after the scenery and before `finish`.
+pub fn marks(mut g: gfx.Gfx, s: sim.Game) {
+    for i: u64 in 0..s.petals.len() {
+        let p = s.petals[i]
+        if p.age < 40.0 { fallen(mut g, p, i.to_f32()) }
+    }
+    for i: u64 in 0..s.bits.len() {
+        let b = s.bits[i]
+        if b.age < b.span { speck(mut g, b, i.to_f32()) }
+    }
+    if s.ending != .Playing { return }
+    if s.bunny.aiming { throw_arc(mut g, s) }
+    if s.bunny.charge > 0.0 { leap_arc(mut g, s) }
+}
+
+/// A flat sprite spanned by two half-size vectors.
+fn card(mut g: gfx.Gfx, icon: gfx.Area, at: m.V3, right: m.V3, up: m.V3, color: u32, mat: u32) {
+    let u0 = icon.u.to_f32()
+    let v0 = icon.v.to_f32()
+    let u1 = u0 + icon.w.to_f32() - 0.01
+    let v1 = v0 + icon.h.to_f32() - 0.01
+    let a = g.at(at.sub(right).add(up), u0, v0, color)
+    let b = g.at(at.add(right).add(up), u1, v0, color)
+    let c = g.at(at.add(right).sub(up), u1, v1, color)
+    let d = g.at(at.sub(right).sub(up), u0, v1, color)
+    g.tri(a, b, c, mat)
+    g.tri(a, c, d, mat)
+}
+
+/// Turned to the camera and rolled by `roll`.
+fn facing(mut g: gfx.Gfx, icon: gfx.Area, at: m.V3, size: f32, roll: f32, color: u32, mat: u32) {
+    let (sn, cs) = std.f32.sin_cos(roll)
+    let r = g.cam.right
+    let u = g.cam.up
+    card(mut g, icon, at, r.scale(cs * size).add(u.scale(sn * size)), u.scale(cs * size).sub(r.scale(sn * size)), color, mat)
+}
+
+/// Texels are white and 128 leaves them so; halving keeps a colour itself.
+fn half(c: u32, k: f32) -> u32 { gfx.shade(c, 0.5 * k) }
+
+fn fallen(mut g: gfx.Gfx, p: sim.Petal, seed: f32) {
+    let size = 0.11 * m.clamp01((40.0 - p.age) * 0.5) * m.clamp01(p.age * 6.0 + 0.3)
+    let d = m.heading(seed * 2.4)
+    card(mut g, LEAF, p.at.add(m.v3(0.0, 0.015, 0.0)), d.scale(size), m.v3(-d.z * size, 0.03, d.x * size), half(p.color, 0.75), SOLID)
+}
+
+fn speck(mut g: gfx.Gfx, b: sim.Bit, seed: f32) {
+    let t = b.age / b.span
+    let left = 1.0 - t
+    match b.kind {
+        .Ring => wave(mut g, b, t),
+        .Dust => facing(mut g, PUFF, b.at.add(m.v3(0.0, 0.08, 0.0)), 0.07 + t * 0.17, seed, half(b.color, 0.35 + left * 0.75), if t < 0.75 { SMOKE } else { GLOW }),
+        .Petal => {
+            let (sn, cs) = std.f32.sin_cos(b.age * 9.0 + seed)
+            let side = g.cam.right.scale(0.085 * m.clamp01(left * 4.0))
+            let up = m.v3(0.0, sn, 0.0).add(g.cam.fwd.scale(cs)).scale(0.085 * m.clamp01(left * 4.0))
+            card(mut g, LEAF, b.at, side, up, half(b.color, 1.0), SOLID)
+        }
+        .Star => facing(mut g, STAR, b.at, 0.17 * (0.5 + left * 0.5), b.age * 7.0 + seed, half(b.color, 0.6 + left * 0.6), SOLID),
+        .Spark => streak(mut g, b.at, b.at.sub(b.vel.scale(0.045)), 0.016, half(b.color, left * 1.6)),
+        .Glass => {
+            let (sn, cs) = std.f32.sin_cos(b.age * 14.0 + seed)
+            let r = g.cam.right.scale(cs * 0.06)
+            let u = g.cam.up.scale(0.05).add(g.cam.fwd.scale(sn * 0.05))
+            let tone = half(b.color, 0.5 + sn.abs() * 1.3)
+            g.tri(g.at(b.at.add(u), 254.5, 254.5, tone), g.at(b.at.add(r).sub(u), 254.5, 254.5, tone), g.at(b.at.sub(r), 254.5, 254.5, tone), LINE)
+        }
+    }
+}
+
+/// A thin line that keeps its width towards the camera.
+fn streak(mut g: gfx.Gfx, a: m.V3, b: m.V3, width: f32, color: u32) {
+    let side = b.sub(a).cross(g.cam.fwd).norm().scale(width)
+    let p = g.at(a.add(side), 254.5, 254.5, color)
+    let q = g.at(a.sub(side), 254.5, 254.5, color)
+    let r = g.at(b, 254.5, 254.5, 0xff000000)
+    g.tri(p, q, r, LINE)
+}
+
+/// A flat band on the ground from `inner` to `outer`, each edge with its own colour.
+fn hoop(mut g: gfx.Gfx, at: m.V3, inner: f32, outer: f32, in_color: u32, out_color: u32, parts: u32) {
+    let was = m.v3(0.0, 0.0, 1.0)
+    for i: u32 in 1..parts + 1 {
+        let next = m.heading(std.f32.TAU * i.to_f32() / parts.to_f32())
+        let a = g.at(at.add(was.scale(inner)), 254.5, 254.5, in_color)
+        let b = g.at(at.add(was.scale(outer)), 254.5, 254.5, out_color)
+        let c = g.at(at.add(next.scale(outer)), 254.5, 254.5, out_color)
+        let d = g.at(at.add(next.scale(inner)), 254.5, 254.5, in_color)
+        g.tri(a, b, c, LINE)
+        g.tri(a, c, d, LINE)
+        was = next
+    }
+}
+
+fn wave(mut g: gfx.Gfx, b: sim.Bit, t: f32) {
+    let reach = b.vel.x * (1.0 - (1.0 - t) * (1.0 - t))
+    let glow = (1.0 - t) * 0.55
+    let parts: u32 = if b.vel.x > 3.0 { 32 } else { 18 }
+    hoop(mut g, b.at, std.f32.max(reach - 0.5, 0.0), reach, 0xff000000, half(b.color, glow), parts)
+    hoop(mut g, b.at, reach, reach + 0.05, half(b.color, glow * 1.5), half(b.color, glow * 1.5), parts)
+}
+
+fn trail_dot(mut g: gfx.Gfx, at: m.V3, step: u32, time: f32, color: u32) {
+    let beat = std.f32.rem_euclid(step.to_f32() * 0.12 - time * 2.2, 1.0)
+    facing(mut g, PUFF, at, 0.045, 0.0, half(color, 0.45 + 0.9 * (1.0 - beat)), GLOW)
+}
+
+fn target(mut g: gfx.Gfx, at: m.V3, r: f32, time: f32, color: u32) {
+    let spot = at.add(m.v3(0.0, 0.05, 0.0))
+    let beat = std.f32.rem_euclid(time * 1.4, 1.0)
+    hoop(mut g, spot, r - 0.05, r, half(color, 1.3), half(color, 1.3), 20)
+    hoop(mut g, spot, r * beat, r * beat + 0.04, half(color, 0.9 * (1.0 - beat)), half(color, 0.9 * (1.0 - beat)), 20)
+    hoop(mut g, spot, 0.0, 0.06, half(color, 1.6), half(color, 1.6), 8)
+}
+
+const STEP: f32 = 0.016667
+
+fn throw_arc(mut g: gfx.Gfx, s: sim.Game) {
+    let shot = sim.Flying {
+        kind: .Pebble,
+        at: s.bunny.at.add(m.v3(0.0, 1.0, 0.0)),
+        vel: sim.throw_velocity(s.cam_yaw, s.cam_pitch),
+        life: 4.0,
+    }
+    for i: u32 in 1..220 {
+        let struck = s.fly(mut shot, STEP)
+        if s.breaks(shot.at) is .Some(prize) {
+            facing(mut g, STAR, prize, 0.3, s.time * 2.0, half(0xff30d0ff, 1.2), GLOW)
+            facing(mut g, PUFF, prize, 0.2, 0.0, half(0xff30d0ff, 0.8), GLOW)
+            return
+        }
+        if struck {
+            target(mut g, shot.at, 0.4, s.time, 0xffa0f0d0)
+            return
+        }
+        if i % 3 == 0 { trail_dot(mut g, shot.at, i / 3, s.time, 0xffc0f0d8) }
+    }
+}
+
+/// A lit lamp or a working camera that a pebble at `p` would put out.
+fn sim.Game.breaks(s: sim.Game, p: m.V3) -> Option<m.V3> {
+    for i: u64 in 0..s.level.nlamps.to_u64() {
+        let lamp = s.level.lamps[i]
+        if lamp.on && lamp.at.sub(p).len() < 0.55 { return .Some(lamp.at) }
+    }
+    for i: u64 in 0..s.neyes.to_u64() {
+        if s.eyes[i].blind <= 0.0 && s.eyes[i].at.sub(p).len() < 0.5 { return .Some(s.eyes[i].at) }
+    }
+    .None
+}
+
+/// Mirrors the bunny's launch and air control, so a held direction bends the arc as it will the leap.
+fn leap_arc(mut g: gfx.Gfx, s: sim.Game) {
+    let b = s.bunny
+    let moving = b.speed > 0.3
+    if b.charge < 0.25 && !moving { return }
+    let dir = m.heading(b.yaw)
+    let vel = sim.leap_velocity(dir, if b.charge < 0.25 { 0.3 } else { b.charge })
+    let at = b.at
+    for i: u32 in 1..120 {
+        if moving {
+            vel.x += dir.x * 5.0 * STEP
+            vel.z += dir.z * 5.0 * STEP
+        }
+        vel.y -= sim.GRAVITY * STEP
+        at.y += vel.y * STEP
+        let x = m.v3(at.x + vel.x * STEP, at.y, at.z)
+        if s.fits(x, false) { at = x } else { vel.x = 0.0 }
+        let z = m.v3(at.x, at.y, at.z + vel.z * STEP)
+        if s.fits(z, false) { at = z } else { vel.z = 0.0 }
+        if vel.y < 0.0 {
+            for k: u64 in 0..s.nfoxes.to_u64() {
+                let f = s.foxes[k]
+                if f.up() && at.flat_dist(f.at) < 0.6 && at.y < 1.9 && at.y > 0.8 {
+                    target(mut g, m.v3(f.at.x, 1.85, f.at.z), 0.45, s.time, 0xff3060ff)
+                    return
+                }
+            }
+            let floor = s.top_at(at, false, at.y - vel.y * STEP + 0.3)
+            if at.y <= floor {
+                target(mut g, m.v3(at.x, floor, at.z), 0.42, s.time, 0xffa0f0d0)
+                return
+            }
+        }
+        if i % 3 == 0 { trail_dot(mut g, at.add(m.v3(0.0, 0.1, 0.0)), i / 3, s.time, 0xffc0f0d8) }
+    }
+}

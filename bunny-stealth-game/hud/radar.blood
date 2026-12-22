@@ -1,0 +1,216 @@
+namespace hud
+
+const SIDE: i32 = 84
+const RADAR_X: i32 = 384
+const RADAR_Y: i32 = 12
+const METRE: f32 = 3.4
+const CONE: f32 = 6.0
+const FOX_HALF: f32 = 0.92
+const EYE_HALF: f32 = 0.42
+
+const CALM: u32 = 0xffe8b050
+const WARY: u32 = 0xff30d0ff
+const FURIOUS: u32 = 0xff3030ff
+
+@derive(Copy)
+struct Dial { mid: m.V3, right: m.V3, ahead: m.V3 }
+
+fn dial(s: sim.Game) -> Dial {
+    let ahead = m.heading(s.cam_yaw)
+    Dial { mid: s.bunny.at, right: m.v3(ahead.z, 0.0, -ahead.x), ahead }
+}
+
+/// Pixels right of and below the middle of the dial.
+fn Dial.put(d: Dial, p: m.V3) -> (f32, f32) {
+    let v = p.sub(d.mid)
+    (v.dot(d.right) * METRE, -v.dot(d.ahead) * METRE)
+}
+
+fn on_dial(x: i32, y: i32) -> bool {
+    let row = y + SIDE / 2
+    if row < 1 || row >= SIDE - 1 { return false }
+    let inset = gfx.corner_inset(row, SIDE, 9) + 1
+    x + SIDE / 2 >= inset && x + SIDE / 2 < SIDE - inset
+}
+
+fn dial_dot(mut g: gfx.Gfx, x: i32, y: i32, color: u32, alpha: f32) {
+    if on_dial(x, y) { g.tint(RADAR_X + SIDE / 2 + x, RADAR_Y + SIDE / 2 + y, color, alpha) }
+}
+
+fn dial_blob(mut g: gfx.Gfx, x: f32, y: f32, r: i32, color: u32) {
+    let cx = x.round().to_i32()
+    let cy = y.round().to_i32()
+    for dy: i32 in -r - 1..r + 2 {
+        for dx: i32 in -r - 1..r + 2 {
+            let corner = dx.abs() + dy.abs()
+            if dx.abs() <= r && dy.abs() <= r && (r == 0 || corner < r * 2) {
+                dial_dot(mut g, cx + dx, cy + dy, color, 1.0)
+            } else if corner <= r * 2 + 1 {
+                dial_dot(mut g, cx + dx, cy + dy, 0xff000000, 0.7)
+            }
+        }
+    }
+}
+
+fn dial_cone(mut g: gfx.Gfx, d: Dial, from: m.V3, yaw: f32, half: f32, color: u32) {
+    let (x, y) = d.put(from)
+    let reach = CONE * METRE
+    let edge = SIDE.to_f32() * 0.5 + reach
+    if x.abs() > edge || y.abs() > edge { return }
+    let (tx, ty) = d.put(from.add(m.heading(yaw)))
+    let ax = (tx - x) / METRE
+    let ay = (ty - y) / METRE
+    let least = std.f32.cos(half)
+    let cx = x.round().to_i32()
+    let cy = y.round().to_i32()
+    let r = reach.ceil().to_i32()
+    for dy: i32 in -r..r + 1 {
+        for dx: i32 in -r..r + 1 {
+            let fx = dx.to_f32()
+            let fy = dy.to_f32()
+            let far = (fx * fx + fy * fy).sqrt()
+            if far < reach && far > 1.0 && fx * ax + fy * ay > far * least {
+                let rimmed = far > reach - 1.0 || fx * ax + fy * ay < far * std.f32.cos(half - 0.8 / far)
+                dial_dot(mut g, cx + dx, cy + dy, color, if rimmed { 0.6 } else { 0.42 - far / reach * 0.2 })
+            }
+        }
+    }
+}
+
+/// Keeps a goal on the dial by sliding it to the rim.
+fn dial_goal(mut g: gfx.Gfx, d: Dial, p: m.V3, color: u32, hollow: bool) {
+    let (x, y) = d.put(p)
+    let room = SIDE.to_f32() * 0.5 - 6.0
+    let over = std.f32.max(std.f32.max(x.abs(), y.abs()) / room, 1.0)
+    let px = x / over
+    let py = y / over
+    dial_blob(mut g, px, py, if over > 1.01 { 1 } else { 2 }, color)
+    if hollow && over <= 1.01 { dial_blob(mut g, px, py, 0, 0xff000000) }
+}
+
+fn mind_color(mind: sim.Mind) -> u32 {
+    match mind {
+        .Curious | .Investigate | .Search => WARY,
+        .Startled | .Radio | .Chase => FURIOUS,
+        _ => CALM,
+    }
+}
+
+fn dial_map(mut g: gfx.Gfx, s: sim.Game, d: Dial, wary: bool) {
+    let ground: u32 = if wary { 0xff041418 } else { 0xff0a1606 }
+    let solid: u32 = if wary { 0xff1c5a68 } else { 0xff406a2c }
+    let bright: u32 = if wary { 0xff50b8d0 } else { 0xff90d860 }
+    let low: u32 = if wary { 0xff12323a } else { 0xff223c1a }
+    let above: [u8; 84] = [0; 84]
+    for row: i32 in 0..SIDE {
+        let inset = gfx.corner_inset(row, SIDE, 9)
+        let left: u8 = 0
+        for col: i32 in inset..SIDE - inset {
+            let dx = (col - SIDE / 2).to_f32() / METRE
+            let dy = (SIDE / 2 - row).to_f32() / METRE
+            let x = (d.mid.x + d.right.x * dx + d.ahead.x * dy).floor().to_i32()
+            let z = (d.mid.z + d.right.z * dx + d.ahead.z * dy).floor().to_i32()
+            let cell = s.level.cell(x, z)
+            let h = if cell == .Void { 0.0 } else { s.tall(x, z, false) }
+            let kind: u8 = if cell == .Void { 0 } else if cell == .Burrow { 5 } else if h > 1.5 { 4 } else if h > 0.0 { 3 } else if cell == .Tall { 2 } else { 1 }
+            let edge = col > inset && left != kind && (left == 4 || kind == 4) || above[col.to_u64()] != kind && row > 0 && (above[col.to_u64()] == 4 || kind == 4)
+            left = kind
+            above[col.to_u64()] = kind
+            let px = RADAR_X + col
+            let py = RADAR_Y + row
+            let checker = (x + z * 3 + px + py) & 1 == 0
+            if edge {
+                g.tint(px, py, bright, 0.75)
+            } else {
+                match kind {
+                    0 => g.tint(px, py, 0xff000000, 0.72),
+                    2 => g.tint(px, py, if checker { low } else { ground }, 0.75),
+                    3 => g.tint(px, py, low, 0.85),
+                    4 => g.tint(px, py, solid, 0.8),
+                    5 => g.tint(px, py, if checker { solid } else { ground }, 0.8),
+                    _ => g.tint(px, py, ground, 0.72),
+                }
+            }
+        }
+    }
+}
+
+fn dial_frame(mut g: gfx.Gfx, color: u32) {
+    for row: i32 in 0..SIDE {
+        let inset = gfx.corner_inset(row, SIDE, 9)
+        let outer = if row == 0 || row == SIDE - 1 { SIDE / 2 } else {
+            std.num.max(gfx.corner_inset(std.num.max(row - 1, 0), SIDE, 9), gfx.corner_inset(std.num.min(row + 1, SIDE - 1), SIDE, 9))
+        }
+        for col: i32 in inset..std.num.max(outer, inset + 1) {
+            g.tint(RADAR_X + col, RADAR_Y + row, color, 0.9)
+            g.tint(RADAR_X + SIDE - 1 - col, RADAR_Y + row, color, 0.9)
+        }
+    }
+}
+
+fn Hud.radar(mut h: Hud, mut g: gfx.Gfx, s: sim.Game) {
+    if s.phase == .Alert || s.phase == .Evade {
+        h.jam(mut g, s)
+        return
+    }
+    let wary = s.phase == .Caution
+    let d = dial(s)
+    dial_map(mut g, s, d, wary)
+    for i: u64 in 0..s.neyes.to_u64() {
+        let e = s.eyes[i]
+        let (x, y) = d.put(e.at)
+        if e.blind <= 0.0 { dial_cone(mut g, d, e.at, e.gaze(), EYE_HALF, if e.aware > 0.15 { FURIOUS } else { CALM }) }
+        dial_blob(mut g, x, y, 0, if e.blind > 0.0 { 0xff707070 } else { 0xffffffff })
+    }
+    for i: u64 in 0..s.nfoxes.to_u64() {
+        let f = s.foxes[i]
+        if f.up() { dial_cone(mut g, d, f.at, f.gaze(), FOX_HALF, mind_color(f.mind)) }
+    }
+    for i: u64 in 0..s.nvases.to_u64() {
+        let v = s.vases[i]
+        if !v.full { dial_goal(mut g, d, v.at, scene.FLOWERS[v.color.to_u64()], true) }
+    }
+    for i: u64 in 0..s.nblooms.to_u64() {
+        let b = s.blooms[i]
+        if !b.taken { dial_goal(mut g, d, b.at, scene.FLOWERS[b.color.to_u64()], false) }
+    }
+    if s.exit_open && std.f32.rem_euclid(h.time, 0.6) < 0.4 { dial_goal(mut g, d, s.exit, 0xffffffff, true) }
+    for i: u64 in 0..s.nfoxes.to_u64() {
+        let f = s.foxes[i]
+        let (x, y) = d.put(f.at)
+        dial_blob(mut g, x, y, 1, if f.up() { gfx.blend(mind_color(f.mind), 0xffffffff, 0.35) } else { 0xff808080 })
+    }
+    let (nx, ny) = d.put(s.bunny.at.add(m.heading(s.bunny.yaw)))
+    for i: i32 in 2..6 { dial_dot(mut g, (nx / METRE * i.to_f32()).round().to_i32(), (ny / METRE * i.to_f32()).round().to_i32(), 0xffffffff, 0.8) }
+    dial_blob(mut g, 0.0, 0.0, 1, 0xffffffff)
+    dial_frame(mut g, if wary { 0xff50b8d0 } else { 0xff80c060 })
+    if wary {
+        g.label("CAUTION", RADAR_X, RADAR_Y + SIDE + 5, 1, WARY)
+        g.decimal(99.99 * (1.0 - s.phase_t / sim.CAUTION_FOR), RADAR_X + SIDE - 29, RADAR_Y + SIDE + 5, 1, WARY)
+    }
+}
+
+fn Hud.jam(mut h: Hud, mut g: gfx.Gfx, s: sim.Game) {
+    let hot = s.phase == .Alert
+    let ink = if hot { 0xff2020d0 } else { 0xff1080c0 }
+    let roll = (h.time * 70.0).to_i32() % 97
+    for row: i32 in 0..SIDE {
+        let inset = gfx.corner_inset(row, SIDE, 9)
+        let band = (row + roll) % 97
+        let power = if band < 14 { 0.95f32 } else if row & 1 == 0 { 0.5 } else { 0.3 }
+        let bits: u32 = 0
+        for col: i32 in inset..SIDE - inset {
+            if bits <= 1 { bits = h.rng.next() | 0x80000000 }
+            let level = (bits & 7).to_f32() / 7.0
+            bits >>= 3
+            g.tint(RADAR_X + col, RADAR_Y + row, gfx.shade(ink, level * power), 0.85)
+        }
+    }
+    let left = if hot { 1.0 - s.seen_t / sim.ALERT_HOLD } else { 1.0 - s.phase_t / sim.EVADE_FOR }
+    let word = if hot { "ALERT" } else { "EVASION" }
+    let mid = RADAR_X + SIDE / 2
+    g.rect(RADAR_X + 1, RADAR_Y + 20, SIDE - 2, 40, 0xff000000, 0.55)
+    g.label(word, mid - gfx.text_width(word, 1) / 2, RADAR_Y + 26, 1, if hot { 0xff6060ff } else { WARY })
+    g.decimal(99.99 * left, mid - 29, RADAR_Y + 39, 2, 0xffffffff)
+    dial_frame(mut g, ink)
+}
