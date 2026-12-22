@@ -49,26 +49,33 @@ pub fn beam(mut g: gfx.Gfx, from: m.V3, to: m.V3, color: u32, width: f32) {
     }
 }
 
-/// A faint cone of lit air, brightest at its source.
+/// A faint cone of lit air, brightest at its source and along its middle. Seen end on it becomes a
+/// flare, since a flat cone would vanish.
 pub fn shaft(mut g: gfx.Gfx, at: m.V3, dir: m.V3, reach: f32, radius: f32, color: u32) {
     let dir = dir.norm()
-    let across = (if dir.y.abs() > 0.9 { m.v3(1.0, 0.0, 0.0) } else { m.UP }).cross(dir).norm()
-    let up = dir.cross(across)
-    let end = at.add(dir.scale(reach))
+    let eye = g.cam.eye.sub(at).norm()
+    let across = dir.cross(eye)
+    let seen = across.len()
+    let side = across.norm()
     let dark: u32 = 0xff000000
-    let start = 0.07f32
-    let was = across
-    for i: i32 in 1..11 {
-        let (sn, cs) = std.f32.sin_cos(i.to_f32() * std.f32.TAU / 10.0)
-        let now = across.scale(cs).add(up.scale(sn))
-        let a = g.at(at.add(was.scale(start)), 254.0, 254.0, color)
-        let b = g.at(at.add(now.scale(start)), 254.0, 254.0, color)
-        let c = g.at(end.add(now.scale(radius)), 254.0, 254.0, dark)
-        let d = g.at(end.add(was.scale(radius)), 254.0, 254.0, dark)
-        g.tri(a, b, c, 7 | gfx.ADD | gfx.TWO_SIDED)
-        g.tri(a, c, d, 7 | gfx.ADD | gfx.TWO_SIDED)
+    let was = at
+    for i: i32 in 1..4 {
+        let (f0, f1) = ((i - 1).to_f32() / 3.0, i.to_f32() / 3.0)
+        let now = at.add(dir.scale(reach * f1))
+        let c0 = gfx.shade(color, (1.0 - f0) * (1.0 - f0) * seen)
+        let c1 = gfx.shade(color, (1.0 - f1) * (1.0 - f1) * seen)
+        for s in [side, side.scale(-1.0)] {
+            let a = g.at(was, 254.0, 254.0, c0)
+            let b = g.at(now, 254.0, 254.0, c1)
+            let c = g.at(now.add(s.scale(m.mix(0.06, radius, f1))), 254.0, 254.0, dark)
+            let d = g.at(was.add(s.scale(m.mix(0.06, radius, f0))), 254.0, 254.0, dark)
+            g.tri(a, b, c, 7 | gfx.ADD | gfx.TWO_SIDED)
+            g.tri(a, c, d, 7 | gfx.ADD | gfx.TWO_SIDED)
+        }
         was = now
     }
+    let toward = m.clamp01(dir.dot(eye) * 4.0 - 3.0)
+    if toward > 0.0 { glow(mut g, at, radius * 1.6, gfx.shade(color, toward * 2.0)) }
 }
 
 const SLICES: i32 = 24

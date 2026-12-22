@@ -125,27 +125,37 @@ fn paint_ivy(mut g: gfx.Gfx) {
 /// The painted moon hangs lower than the light's true direction, where the camera can find it.
 fn moon_dir() -> m.V3 { m.v3(0.62, 0.42, -0.6).norm() }
 
-fn draw_sky(mut g: gfx.Gfx, time: f32) {
+/// Night air, warmer and paler toward the horizon. Goes down first, under everything.
+fn draw_air(mut g: gfx.Gfx) {
     for y: u64 in 0..gfx.H {
         let slope = g.cam.fwd.y + g.cam.up.y * (135.0 - y.to_f32()) / (135.0 * g.cam.zoom)
         let t = m.clamp01(slope * 1.3)
         let c = if slope < 0.0 { gfx.rgb(8, 12, 20) } else { gfx.pack(m.mix(26.0, 6.0, t), m.mix(36.0, 9.0, t), m.mix(62.0, 24.0, t)) }
-        for x: u64 in y * gfx.W..(y + 1) * gfx.W { g.fb[x] = c }
+        let four = std.simd.u32x4.splat(c)
+        for x: u64 in 0..gfx.W / 4 { std.simd.u32x4.store_slice(four, mut g.fb, y * gfx.W + x * 4) }
     }
+}
+
+/// Stars, moon and clouds wherever nothing stands in front. The depth they leave is wiped so the
+/// fog keeps off them.
+fn draw_sky(mut g: gfx.Gfx, time: f32) {
     stars(mut g, time)
-    let eye = g.cam.eye
+    dome_band(mut g, -0.05, 0.14, TREELINE, 0.0, GREY, 2, 140.0)
     let d = moon_dir()
-    let at = eye.add(d.scale(90.0))
-    glow(mut g, at, 46.0, 0xff483828)
-    facing_quad(mut g, at, 7.5, MOON, 0xff808080, gfx.UNLIT)
+    let at = g.cam.eye.add(d.scale(180.0))
+    glow(mut g, at, 92.0, 0xff483828)
+    facing_quad(mut g, at, 15.0, MOON, GREY, 0)
     for layer: i32 in 0..2 {
         let drift = time * (0.9 + layer.to_f32() * 0.8) + layer.to_f32() * 97.0
         let (low, high): (f32, f32) = if layer == 0 { (0.06, 0.42) } else { (0.3, 0.95) }
         let tint: u32 = if layer == 0 { 0xff807870 } else { 0xff685c50 }
-        dome_band(mut g, low, high, CLOUDS, drift, tint, 2 | gfx.ADD, 80.0)
+        dome_band(mut g, low, high, CLOUDS, drift, tint, 2 | gfx.ADD, 160.0)
     }
-    dome_band(mut g, -0.05, 0.14, TREELINE, 0.0, 0xff808080, 2, 70.0)
-    for i: u64 in 0..gfx.PIXELS { g.depth[i] = 0.0 }
+    let (sky, none) = (std.simd.f32x4.splat(1.0 / 60.0), std.simd.f32x4.splat(0.0))
+    for i: u64 in 0..gfx.PIXELS / 4 {
+        let z = std.simd.f32x4.load_slice(g.depth, i * 4)
+        std.simd.f32x4.store_slice(std.simd.f32x4.select(z > sky, z, none), mut g.depth, i * 4)
+    }
 }
 
 /// A ring of sixteen panels round the eye. Heights are the sine-like rise per metre outward.
@@ -176,11 +186,14 @@ fn stars(mut g: gfx.Gfx, time: f32) {
         let q = g.cam.project(g.cam.eye.add(d.scale(50.0)))
         if q.z <= 0.0 || q.x < 1.0 || q.x >= 479.0 || q.y < 1.0 || q.y >= 269.0 { continue }
         let twinkle = 0.75 + std.f32.sin(time * (1.0 + bright * 3.0) + i.to_f32()) * 0.25
-        let k = (60.0 + bright * bright * 190.0) * twinkle
         let at = q.y.to_u64() * gfx.W + q.x.to_u64()
+        if g.depth[at] > 0.0 { continue }
+        let k = (60.0 + bright * bright * 190.0) * twinkle
         g.fb[at] = gfx.pack(k * 0.88, k * 0.94, k)
         if bright > 0.94 {
-            for o in [at - 1, at + 1, at - gfx.W, at + gfx.W] { g.fb[o] = gfx.pack(k * 0.4, k * 0.45, k * 0.55) }
+            for o in [at - 1, at + 1, at - gfx.W, at + gfx.W] {
+                if g.depth[o] == 0.0 { g.fb[o] = gfx.pack(k * 0.4, k * 0.45, k * 0.55) }
+            }
         }
     }
 }

@@ -3,7 +3,7 @@ namespace scene
 /// Heights above an emitter's foot where its beams leave.
 pub const EMITTER_BEAMS: [f32; 3] = [0.22, 0.55, 0.92]
 
-const BLOOMS: [u32; 5] = [0xff3020d8, 0xff20c0f0, 0xfff06838, 0xfff0f0f0, 0xffd848b0]
+const BLOOMS: [u32; 5] = [0xff2818c0, 0xff18a0d0, 0xffd85028, 0xffc8c8c8, 0xffb83898]
 
 /// Five flowers, then vase, sandwich, camera, emitter, pebble, exit mound, grate, light within.
 fn build_things(mut g: gfx.Gfx) -> [gfx.Model; 16] {
@@ -57,7 +57,7 @@ fn petal(mut g: gfx.Gfx, mut pen: gfx.Pen, t: m.Xf, long: f32, wide: f32, lean: 
 
 fn flower(mut g: gfx.Gfx, mut pen: gfx.Pen, i: u64) {
     let c = BLOOMS[i]
-    loft_at(mut g, mut pen, m.IDENT, 0xff50a060, [
+    loft_at(mut g, mut pen, m.IDENT, 0xff285430, [
         r4(0.5, 0.012, 0.012, 0.0).shift(0.0, 0.03), r4(0.3, 0.013, 0.013, 0.5).shift(0.015, 0.0), r4(0.0, 0.016, 0.016, 1.0),
     ], 4, gfx.PLAIN)
     for k: i32 in 0..3 {
@@ -94,23 +94,16 @@ fn vase(mut g: gfx.Gfx, mut pen: gfx.Pen) {
 /// Half a sandwich, cut corner to corner. The long cut face shows the egg and looks toward +z.
 fn sandwich(mut g: gfx.Gfx, mut pen: gfx.Pen) {
     let keep = pen.xf
-    pen.xf = keep.mul(at(0.0, 0.1, -0.06).rx(0.32))
-    let (a, b, c) = (m.v3(0.21, 0.0, 0.1), m.v3(-0.21, 0.0, 0.1), m.v3(0.0, 0.0, -0.13))
-    let up = m.v3(0.0, 0.14, 0.0)
-    pen.tint = 0xffa8a8a8
+    pen.xf = keep.mul(at(0.0, 0.05, 0.02).rx(-0.42))
+    let (a, b, c) = (m.v3(0.3, 0.0, 0.13), m.v3(-0.3, 0.0, 0.13), m.v3(0.0, 0.0, -0.19))
+    let up = m.v3(0.0, 0.19, 0.0)
+    pen.tint = 0xffa0a0a0
     g.quad(mut pen, a.add(up), b.add(up), b, a, FILLING.whole())
     g.quad(mut pen, b.add(up), c.add(up), c, b, CRUST.patch(0, 0, 32, 16))
     g.quad(mut pen, c.add(up), a.add(up), a, c, CRUST.patch(0, 0, 32, 16))
     g.tri3(mut pen, c.add(up), a.add(up), b.add(up), BREAD.whole())
-    g.tri3(mut pen, c, b, a, BREAD.whole())
-    for s in [(b, c), (c, a)] {
-        let lift = m.v3(0.0, 0.066, 0.0)
-        let out = s.0.add(s.1).scale(0.5).norm().scale(0.012)
-        pen.tint = 0xff68d8f0
-        g.quad(mut pen, s.0.add(lift).add(out).add(m.v3(0.0, 0.02, 0.0)), s.1.add(lift).add(out).add(m.v3(0.0, 0.02, 0.0)), s.1.add(lift).add(out), s.0.add(lift).add(out), gfx.PLAIN)
-    }
     pen.xf = keep
-    loft_at(mut g, mut pen, m.IDENT, 0xffc0c0c0, [r4(0.03, 0.02, 0.02, 0.0), r4(0.03, 0.2, 0.2, 0.3), r4(0.045, 0.27, 0.27, 0.5), r4(0.03, 0.27, 0.27, 0.6), r4(0.0, 0.16, 0.16, 1.0)], 10, PORCELAIN.patch(0, 0, 64, 12))
+    loft_at(mut g, mut pen, m.IDENT, 0xff707478, [r4(0.012, 0.02, 0.02, 0.0), r4(0.012, 0.25, 0.25, 0.3), r4(0.035, 0.34, 0.34, 0.5).tinted(0xff808488), r4(0.0, 0.2, 0.2, 1.0)], 10, gfx.PLAIN)
 }
 
 /// Pivots about its origin, which sits where the arm meets the body. The lens looks along +z.

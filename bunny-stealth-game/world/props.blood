@@ -284,19 +284,19 @@ fn urn(mut g: gfx.Gfx, mut pen: gfx.Pen) {
 
 /// Arms folded. He has seen everything and will say nothing.
 fn gnome(mut g: gfx.Gfx, mut pen: gfx.Pen) {
-    let coat: u32 = 0xffa05830
-    for x in [-0.07f32, 0.07] { egg(mut g, mut pen, at(x, 0.045, 0.03).rx(1.5708), 0xff283040, m.v3(0.055, 0.1, 0.05), 6, gfx.PLAIN) }
+    let coat: u32 = 0xff603014
+    for x in [-0.07f32, 0.07] { egg(mut g, mut pen, at(x, 0.045, 0.03).rx(1.5708), 0xff141820, m.v3(0.055, 0.1, 0.05), 6, gfx.PLAIN) }
     loft_at(mut g, mut pen, m.IDENT, coat, [
-        r4(0.34, 0.09, 0.08, 0.0), r4(0.26, 0.135, 0.12, 0.3), r4(0.17, 0.15, 0.14, 0.6), r4(0.06, 0.15, 0.13, 1.0).tinted(0xff603418),
+        r4(0.34, 0.09, 0.08, 0.0), r4(0.26, 0.135, 0.12, 0.3), r4(0.17, 0.15, 0.14, 0.6), r4(0.06, 0.15, 0.13, 1.0).tinted(0xff381c0c),
     ], 9, gfx.PLAIN)
     loft_at(mut g, mut pen, at(0.0, 0.165, 0.0), 0xff182028, [r4(0.03, 0.155, 0.145, 0.0), r4(0.0, 0.155, 0.145, 1.0)], 9, gfx.PLAIN)
-    block_at(mut g, mut pen, at(0.0, 0.18, 0.145), 0xff40b0d8, m.v3(-0.025, -0.022, -0.01), m.v3(0.025, 0.022, 0.01), gfx.PLAIN)
+    block_at(mut g, mut pen, at(0.0, 0.18, 0.145), 0xff2070a0, m.v3(-0.025, -0.022, -0.01), m.v3(0.025, 0.022, 0.01), gfx.PLAIN)
     loft_at(mut g, mut pen, at(0.0, 0.33, 0.01), GREY, [
         r4(0.13, 0.085, 0.085, 0.0), r4(0.04, 0.1, 0.1, 0.4), r4(-0.05, 0.085, 0.1, 0.75), r4(-0.13, 0.03, 0.05, 1.0).shift(0.0, 0.09),
     ], 8, GNOME_FACE.patch(0, 0, 32, 32))
-    egg(mut g, mut pen, at(0.0, 0.365, 0.11), 0xff6078b8, m.v3(0.022, 0.02, 0.022), 5, gfx.PLAIN)
-    loft_at(mut g, mut pen, at(0.0, 0.42, 0.0).rx(-0.1), 0xff2828b0, [
-        r4(0.3, 0.005, 0.005, 0.0).shift(0.0, -0.03), r4(0.16, 0.05, 0.05, 0.5), r4(0.03, 0.105, 0.105, 0.9), r4(0.0, 0.112, 0.112, 1.0).tinted(0xff1c1c80),
+    egg(mut g, mut pen, at(0.0, 0.365, 0.11), 0xff40509a, m.v3(0.022, 0.02, 0.022), 5, gfx.PLAIN)
+    loft_at(mut g, mut pen, at(0.0, 0.42, 0.0).rx(-0.1), 0xff181878, [
+        r4(0.3, 0.005, 0.005, 0.0).shift(0.0, -0.03), r4(0.16, 0.05, 0.05, 0.5), r4(0.03, 0.105, 0.105, 0.9), r4(0.0, 0.112, 0.112, 1.0).tinted(0xff101048),
     ], 8, gfx.PLAIN)
     for side in [-1.0f32, 1.0] {
         loft_at(mut g, mut pen, at(side * 0.13, 0.29, 0.0).rz(side * 0.1).rx(2.3), coat, [r4(0.13, 0.038, 0.038, 0.0), r4(0.0, 0.05, 0.05, 1.0)], 6, gfx.PLAIN)
