@@ -1,0 +1,156 @@
+namespace scene
+
+/// Every lamp model has its bulb at the origin and its front along +z.
+fn Kit.build_lamps(mut k: Kit, mut g: gfx.Gfx) {
+    for i: u64 in 0..4 {
+        for lit in [true, false] {
+            let pen = g.pen()
+            let pane = if lit { LANTERN_PANE.whole() } else { LANTERN_DEAD.whole() }
+            match i {
+                0 => lantern(mut g, mut pen, 0.15, pane, lit),
+                1 => {
+                    lantern(mut g, mut pen, 0.11, pane, lit)
+                    bracket(mut g, mut pen)
+                }
+                2 => pendant(mut g, mut pen, lit),
+                _ => flood(mut g, mut pen, lit),
+            }
+            if lit { k.lamps_on[i] = g.done(pen) } else { k.lamps_off[i] = g.done(pen) }
+        }
+    }
+    let pen = g.pen()
+    let steel = STEEL.patch(0, 0, 32, 32)
+    loft_at(mut g, mut pen, m.IDENT, 0xff706864, [r4(1.0, 0.035, 0.035, 0.0), r4(0.5, 0.042, 0.042, 0.5), r4(0.0, 0.05, 0.05, 1.0)], 6, steel)
+    k.pole = g.done(pen)
+}
+
+const CAST_IRON: u32 = 0xff50484c
+
+fn unlit_from(mut g: gfx.Gfx, pen: gfx.Pen, first: u32) {
+    for f: u32 in first..pen.model.nf { g.faces[(pen.model.f0 + f).to_u64()].mat |= gfx.UNLIT }
+}
+
+/// Six panes flaring upward under a peaked cap.
+fn lantern(mut g: gfx.Gfx, mut pen: gfx.Pen, r: f32, pane: gfx.Area, lit: bool) {
+    let first = pen.model.nf
+    pen.tint = if lit { 0xffa8a8a8 } else { GREY }
+    for i: i32 in 0..6 {
+        let a = m.heading(i.to_f32() * std.f32.TAU / 6.0)
+        let b = m.heading((i + 1).to_f32() * std.f32.TAU / 6.0)
+        let up = m.v3(0.0, r * 1.25, 0.0)
+        let low = m.v3(0.0, r * -1.25, 0.0)
+        g.quad(mut pen, b.scale(r * 1.2).add(up), a.scale(r * 1.2).add(up), a.scale(r * 0.8).add(low), b.scale(r * 0.8).add(low), pane)
+    }
+    if lit { unlit_from(mut g, pen, first) }
+    loft_at(mut g, mut pen, at(0.0, r * 1.25, 0.0), CAST_IRON, [
+        r4(r * 1.7, 0.006, 0.006, 0.0), r4(r * 1.35, r * 0.16, r * 0.16, 0.1), r4(r * 1.15, r * 0.1, r * 0.1, 0.2), r4(r * 0.9, r * 0.45, r * 0.45, 0.4), r4(r * 0.1, r * 1.4, r * 1.4, 0.8), r4(0.0, r * 1.3, r * 1.3, 1.0),
+    ], 6, STEEL.whole())
+    loft_at(mut g, mut pen, at(0.0, r * -1.25, 0.0), CAST_IRON, [r4(0.0, r * 0.92, r * 0.92, 0.0), r4(r * -0.25, r * 0.7, r * 0.7, 0.4), r4(r * -0.8, r * 0.2, r * 0.2, 1.0)], 6, STEEL.whole())
+}
+
+fn bracket(mut g: gfx.Gfx, mut pen: gfx.Pen) {
+    block_at(mut g, mut pen, at(0.0, 0.42, 0.0), CAST_IRON, m.v3(-0.018, -0.018, -0.3), m.v3(0.018, 0.018, 0.06), gfx.PLAIN)
+    block_at(mut g, mut pen, at(0.0, 0.3, 0.0), CAST_IRON, m.v3(-0.012, 0.0, -0.012), m.v3(0.012, 0.12, 0.012), gfx.PLAIN)
+    block_at(mut g, mut pen, at(0.0, 0.18, -0.28).rx(0.75), CAST_IRON, m.v3(-0.014, 0.0, -0.014), m.v3(0.014, 0.32, 0.014), gfx.PLAIN)
+    block_at(mut g, mut pen, at(0.0, 0.3, -0.29), 0xff403c40, m.v3(-0.05, -0.2, -0.03), m.v3(0.05, 0.2, 0.012), gfx.PLAIN)
+}
+
+fn pendant(mut g: gfx.Gfx, mut pen: gfx.Pen, lit: bool) {
+    let first = pen.model.nf
+    egg(mut g, mut pen, at(0.0, -0.02, 0.0), if lit { 0xffd0f4ff } else { 0xff605c58 }, m.v3(0.06, 0.08, 0.06), 6, gfx.PLAIN)
+    loft_at(mut g, mut pen, m.IDENT, if lit { 0xff78b8e8 } else { 0xff383838 }, [r4(0.01, 0.26, 0.26, 0.0), r4(0.17, 0.06, 0.06, 1.0)], 10, gfx.PLAIN)
+    if lit { unlit_from(mut g, pen, first) }
+    let green: u32 = 0xff405c34
+    loft_at(mut g, mut pen, m.IDENT, green, [r4(0.3, 0.03, 0.03, 0.0), r4(0.2, 0.07, 0.07, 0.3), r4(0.13, 0.16, 0.16, 0.6), r4(0.0, 0.29, 0.29, 0.95), r4(-0.02, 0.29, 0.29, 1.0)], 10, gfx.PLAIN)
+    for i: i32 in 0..4 {
+        block_at(mut g, mut pen, at(0.0, 0.3 + i.to_f32() * 0.5, 0.0), gfx.shade(0xff605850, 1.0 - i.to_f32() * 0.25), m.v3(-0.01, 0.0, -0.01), m.v3(0.01, 0.5, 0.01), gfx.PLAIN)
+    }
+}
+
+fn flood(mut g: gfx.Gfx, mut pen: gfx.Pen, lit: bool) {
+    let keep = pen.xf
+    pen.xf = keep.rx(0.55)
+    let first = pen.model.nf
+    pen.tint = if lit { 0xffc0c0c0 } else { 0xff40403c }
+    g.quad(mut pen, m.v3(0.2, 0.14, 0.04), m.v3(-0.2, 0.14, 0.04), m.v3(-0.2, -0.14, 0.04), m.v3(0.2, -0.14, 0.04), FLOOD_FACE.whole())
+    if lit { unlit_from(mut g, pen, first) }
+    let steel = STEEL.whole()
+    block_at(mut g, mut pen, m.IDENT, 0xff707070, m.v3(-0.23, -0.17, -0.14), m.v3(0.23, 0.17, 0.035), steel)
+    block_at(mut g, mut pen, at(0.0, 0.18, 0.06).rx(-0.3), 0xff808080, m.v3(-0.24, -0.01, -0.1), m.v3(0.24, 0.01, 0.12), steel)
+    pen.xf = keep
+    block_at(mut g, mut pen, at(0.0, -0.12, -0.18), 0xff606060, m.v3(-0.05, -0.1, -0.06), m.v3(0.05, 0.12, 0.08), steel)
+}
+
+fn lamp_slot(kind: lv.LampKind) -> u64 {
+    match kind {
+        .Post => 0,
+        .Wall => 1,
+        .Hanging => 2,
+        .Flood => 3,
+    }
+}
+
+fn Kit.draw_lamp(k: Kit, mut g: gfx.Gfx, lamp: lv.Lamp, light: gfx.Light) {
+    let i = lamp_slot(lamp.kind)
+    let t = m.move_to(lamp.at).ry(lamp.yaw)
+    g.draw(if lamp.on { k.lamps_on[i] } else { k.lamps_off[i] }, [t], light)
+    if lamp.kind == .Post || lamp.kind == .Flood {
+        let drop = if lamp.kind == .Post { 0.3f32 } else { 0.2 }
+        let foot = if lamp.kind == .Post { lamp.at } else { t.point(m.v3(0.0, 0.0, -0.18)) }
+        let tall = lamp.at.y - drop
+        let base = m.v3(foot.x, 0.0, foot.z)
+        g.draw(k.pole, [m.move_to(base).scaled(m.v3(1.0, tall, 1.0))], light)
+        g.draw(k.pole, [m.move_to(base).scaled(m.v3(2.0, 0.32, 2.0))], light)
+        g.draw(k.pole, [m.move_to(base).scaled(m.v3(3.0, 0.09, 3.0))], light)
+        if lamp.kind == .Post { g.draw(k.pole, [m.move_to(m.v3(foot.x, tall - 0.2, foot.z)).scaled(m.v3(1.5, 0.14, 1.5))], light) }
+    }
+}
+
+fn Kit.draw_lamps(k: Kit, mut g: gfx.Gfx, l: lv.Level) {
+    for i: u64 in 0..l.nlamps.to_u64() {
+        let lamp = l.lamps[i]
+        let lo = m.v3(lamp.at.x - 0.4, 0.0, lamp.at.z - 0.4)
+        if !g.cam.sees(lo, lamp.at.add(m.v3(0.4, 0.6, 0.4)), FAR) { continue }
+        let near = if lamp.on { lamp.color.scale(0.3) } else { m.ZERO }
+        k.draw_lamp(mut g, lamp, gfx.Light { ambient: exposed(l.ambient).add(near), key: exposed(l.moon), to_key: l.to_moon })
+    }
+}
+
+/// A lamp's colour at full saturation, scaled so its strongest channel is `peak` of 255.
+fn lamp_tint(c: m.V3, peak: f32) -> u32 {
+    let top = std.f32.max(std.f32.max(c.x, c.y), std.f32.max(c.z, 0.01))
+    let k = peak / top
+    gfx.pack(c.x * k, c.y * k, c.z * k)
+}
+
+fn draw_lamp_glow(mut g: gfx.Gfx, l: lv.Level, time: f32) {
+    for i: u64 in 0..l.nlamps.to_u64() {
+        let lamp = l.lamps[i]
+        if !lamp.on || !g.cam.sees(lamp.at.add(m.v3(-2.0, -3.0, -2.0)), lamp.at.add(m.v3(2.0, 1.0, 2.0)), FAR) { continue }
+        lamp_glow(mut g, lamp, time + i.to_f32() * 7.3)
+    }
+}
+
+fn lamp_glow(mut g: gfx.Gfx, lamp: lv.Lamp, time: f32) {
+    let electric = lamp.kind == .Flood || lamp.kind == .Hanging
+    let flicker = if electric { 1.0f32 } else { 0.93 + std.f32.sin(time * 11.0) * 0.04 + std.f32.sin(time * 4.3) * 0.04 }
+    let ahead = lamp.at.sub(g.cam.eye).norm().scale(-0.24)
+    let at = lamp.at.add(ahead)
+    glow(mut g, at, 3.4, lamp_tint(lamp.color, 42.0 * flicker))
+    glow(mut g, at, 1.1, lamp_tint(lamp.color, 96.0 * flicker))
+    if lamp.kind == .Flood {
+        let dir = m.heading(lamp.yaw).scale(0.86).add(m.v3(0.0, -0.52, 0.0))
+        shaft(mut g, lamp.at, dir, 4.6, 1.7, lamp_tint(lamp.color, 26.0))
+    } else {
+        let wide = if lamp.kind == .Hanging { 1.5f32 } else { 1.15 }
+        shaft(mut g, lamp.at.add(m.v3(0.0, -0.12, 0.0)), m.v3(0.0, -1.0, 0.0), lamp.at.y - 0.12, wide, lamp_tint(lamp.color, 17.0 * flicker))
+    }
+}
+
+/// One lamp by itself, bulb a metre and a half up.
+pub fn Kit.show_lamp(k: Kit, mut g: gfx.Gfx, kind: lv.LampKind, on: bool, time: f32, light: gfx.Light) {
+    let color = if kind == .Flood { m.v3(1.5, 1.7, 1.9) } else { m.v3(1.9, 1.25, 0.55) }
+    let lamp = lv.Lamp { at: m.v3(0.0, 1.5, 0.0), color, reach: 8.0, on, kind, yaw: 0.0 }
+    k.draw_lamp(mut g, lamp, light)
+    if on { lamp_glow(mut g, lamp, time) }
+}

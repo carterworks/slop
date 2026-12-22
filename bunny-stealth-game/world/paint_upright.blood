@@ -1,0 +1,320 @@
+namespace scene
+
+const FACADE: Sheet = sheet(1, 0, 0, 128, 96)
+const SASH_LIT: Sheet = sheet(1, 128, 0, 64, 96)
+const SASH_DARK: Sheet = sheet(1, 192, 0, 64, 96)
+const PANELLING: Sheet = sheet(1, 0, 96, 64, 96)
+const HEDGE: Sheet = sheet(1, 64, 96, 128, 80)
+const FRINGE: Sheet = cutout(1, 64, 176, 128, 16)
+const MEADOW: Sheet = cutout(1, 192, 96, 64, 64)
+const BEDDING: Sheet = cutout(1, 192, 160, 64, 32)
+const HEDGE_TOP: Sheet = sheet(1, 0, 192, 64, 64)
+const RAILINGS: Sheet = cutout(1, 64, 192, 64, 64)
+const GLAZING: Sheet = cutout(1, 128, 192, 64, 64)
+const CRATE_SIDE: Sheet = sheet(1, 192, 192, 32, 32)
+const CRATE_LID: Sheet = sheet(1, 224, 192, 32, 32)
+const TROUGH: Sheet = sheet(1, 192, 224, 64, 32)
+
+const LEAVES: [u32; 6] = [0x142414, 0x1e361c, 0x2c4a26, 0x3e6232, 0x567c40, 0x7a9c56]
+const STONE: u32 = 0xa89a80
+const IRON: [u32; 4] = [0x1a1c20, 0x2c3036, 0x464c54, 0x7c848c]
+
+fn paint_uprights(mut g: gfx.Gfx) {
+    paint_facade(mut g)
+    paint_sashes(mut g)
+    paint_panelling(mut g)
+    paint_hedges(mut g)
+    paint_meadow(mut g)
+    paint_railings(mut g)
+    paint_glazing(mut g)
+    paint_crate(mut g)
+    paint_trough(mut g)
+}
+
+/// Coursed limestone, 32 texels to the metre, on a rusticated base course.
+fn paint_facade(mut g: gfx.Gfx) {
+    let s = FACADE
+    wipe(mut g, s, ink(0x5a5040))
+    let r = m.Rng { s: 90 }
+    let y: i32 = 6
+    for row: i32 in 0..7 {
+        let h: i32 = if row % 3 == 1 { 9 } else { 11 }
+        let x: i32 = if row % 2 == 0 { 0 } else { -9 }
+        let from = x
+        while x < from + 128 {
+            let w = std.num.min(12 + (r.next() % 4).to_i32() * 4, from + 128 - x)
+            if from + 128 - x - w < 8 { w = from + 128 - x }
+            let c = gfx.blend(ink(STONE), any_of([0xb8a488, 0x94907e, 0xa88c70, 0xb0a898], mut r), 0.55)
+            ashlar(mut g, s, x, y, w - 1, h - 1, c, row.to_u32() * 7 + 300)
+            x += w
+        }
+        y += h
+    }
+    for x: i32 in 0..128 {
+        for k: i32 in 0..6 { put(mut g, s, x, k, gfx.shade(ink(STONE), [0.5f32, 0.66, 0.9, 1.05, 0.94, 0.5][k.to_u64()] * (0.94 + grit(x, k, 3) * 0.1))) }
+        for k: i32 in 0..4 { put(mut g, s, x, y + k, gfx.shade(ink(STONE), [1.25f32, 1.1, 0.8, 0.5][k.to_u64()] * (0.94 + grit(x, k, 4) * 0.1))) }
+    }
+    for i: i32 in 0..4 { ashlar(mut g, s, i * 32, y + 4, 31, 95 - y - 4, ink(0x8c8272), i.to_u32() * 3 + 400) }
+    for x: i32 in 0..128 {
+        let run = 14.0 + cloudy(s, x, 0, 8, 70) * 46.0
+        let wet = cloudy(s, x, 40, 4, 71)
+        for k: i32 in 6..96 {
+            let drip = m.clamp01(1.0 - k.to_f32() / run) * wet
+            tone(mut g, s, x, k, 1.0 - drip * 0.42)
+            let damp = m.clamp01((k.to_f32() - 80.0 + cloudy(s, x, k, 8, 72) * 14.0) / 22.0)
+            rub(mut g, s, x, k, ink(0x3c4a2c), damp * 0.6)
+        }
+    }
+}
+
+fn paint_sashes(mut g: gfx.Gfx) {
+    for lit in [true, false] {
+        let s = if lit { SASH_LIT } else { SASH_DARK }
+        for y: i32 in 0..96 {
+            for x: i32 in 0..64 {
+                let (px, py) = ((x - 2) % 20, (y - 2) % 23)
+                let bar = x < 3 || x > 60 || y < 3 || y > 92 || px >= 18 || py >= 21 || (y > 45 && y < 50)
+                let c = if bar {
+                    let edge = px == 18 || py == 21 || y == 46 || x == 0 || y == 0
+                    if lit { if edge { ink(0x8a6a40) } else { ink(0x4a3624) } } else if edge { ink(0xa8a498) } else { ink(0x6c6a62) }
+                } else if lit {
+                    let swag = 11.0 + std.f32.sin(x.to_f32() * std.f32.PI / 64.0) * -7.0 + y.to_f32() * 0.05
+                    let (from_left, from_right) = (x.to_f32(), 63.0 - x.to_f32())
+                    let side = std.f32.min(from_left, from_right)
+                    let fold = std.f32.sin(side * 1.4 + y.to_f32() * 0.03) * 0.12
+                    let warm = 0.95 - (y.to_f32() - 34.0).abs() * 0.008 - (x.to_f32() - 32.0).abs() * 0.007
+                    if side < swag + 2.0 { gfx.shade(ink(0xb05c34), 0.72 + fold + warm * 0.2) } else {
+                        ramp([0x9a5c20, 0xd08a30, 0xf0b448, 0xffd878, 0xfff0b0], warm - 0.12, x, y)
+                    }
+                } else {
+                    let sheen = std.f32.sin((x.to_f32() + y.to_f32() * 0.7) * 0.11 + ((y / 23) + (x / 20)).to_f32() * 0.5)
+                    ramp([0x0c1220, 0x141e30, 0x203046, 0x3c5470, 0x6c88a4], m.clamp01(sheen - 0.35) + cloudy(s, x, y, 8, 5) * 0.25, x, y)
+                }
+                put(mut g, s, x, y, c)
+            }
+        }
+    }
+}
+
+/// Damask over oak wainscot, two metres to the repeat.
+fn paint_panelling(mut g: gfx.Gfx) {
+    let s = PANELLING
+    for y: i32 in 0..96 {
+        for x: i32 in 0..64 {
+            let u = ((x + (if (y / 16) % 2 == 0 { 0 } else { 8 })) % 16 - 8).abs()
+            let v = (y % 16 - 8).abs()
+            let motif = (u * u + v * v == 9) || (u * u + v * v == 10) || u + v < 2 || (u == v && u > 3 && u < 7) || (u < 2 && v > 5)
+            let paper = if motif { 0x7a8c58 } else if x % 8 == 0 { 0x3a5444 } else { 0x2e4a3e }
+            put(mut g, s, x, y, gfx.shade(ink(paper), 0.9 + cloudy(s, x, y, 16, 6) * 0.2 + grit(x, y, 7) * 0.08))
+        }
+        for x: i32 in 0..64 {
+            let grain = cloudy(Sheet { w: 256, h: 256, ..s }, x * 4, y, 6, 14) * 0.24 + grit(x, y / 3, 15) * 0.12
+            let k = 0.82 + grain
+            let wood = ink(0x7a4e2c)
+            if y < 7 { put(mut g, s, x, y, gfx.shade(ink(0xb0a07c), [0.6f32, 1.0, 1.15, 0.9, 0.7, 1.05, 0.5][y.to_u64()])) }
+            if y >= 62 && y < 67 { put(mut g, s, x, y, gfx.shade(wood, k * [1.5f32, 1.2, 0.9, 0.7, 0.45][(y - 62).to_u64()])) }
+            if y >= 67 {
+                let (px, py) = (x % 32, y - 67)
+                let inset = std.num.min(std.num.min(px - 4, 27 - px), std.num.min(py - 3, 19 - py))
+                let lit_side = px - 4 == inset || py - 3 == inset
+                let bevel = if inset == 0 { if lit_side { 0.5f32 } else { 1.4 } } else if inset == 2 { if lit_side { 1.4f32 } else { 0.55 } } else { 1.0 }
+                let foot = if py > 22 { 0.62f32 + (py - 22).to_f32() * 0.06 } else { 1.0 }
+                put(mut g, s, x, y, gfx.shade(wood, k * bevel * foot))
+            }
+        }
+    }
+}
+
+fn foliage(mut g: gfx.Gfx, s: Sheet, count: i32, seed: u32, size: f32) {
+    let r = m.Rng { s: seed }
+    for i: i32 in 0..count {
+        let depth = i.to_f32() / count.to_f32()
+        let x = r.span(0.0, s.w.to_f32())
+        let y = r.span(0.0, s.h.to_f32())
+        let clump = cloudy(s, x.to_i32(), y.to_i32(), 16, seed)
+        let t = depth * 0.62 + clump * 0.24 + r.unit() * 0.12 - 0.04
+        leaf(mut g, s, x, y, size * r.span(0.8, 1.2), size * 0.6, r.span(0.0, 6.28), ramp(LEAVES, t, 0, 0))
+    }
+}
+
+fn paint_hedges(mut g: gfx.Gfx) {
+    wipe(mut g, HEDGE, ink(0x0c160e))
+    let r = m.Rng { s: 31 }
+    for i: i32 in 0..26 {
+        let x = r.span(0.0, 128.0)
+        stroke(mut g, HEDGE, x, 80.0, x + r.span(-8.0, 8.0), r.span(30.0, 66.0), ink(0x4a3624), ink(0x1c1a12))
+    }
+    foliage(mut g, HEDGE, 2300, 33, 2.5)
+    for y: i32 in 0..80 {
+        let low = m.clamp01((y.to_f32() - 62.0) / 18.0)
+        for x: i32 in 0..128 { tone(mut g, HEDGE, x, y, 1.1 - low * 0.45 - y.to_f32() * 0.0018) }
+    }
+    wipe(mut g, HEDGE_TOP, ink(0x16281a))
+    foliage(mut g, HEDGE_TOP, 1300, 35, 2.4)
+    for y: i32 in 0..64 {
+        for x: i32 in 0..64 { tone(mut g, HEDGE_TOP, x, y, 1.12) }
+    }
+    wipe(mut g, FRINGE, 0)
+    for i: i32 in 0..520 {
+        let up = r.unit()
+        let y = 16.0 - up * up * 13.0
+        let x = r.span(3.0, 125.0)
+        if y > 16.0 - cloudy(HEDGE, x.to_i32(), 0, 8, 9) * 16.0 - 3.0 {
+            leaf(mut g, FRINGE, x, y, 2.5, 1.5, r.span(0.0, 6.28), ramp(LEAVES, 0.35 + r.unit() * 0.5, 0, 0))
+        }
+    }
+}
+
+/// Long meadow grass gone to seed, with a little cow parsley.
+fn paint_meadow(mut g: gfx.Gfx) {
+    let r = m.Rng { s: 44 }
+    wipe(mut g, MEADOW, 0)
+    for i: i32 in 0..210 {
+        let near = i.to_f32() / 210.0
+        let x = r.span(3.0, 61.0)
+        let tall = r.span(24.0, 60.0) * (1.0 - near * 0.4)
+        let lean = r.span(-8.0, 8.0)
+        let c = gfx.shade(any_of([0x5a7a3c, 0x6c8a44, 0x4c6c36, 0x8c9858, 0x7c9450], mut r), 0.55 + near * 0.6)
+        let (px, py) = (x, 64.0f32)
+        for k: i32 in 1..7 {
+            let t = k.to_f32() / 6.0
+            let (nx, ny) = (x + lean * t * t, 64.0 - tall * t)
+            stroke(mut g, MEADOW, px, py, nx, ny, gfx.shade(c, 0.3 + (t - 0.16) * 0.8), gfx.shade(c, 0.3 + t * 0.8))
+            if t < 0.5 { stroke(mut g, MEADOW, px + 1.0, py, nx + 1.0, ny, gfx.shade(c, 0.24 + t * 0.6), gfx.shade(c, 0.3 + t * 0.6)) }
+            px = nx
+            py = ny
+        }
+        if i % 5 == 0 {
+            for k: i32 in 0..6 { stone(mut g, MEADOW, px + (k % 2).to_f32() - 0.5, py + k.to_f32() * 1.3, 1.1, 0.9, ink(0xc0b078)) }
+        }
+    }
+    for i: i32 in 0..5 {
+        let x = 7.0 + i.to_f32() * 12.5
+        let y = 9.0 + r.unit() * 15.0
+        stroke(mut g, MEADOW, x, y, x + r.span(-3.0, 3.0), 60.0, ink(0x88a058), ink(0x34502c))
+        for k: i32 in 0..11 {
+            let a = k.to_f32() * 0.7
+            stone(mut g, MEADOW, x + std.f32.cos(a) * 4.2, y - 1.0 + std.f32.sin(a) * 1.6, 1.0, 0.9, ink(0xd8dccc))
+        }
+    }
+    wipe(mut g, BEDDING, 0)
+    for i: i32 in 0..260 {
+        let near = i.to_f32() / 260.0
+        let y = 31.0 - r.unit() * (20.0 - near * 8.0)
+        leaf(mut g, BEDDING, r.span(3.0, 61.0), y, 3.4, 1.7, r.span(0.0, 6.28), ramp(LEAVES, 0.2 + near * 0.6, 0, 0))
+    }
+    for i: i32 in 0..24 {
+        let x = r.span(3.0, 61.0)
+        let y = r.span(5.0, 21.0)
+        let c = any_of([0xb8b4cc, 0x9c94b8, 0xc8c4bc], mut r)
+        for k: i32 in 0..5 {
+            let a = k.to_f32() * 1.256
+            put(mut g, BEDDING, (x + std.f32.cos(a) * 1.6).round().to_i32(), (y + std.f32.sin(a) * 1.6).round().to_i32(), c)
+        }
+        put(mut g, BEDDING, x.round().to_i32(), y.round().to_i32(), ink(0xd8b860))
+    }
+}
+
+fn iron_bar(mut g: gfx.Gfx, s: Sheet, x0: i32, y0: i32, w: i32, h: i32) {
+    for y: i32 in y0..y0 + h {
+        for x: i32 in x0..x0 + w {
+            let across = if w < h { x - x0 } else { y - y0 }
+            let k: u64 = if across == 0 { 2 } else if across == 1 { 3 } else if across + 1 >= std.num.min(w, h) { 0 } else { 1 }
+            put(mut g, s, x, y, gfx.shade(ink(IRON[k]), 0.85 + grit(x, y, 20) * 0.3))
+        }
+    }
+}
+
+/// One metre by three: four spear-topped bars between two rails with scrolls.
+fn paint_railings(mut g: gfx.Gfx) {
+    let s = RAILINGS
+    wipe(mut g, s, 0)
+    for i: i32 in 0..4 {
+        let x = i * 16 + 6
+        iron_bar(mut g, s, x, 6, 4, 58)
+        for k: i32 in 0..7 {
+            let half = if k < 4 { k / 2 + 1 } else { 7 - k }
+            for d: i32 in 0 - half..half { put(mut g, s, x + 2 + d, k, ink(IRON[(if d < 0 { 3i32 } else { 1 }).to_u64()])) }
+        }
+        for a: i32 in 0..20 {
+            let (sn, cs) = std.f32.sin_cos(a.to_f32() * 0.314)
+            let (cx, cy) = (i.to_f32() * 16.0 + 16.0, 14.5f32)
+            put(mut g, s, wrap((cx + cs * 5.0).floor().to_i32(), 64), (cy + sn * 2.6).floor().to_i32(), ink(if sn < 0.0 { 0x6c747c } else { 0x30343a }))
+        }
+    }
+    for y in [10i32, 18, 58] { iron_bar(mut g, s, 0, y, 64, 3) }
+}
+
+fn paint_glazing(mut g: gfx.Gfx) {
+    let s = GLAZING
+    wipe(mut g, s, 0)
+    for x in [0i32, 31, 61] { iron_bar(mut g, s, x, 0, 3, 64) }
+    for y in [0i32, 15, 31, 47, 61] { iron_bar(mut g, s, 0, y, 64, 2) }
+    let r = m.Rng { s: 12 }
+    for i: i32 in 0..70 {
+        let y = r.span(2.0, 64.0).to_i32()
+        rub(mut g, s, (r.next() % 64).to_i32(), y, ink(0x8c4c28), 0.6)
+    }
+}
+
+fn plank(mut g: gfx.Gfx, s: Sheet, x0: i32, y0: i32, w: i32, h: i32, c: u32) {
+    let along_x = w > h
+    let own = 0.85 + m.hash2(x0, y0, 31) * 0.3
+    for y: i32 in y0..y0 + h {
+        for x: i32 in x0..x0 + w {
+            let (a, b) = if along_x { (x / 5, y) } else { (y / 5, x) }
+            let k = own * (0.8 + grit(a, b, 32) * 0.28 + grit(x, y, 33) * 0.1)
+            if x == x0 || y == y0 { k *= 1.28 }
+            if x == x0 + w - 1 || y == y0 + h - 1 { k *= 0.5 }
+            put(mut g, s, x, y, gfx.shade(c, k))
+        }
+    }
+}
+
+fn paint_crate(mut g: gfx.Gfx) {
+    let wood = ink(0x9c7444)
+    let dark = ink(0x7c5830)
+    for i: i32 in 0..4 {
+        plank(mut g, CRATE_SIDE, 0, i * 8, 32, 8, dark)
+        plank(mut g, CRATE_LID, i * 8, 0, 8, 32, wood)
+    }
+    for i: i32 in 0..24 {
+        for k: i32 in 0..5 {
+            let c = gfx.shade(wood, if k == 0 { 1.3 } else if k == 4 { 0.45 } else { 0.92 + grit(i, k, 34) * 0.2 })
+            put(mut g, CRATE_SIDE, i + 4, 27 - i + k - 2, c)
+        }
+    }
+    for s in [CRATE_SIDE, CRATE_LID] {
+        plank(mut g, s, 0, 0, 32, 5, wood)
+        plank(mut g, s, 0, 27, 32, 5, wood)
+        plank(mut g, s, 0, 5, 5, 22, wood)
+        plank(mut g, s, 27, 5, 5, 22, wood)
+        for x in [2i32, 29] {
+            for y in [2i32, 29, 12, 20] {
+                put(mut g, s, x, y, ink(0x2c241c))
+                put(mut g, s, x, y - 1, ink(0xc8b890))
+            }
+        }
+    }
+}
+
+fn paint_trough(mut g: gfx.Gfx) {
+    let s = TROUGH
+    ashlar(mut g, s, 0, 0, 64, 32, ink(0xa49c8c), 500)
+    for y: i32 in 0..32 {
+        for x: i32 in 0..64 {
+            if y < 5 { tone(mut g, s, x, y, [1.2f32, 1.1, 0.95, 0.75, 0.5][y.to_u64()]) }
+            if y > 27 { tone(mut g, s, x, y, 0.8) }
+            let px = x % 32
+            let inset = std.num.min(std.num.min(px - 2, 29 - px), std.num.min(y - 7, 26 - y))
+            if inset == 0 { tone(mut g, s, x, y, if y == 7 || px == 2 { 0.55 } else { 1.3 }) }
+            let sag = 11.0 + std.f32.sin((px - 5).to_f32() * std.f32.PI / 22.0) * 8.0
+            if px >= 5 && px <= 27 {
+                let d = y.to_f32() - sag
+                if d.abs() < 2.4 { tone(mut g, s, x, y, 1.12 - d * 0.22 + (if (x + y) % 3 == 0 { 0.14f32 } else { -0.05 })) }
+                if d >= 2.4 && d < 3.8 { tone(mut g, s, x, y, 0.62) }
+            }
+            rub(mut g, s, x, y, ink(0x4c5c38), m.clamp01(cloudy(s, x, y, 8, 77) * 1.6 - 1.0 + y.to_f32() * 0.012))
+        }
+    }
+}

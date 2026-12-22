@@ -4,9 +4,9 @@ const PALE: u32 = 0xffd0e8d8
 
 pub fn draw(mut g: gfx.Gfx, s: sim.Game) {
     let b = s.bunny
-    g.label("LIFE", 14, 12, 1, PALE)
+    g.label("PLUCK", 14, 12, 1, PALE)
     g.rect(14, 22, 100, 6, 0xff101010, 0.7)
-    g.rect(14, 22, b.life.to_i32(), 6, 0xff60d080, 1.0)
+    g.rect(14, 22, b.pluck.to_i32(), 6, 0xff60d080, 1.0)
     let lit = m.smooth((b.light - 0.16) / 0.6)
     g.rect(14, 32, 100, 3, 0xff101010, 0.7)
     g.rect(14, 32, (lit * 100.0).to_i32(), 3, 0xff60e0f0, 1.0)

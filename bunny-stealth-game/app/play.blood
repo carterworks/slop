@@ -7,6 +7,8 @@ pub struct Stage {
     pub bunny: cast.Pose
     pub foxes: [cast.Pose; 16]
     pub night: f32
+    pub visor: f32
+    pub ears: f32
 }
 
 /// Starts `mission` from the top.
@@ -100,7 +102,7 @@ fn App.light_on(a: App, p: m.V3) -> gfx.Light {
         }
     }
     let sum = sum.add(m.v3(torch, torch, torch * 0.85))
-    gfx.Light { ambient: sum.scale(0.62).add(m.v3(0.05, 0.06, 0.09)), key: sum.scale(0.85), to_key: toward.norm() }
+    gfx.Light { ambient: sum.scale(0.62).add(m.v3(0.13, 0.14, 0.19)), key: sum.scale(0.85).add(m.v3(0.1, 0.12, 0.17)), to_key: toward.norm() }
 }
 
 fn App.draw_world(mut a: App, dt: f32) {
@@ -113,7 +115,7 @@ fn App.draw_world(mut a: App, dt: f32) {
         fog_near: 8.0,
         fog_far: m.mix(34.0, 50.0, night),
         night_vision: night,
-        red: m.clamp01(1.0 - b.hurt_t * 2.5) * 0.7,
+        flash: m.clamp01(1.0 - b.netted_t * 3.0) * 0.5,
         fade: if a.game.ending == .Playing { 0.0 } else { m.clamp01(a.game.ending_t - 2.0) * 0.6 },
         grain: a.gfx.look.grain,
     }
@@ -135,10 +137,42 @@ fn App.draw_world(mut a: App, dt: f32) {
     let goal = bunny_goal(b, a.game.time)
     let quick = if b.busy() { 30.0f32 } else { 18.0 }
     a.stage.bunny = a.stage.bunny.mix(goal, 1.0 - std.f32.exp(-quick * dt))
-    let near = a.game.cam.eye.sub(b.chest()).len()
-    if near > 0.75 {
-        let bones = cast.bunny_bones(a.stage.bunny, m.move_to(b.at).ry(b.yaw))
-        a.gfx.draw(a.bunny, bones, a.light_on(b.chest()))
+    a.stage.visor = m.damp(a.stage.visor, if b.goggles { 1.0 } else { 0.0 }, 12.0, dt)
+    a.stage.ears = m.damp(a.stage.ears, a.perk(), 8.0, dt)
+    if a.game.cam.eye.sub(b.chest()).len() > 0.75 { a.draw_bunny() }
+    a.draw_effects()
+}
+
+fn App.draw_bunny(mut a: App) {
+    let b = a.game.bunny
+    let pose = a.stage.bunny
+    cast.bunny_goggles(mut pose, a.stage.visor)
+    if !b.busy() && b.grounded { cast.bunny_ears(mut pose, a.stage.ears) }
+    if b.aiming { cast.bunny_look(mut pose, 0.0, m.clamp(a.game.cam_pitch - 0.4, -0.5, 0.5)) }
+    let bones = cast.bunny_bones(pose, m.move_to(b.at).ry(b.yaw))
+    let light = a.light_on(b.chest())
+    a.gfx.draw(a.bunny, bones, light)
+    a.draw_bouquet(cast.bunny_back(bones), light)
+    if b.busy() && b.act == .Eat { a.kit.show(mut a.gfx, .Sandwich, cast.bunny_hand(bones).scaled(m.v3(0.6, 0.6, 0.6)), 0, light) }
+}
+
+/// Ears flatten when something is close to noticing the bunny and lift when it listens.
+fn App.perk(a: App) -> f32 {
+    let b = a.game.bunny
+    if a.game.phase == .Alert { return -0.8 }
+    let danger: f32 = 0.0
+    for i: u64 in 0..a.game.nfoxes.to_u64() { danger = std.f32.max(danger, a.game.foxes[i].aware) }
+    if danger > 0.1 { -danger } else if b.low { 0.0 } else if b.speed < 0.3 { 0.7 } else { 0.0 }
+}
+
+fn App.draw_bouquet(mut a: App, back: m.Xf, light: gfx.Light) {
+    let n: f32 = 0.0
+    for i: u64 in 0..5 {
+        if a.game.bunny.carried[i] {
+            let lean = back.moved(m.v3(0.0, -0.18, 0.0)).rz(0.5 - n * 0.3).rx(-0.25)
+            a.kit.show(mut a.gfx, .Flower, lean.scaled(m.v3(0.75, 0.75, 0.75)), i.to_u32(), light)
+            n += 1.0
+        }
     }
 }
 
@@ -173,6 +207,9 @@ fn App.draw_things(mut a: App) {
             let foot = m.v3(end.x, 0.0, end.z)
             a.kit.show(mut a.gfx, .Emitter, m.move_to(foot), 0, a.light_on(end))
         }
+    }
+    for s in a.game.baits {
+        if s.life > 0.0 { a.kit.show(mut a.gfx, .Sandwich, m.move_to(s.at), 0, a.light_on(s.at.add(m.v3(0.0, 0.3, 0.0)))) }
     }
     a.kit.show(mut a.gfx, .Exit, m.move_to(a.game.exit), if a.game.exit_open { 1 } else { 0 }, a.light_on(a.game.exit.add(m.v3(0.0, 0.6, 0.0))))
     for i: u64 in 0..a.game.shots.len() {

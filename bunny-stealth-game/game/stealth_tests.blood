@@ -38,13 +38,14 @@ test "light gives the bunny away and darkness keeps it" {
     assert dark.phase == .Hidden && dark.foxes[0].mind == .Patrol
 }
 
-test "a fox kicked before it finishes its radio call raises no alarm" {
+test "a fox lulled before it finishes its radio call raises no alarm" {
     let g = lawn(4.0, true)
     while g.foxes[0].mind != .Radio { g.wait(STEP, 0) }
     g.bunny.at = g.foxes[0].at.add(m.v3(1.0, 0.0, 0.0))
     g.bunny.yaw = WEST
-    g.press(KICK)
-    assert g.foxes[0].mind == .Asleep
+    g.press(PUFF)
+    g.wait(0.3, 0)
+    assert g.foxes[0].mind == .Dozing
     g.wait(8.0, SNEAK)
     assert g.phase == .Hidden && g.tally.alerts == 0
 }
@@ -85,4 +86,20 @@ test "a full charge clears a hedge-wide gap onto a planter, and a tap does not t
     g.press(LEAP)
     g.wait(1.0, 0)
     assert (g.bunny.at.x - x).abs() < 0.2
+}
+
+test "a sandwich left in a fox's way becomes a nap" {
+    let g = lawn(6.0, false)
+    g.bunny.yaw = WEST
+    g.press(GIVE)
+    g.bunny.at = m.v3(21.5, 0.0, 4.5)
+    g.wait(20.0, SNEAK)
+    assert g.foxes[0].mind == .Asleep && g.phase == .Hidden
+}
+
+test "a net wears the bunny down until it is caught" {
+    let g = lawn(3.0, true)
+    g.bunny.sandwiches = 0
+    g.wait(30.0, 0)
+    assert g.ending == .Caught && g.tally.nets == 3
 }

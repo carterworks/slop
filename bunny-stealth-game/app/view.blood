@@ -6,7 +6,7 @@ const DARK: u32 = 4
 const GOGGLES_DOWN: u32 = 8
 
 /// The model viewer's catalogue: a name, then its animations.
-const SHELF: [str; 9] = [
+const SHELF: [str; 23] = [
     "bunny|idle|walk|run|crouch|sneak|leap|land|puff|thump|throw|pick|arrange|drag|eat|wriggle|caught|give",
     "fox|idle|walk|run|look|ready|swing|radio|startle|doze|asleep|wake|dragged|munch|sneeze",
     "flower|red|yellow|blue|white|violet",
@@ -16,6 +16,20 @@ const SHELF: [str; 9] = [
     "emitter",
     "pebble",
     "exit|closed|open",
+    "tree",
+    "topiary",
+    "statue",
+    "fountain",
+    "bench",
+    "barrow",
+    "urn",
+    "gnome",
+    "painting",
+    "column",
+    "lamp-post|on|off",
+    "lamp-wall|on|off",
+    "lamp-hanging|on|off",
+    "lamp-flood|on|off",
 ]
 
 const BUNNY_MOVES: [cast.BunnyMove; 17] = [
@@ -29,6 +43,8 @@ const FOX_MOVES: [cast.FoxMove; 14] = [
 ]
 
 const THINGS: [scene.Thing; 7] = [.Flower, .Vase, .Sandwich, .SpyCam, .Emitter, .Pebble, .Exit]
+
+const LAMPS: [lv.LampKind; 4] = [.Post, .Wall, .Hanging, .Flood]
 
 /// Writes one shelf line and returns its length, or 0 past the end.
 @export("app_shelf") pub fn app_shelf(i: u32, mut out: [u8]) -> u32 {
@@ -65,7 +81,9 @@ const THINGS: [scene.Thing; 7] = [.Flower, .Vase, .Sandwich, .SpyCam, .Emitter, 
             let p = cast.fox_pose(FOX_MOVES[(anim % 14).to_u64()], t)
             a.gfx.draw(a.fox, cast.fox_bones(p, m.IDENT), light)
         }
-        _ => a.kit.show(mut a.gfx, THINGS[((item - 2) % 7).to_u64()], m.IDENT, anim, light),
+        i if i <= 8 => a.kit.show(mut a.gfx, THINGS[(item - 2).to_u64()], m.IDENT, anim, light),
+        i if i <= 18 => a.kit.show_prop(mut a.gfx, scene.KINDS[(item - 9).to_u64()], m.IDENT, light),
+        _ => a.kit.show_lamp(mut a.gfx, LAMPS[((item - 19) % 4).to_u64()], anim == 0, t, light),
     }
     a.gfx.finish()
     a.gfx.tris_drawn

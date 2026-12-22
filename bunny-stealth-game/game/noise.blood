@@ -27,6 +27,7 @@ pub fn Game.make_curious(mut g: Game, i: u64, at: m.V3) {
     f.mind = .Curious
     f.t = 0.0
     f.trail = -1
+    f.bait = -1
     f.goal = at
     f.shown = at
     g.foxes[i] = f

@@ -12,7 +12,7 @@ pub fn Game.launch(mut g: Game, shot: Flying) {
 /// Moves a thrown thing one step and says whether it struck the ground or a wall.
 pub fn Game.fly(g: Game, mut s: Flying, dt: f32) -> bool {
     let from = s.at
-    if s.kind == .Pebble { s.vel.y -= GRAVITY * 0.7 * dt }
+    s.vel.y -= GRAVITY * 0.7 * dt
     s.at = s.at.add(s.vel.scale(dt))
     s.life -= dt
     let h = g.tall_at(s.at)
@@ -26,7 +26,7 @@ pub fn Game.step_shots(mut g: Game, dt: f32) {
         let s = g.shots[i]
         if s.life > 0.0 {
             let struck = g.fly(mut s, dt)
-            if s.kind == .Pebble { g.step_pebble(mut s, struck) } else { g.step_dart(mut s, struck) }
+            g.step_pebble(mut s, struck)
             g.shots[i] = s
         }
     }
@@ -60,36 +60,5 @@ fn Game.step_pebble(mut g: Game, mut s: Flying, struck: bool) {
         g.say(.PebbleHit, s.at, 1.0)
         g.burst(.Spark, s.at, 4, 1.2, 0xffa0c0c0)
         g.noise(s.at, 9.0)
-    }
-}
-
-fn Game.step_dart(mut g: Game, mut s: Flying, struck: bool) {
-    let b = g.bunny
-    let d = s.at.sub(b.chest())
-    if d.len() < 0.45 && b.life > 0.0 {
-        s.life = 0.0
-        g.hurt(20.0)
-    } else if struck {
-        s.life = 0.0
-        g.burst(.Spark, s.at, 3, 1.0, 0xff80c0ff)
-    }
-}
-
-pub fn Game.hurt(mut g: Game, amount: f32) {
-    if g.ending != .Playing || g.bunny.hurt_t < 0.4 { return }
-    g.bunny.life -= amount
-    g.bunny.hurt_t = 0.0
-    g.tally.hits += 1
-    g.shake = std.f32.max(g.shake, 0.35)
-    g.say(.DartHit, g.bunny.at, 1.0)
-    if g.bunny.life <= 0.0 && g.bunny.sandwiches > 0 { g.eat() }
-    if g.bunny.life <= 0.0 {
-        g.bunny.life = 0.0
-        g.bunny.start(.Caught)
-        g.ending = .Caught
-        g.say(.Caught, g.bunny.at, 1.0)
-    } else {
-        g.say(.Hurt, g.bunny.at, 0.9)
-        if g.bunny.grounded { g.bunny.start(.Wriggle) }
     }
 }

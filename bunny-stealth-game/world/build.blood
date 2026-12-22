@@ -1,0 +1,769 @@
+namespace scene
+
+const CHUNK: i32 = 8
+const CHUNKS: u64 = 64
+/// Shadow edges get quarter-metre floor quads, in at most this many cells.
+const MAX_FINE: u32 = 800
+
+const GREY: u32 = 0xff808080
+
+/// Outward x and z for each side of a cell, and how far along the wall its left end sits.
+const SIDES: [(i32, i32); 4] = [(0, 1), (1, 0), (0, -1), (-1, 0)]
+
+/// One point of a wall's cross-section: metres outward and up, the texture row, and a shade.
+@derive(Copy)
+struct Rib { out: f32, y: f32, v: i32, k: f32 }
+
+@inline fn rib(out: f32, y: f32, v: i32, k: f32) -> Rib { Rib { out, y, v, k } }
+
+/// One metre of wall seen from its front: `left` is the bottom-left corner. A turn is 1 where the
+/// wall ends in an outer corner, -1 where it runs into an inner one.
+@derive(Copy)
+struct Side { left: m.V3, right: m.V3, out: m.V3, turn_l: f32, turn_r: f32, along: i32 }
+
+fn mottle(x: f32, z: f32) -> f32 {
+    let (ix, iz) = (x.floor().to_i32(), z.floor().to_i32())
+    let (fx, fz) = (m.smooth(x - x.floor()), m.smooth(z - z.floor()))
+    m.mix(
+        m.mix(m.hash2(ix, iz, 3), m.hash2(ix + 1, iz, 3), fx),
+        m.mix(m.hash2(ix, iz + 1, 3), m.hash2(ix + 1, iz + 1, 3), fx),
+        fz,
+    )
+}
+
+fn weathered(p: m.V3, k: f32) -> u32 {
+    let broad = mottle(p.x * 0.31, p.z * 0.31 + p.y * 0.2)
+    let close = mottle(p.x * 1.3 + 40.0, p.z * 1.3 + p.y)
+    let k = 128.0 * k * (0.78 + broad * 0.3 + close * 0.14)
+    gfx.pack(k * (0.95 + broad * 0.1), k, k * (1.06 - broad * 0.1))
+}
+
+fn is_floor(c: lv.Cell) -> bool { c == .Grass || c == .Gravel || c == .Tile || c == .Carpet }
+
+/// What shows underfoot. Cells you can see through borrow the floor beside them.
+fn ground_of(l: lv.Level, x: i32, z: i32) -> lv.Cell {
+    let c = l.cell(x, z)
+    if is_floor(c) { return c }
+    match c {
+        .Tall => .Grass,
+        .Burrow => .Burrow,
+        .Crate | .Fence | .Glass => {
+            for side in SIDES {
+                let n = l.cell(x + side.0, z + side.1)
+                if is_floor(n) { return n }
+            }
+            .Gravel
+        }
+        _ => .Void,
+    }
+}
+
+fn ground_sheet(c: lv.Cell) -> Sheet {
+    match c {
+        .Gravel => GRAVEL,
+        .Tile => MARBLE,
+        .Carpet => CARPET,
+        .Burrow => SOIL,
+        _ => GRASS,
+    }
+}
+
+fn is_solid(c: lv.Cell) -> bool { c == .Wall || c == .Hedge || c == .Burrow || c == .Planter || c == .Crate || c == .Void }
+
+/// Whether light from `to` reaches some of the cell's floor but not all of it.
+fn half_lit(l: lv.Level, x: i32, z: i32, to: m.V3, far: bool) -> bool {
+    let seen: u32 = 0
+    for j: i32 in 0..3 {
+        for i: i32 in 0..3 {
+            let p = m.v3(x.to_f32() + 0.04 + i.to_f32() * 0.46, 0.05, z.to_f32() + 0.04 + j.to_f32() * 0.46)
+            if l.clear(p, if far { p.add(to) } else { to }) { seen += 1 }
+        }
+    }
+    seen != 0 && seen != 9
+}
+
+fn Kit.find_shadow_edges(mut k: Kit, l: lv.Level) {
+    let count: u32 = 0
+    for i: u64 in 0..4096 { k.fine[i] = false }
+    for i: u64 in 0..l.nlamps.to_u64() + 1 {
+        let moon = i == l.nlamps.to_u64()
+        for z: i32 in 0..l.h.to_i32() {
+            for x: i32 in 0..l.w.to_i32() {
+                let at = (z * 64 + x).to_u64()
+                if k.fine[at] || count >= MAX_FINE || ground_of(l, x, z) == .Void { continue }
+                let edge = if moon {
+                    half_lit(l, x, z, l.to_moon.scale(8.0), true)
+                } else {
+                    let lamp = l.lamps[i]
+                    let mid = m.v3(x.to_f32() + 0.5, lamp.at.y, z.to_f32() + 0.5)
+                    mid.flat_dist(lamp.at) < lamp.reach * 0.7 && half_lit(l, x, z, lamp.at, false)
+                }
+                if edge {
+                    k.fine[at] = true
+                    count += 1
+                }
+            }
+        }
+    }
+}
+
+/// How a floor quad reads its patch: the sheet and texel origin, then the axes swapped or flipped.
+@derive(Copy)
+struct Lay { s: Sheet, u: i32, v: i32, swap: bool, flip_a: bool, flip_b: bool }
+
+fn Lay.uv(t: Lay, a: f32, b: f32, size: i32) -> u32 {
+    let a = if t.flip_a { 1.0 - a } else { a }
+    let b = if t.flip_b { 1.0 - b } else { b }
+    let (a, b) = if t.swap { (b, a) } else { (a, b) }
+    let span = (size - 1).to_f32()
+    let u = t.s.u + t.u + (a * span).to_i32()
+    let v = t.s.v + t.v + (b * span).to_i32()
+    u.to_u32() | (v.to_u32() << 8)
+}
+
+fn plain_lay(s: Sheet, u: i32, v: i32) -> Lay { Lay { s, u: wrap(u, s.w), v: wrap(v, s.h), swap: false, flip_a: false, flip_b: false } }
+
+/// Picks centre, border, corner or elbow for one half-metre quarter of a carpet cell.
+fn carpet_lay(l: lv.Level, x: i32, z: i32, qx: i32, qz: i32) -> Lay {
+    let (dx, dz) = (qx * 2 - 1, qz * 2 - 1)
+    let bare_x = l.cell(x + dx, z) != .Carpet
+    let bare_z = l.cell(x, z + dz) != .Carpet
+    let (fa, fb) = (qx == 1, qz == 1)
+    if bare_x && bare_z { return Lay { s: CARPET_CORNER, u: 0, v: 0, swap: false, flip_a: fa, flip_b: fb } }
+    if bare_z { return Lay { s: CARPET_EDGE, u: qx * 32, v: 0, swap: false, flip_a: false, flip_b: fb } }
+    if bare_x { return Lay { s: CARPET_EDGE, u: qz * 32, v: 0, swap: true, flip_a: fa, flip_b: false } }
+    if l.cell(x + dx, z + dz) != .Carpet { return Lay { s: CARPET_ELBOW, u: 0, v: 0, swap: false, flip_a: fa, flip_b: fb } }
+    plain_lay(CARPET, qx * 32, qz * 32)
+}
+
+/// Floor corners on a quarter-metre lattice across one chunk, shared by every quad that meets there.
+struct Lattice { at: [u16; 1089], x0: i32, z0: i32 }
+
+const UNSET: u16 = 0xffff
+
+fn Lattice.corner(mut t: Lattice, mut g: gfx.Gfx, mut pen: gfx.Pen, l: lv.Level, x: i32, z: i32) -> u16 {
+    let i = ((z - t.z0 * 4) * 33 + x - t.x0 * 4).to_u64()
+    if t.at[i] != UNSET { return t.at[i] }
+    let p = m.v3(x.to_f32() * 0.25, 0.0, z.to_f32() * 0.25)
+    let near = false
+    for side in SIDES {
+        let (dx, dz) = side
+        let ox = p.x + (dx + dz).to_f32() * 0.02
+        let oz = p.z + (dz - dx).to_f32() * 0.02
+        near = near || is_solid(l.cell_at(m.v3(ox, 0.0, oz)))
+    }
+    pen.tint = weathered(p, if near { 0.6 } else { 1.0 })
+    let v = g.vert(mut pen, p, m.UP)
+    t.at[i] = v
+    v
+}
+
+fn Kit.lay_floor(k: Kit, mut g: gfx.Gfx, mut pen: gfx.Pen, l: lv.Level, x0: i32, z0: i32) {
+    let t = Lattice { at: [UNSET; 1089], x0, z0 }
+    for z: i32 in z0..z0 + CHUNK {
+        for x: i32 in x0..x0 + CHUNK {
+            let c = ground_of(l, x, z)
+            if c == .Void { continue }
+            let s = ground_sheet(c)
+            let dense: i32 = if s.page == CARPET.page && s.u == CARPET.u && s.v == CARPET.v { 64 } else { 32 }
+            let step: i32 = if k.is_fine(x, z) { 1 } else { 2 }
+            let size = dense * step / 4
+            let j: i32 = 0
+            while j < 4 {
+                let i: i32 = 0
+                while i < 4 {
+                    let lay = if c == .Carpet {
+                        let q = carpet_lay(l, x, z, i / 2, j / 2)
+                        if step == 1 { quarter(q, i % 2, j % 2) } else { q }
+                    } else {
+                        plain_lay(s, x * dense + i * dense / 4, z * dense + j * dense / 4)
+                    }
+                    k.floor_quad(mut g, mut pen, mut t, l, x * 4 + i, z * 4 + j, step, lay, size)
+                    i += step
+                }
+                j += step
+            }
+        }
+    }
+}
+
+fn quarter(q: Lay, a: i32, b: i32) -> Lay {
+    let a = if q.flip_a { 1 - a } else { a }
+    let b = if q.flip_b { 1 - b } else { b }
+    let (a, b) = if q.swap { (b, a) } else { (a, b) }
+    Lay { u: q.u + a * 16, v: q.v + b * 16, ..q }
+}
+
+fn Kit.is_fine(k: Kit, x: i32, z: i32) -> bool { x >= 0 && z >= 0 && x < 64 && z < 64 && k.fine[(z * 64 + x).to_u64()] }
+
+/// Where a coarse quad borders a fine cell it takes the fine cell's extra corner, or pixels would
+/// leak through the seam once corners snap to the screen grid.
+fn Kit.floor_quad(
+    k: Kit, mut g: gfx.Gfx, mut pen: gfx.Pen, mut t: Lattice, l: lv.Level, x: i32, z: i32, step: i32, lay: Lay, size: i32,
+) {
+    let around: [(i32, i32); 8] = [(0, 2), (1, 2), (2, 2), (2, 1), (2, 0), (1, 0), (0, 0), (0, 1)]
+    let xs: [i32; 8] = [0; 8]
+    let zs: [i32; 8] = [0; 8]
+    let n: u64 = 0
+    let start: u64 = 0
+    for i: u64 in 0..8 {
+        let (a, b) = around[i]
+        let middle = i % 2 == 1
+        if middle {
+            if step == 1 { continue }
+            let (px, pz) = (x + a, z + b)
+            let ox = if a == 0 { px - 1 } else { px }
+            let oz = if b == 0 { pz - 1 } else { pz }
+            if !k.is_fine(ox >> 2, oz >> 2) { continue }
+            start = n
+        }
+        xs[n] = a
+        zs[n] = b
+        n += 1
+    }
+    let ids: [u16; 8] = [0; 8]
+    let uvs: [u32; 8] = [0; 8]
+    for i: u64 in 0..n {
+        let j = (start + i) % n
+        let (a, b) = (xs[j], zs[j])
+        ids[i] = t.corner(mut g, mut pen, l, x + a * step / 2, z + b * step / 2)
+        uvs[i] = lay.uv(a.to_f32() * 0.5, b.to_f32() * 0.5, size)
+    }
+    let i: u64 = 1
+    while i + 1 < n {
+        let last = std.num.min(i + 2, n - 1)
+        g.face(mut pen, ids[0], ids[i], ids[i + 1], ids[last], uvs[0] | (uvs[i] << 16), uvs[i + 1] | (uvs[last] << 16), lay.s.page)
+        i += 2
+    }
+}
+
+/// What the cell is built as: a burrow is a hole in whichever hedge or wall it belongs to.
+fn mass_of(l: lv.Level, x: i32, z: i32) -> lv.Cell {
+    let c = l.cell(x, z)
+    if c != .Burrow { return c }
+    let (dx, dz): (i32, i32) = if burrow_runs_z(l, x, z) { (1, 0) } else { (0, 1) }
+    let (a, b) = (l.cell(x - dx, z - dz), l.cell(x + dx, z + dz))
+    if (a == .Wall || b == .Wall) && a != .Hedge && b != .Hedge { .Wall } else { .Hedge }
+}
+
+/// Whether the side of cell `c` toward `n` can be seen.
+fn shows_side(c: lv.Cell, n: lv.Cell) -> bool {
+    if c == n || n == .Void { return false }
+    !(is_solid(n) && n != .Crate && n.height() >= c.height())
+}
+
+fn turn_of(l: lv.Level, c: lv.Cell, x: i32, z: i32, ox: i32, oz: i32) -> f32 {
+    if c == mass_of(l, x + ox, z + oz) { return -1.0 }
+    if c == mass_of(l, x, z) { 0.0 } else { 1.0 }
+}
+
+fn side_of(l: lv.Level, x: i32, z: i32, d: u64) -> Side {
+    let (ox, oz) = SIDES[d]
+    let (rx, rz) = (0 - oz, ox)
+    let c = mass_of(l, x, z)
+    let mid = m.v3(x.to_f32() + 0.5, 0.0, z.to_f32() + 0.5)
+    let out = m.v3(ox.to_f32(), 0.0, oz.to_f32())
+    let right = m.v3(rx.to_f32(), 0.0, rz.to_f32())
+    Side {
+        left: mid.add(out.scale(0.5)).sub(right.scale(0.5)),
+        right,
+        out,
+        turn_l: turn_of(l, c, x - rx, z - rz, ox, oz),
+        turn_r: turn_of(l, c, x + rx, z + rz, ox, oz),
+        along: x * rx + z * rz,
+    }
+}
+
+fn Side.point(s: Side, t: f32, out: f32, y: f32) -> m.V3 {
+    let t = if t <= 0.0 { t - s.turn_l * out } else if t >= 1.0 { t + s.turn_r * out } else { t }
+    s.left.add(s.right.scale(t)).add(s.out.scale(out)).add(m.v3(0.0, y, 0.0))
+}
+
+/// Sweeps the ribs, lowest first, along one metre of wall in half-metre columns. `join` is the
+/// vertex of the previous metre's last column when the two share it.
+fn sweep(mut g: gfx.Gfx, mut pen: gfx.Pen, s: Side, ribs: [Rib], t: Sheet, rough: f32, join: Option<u32>) -> u32 {
+    let n = ribs.len().to_u32()
+    let first = pen.model.nv
+    let last = first
+    for col: u32 in 0..3 {
+        if col == 0 && join is .Some(v) {
+            first = v
+            continue
+        }
+        last = pen.model.nv
+        for r in ribs {
+            let f = col.to_f32() * 0.5
+            let p = s.point(f, r.out, r.y)
+            let bump = (m.hash2((p.x * 4.0).round().to_i32() + (p.y * 9.0).to_i32(), (p.z * 4.0).round().to_i32(), 17) - 0.5) * rough
+            let end = if col == 0 { s.turn_l } else if col == 2 { s.turn_r } else { 0.0 }
+            pen.tint = weathered(p, if end < 0.0 { r.k * 0.72 } else { r.k })
+            let slope = m.v3(0.0, if rough > 0.0 { 0.25 } else { 0.0 }, 0.0)
+            let _ = g.vert(mut pen, if col == 1 || end == 0.0 { p.add(s.out.scale(bump)) } else { p }, s.out.add(slope))
+        }
+        if col == 0 { continue }
+        let left = if col == 1 { first } else { last - n }
+        let u = t.u + wrap(s.along * 32, t.w) + (col.to_i32() - 1) * 16
+        for r: u32 in 0..n - 1 {
+            let (low, high) = (ribs[r.to_u64()], ribs[(r + 1).to_u64()])
+            let v0 = (t.v + high.v).to_u32() << 8
+            let v1 = (t.v + std.num.max(low.v - 1, high.v)).to_u32() << 8
+            let (u0, u1) = (u.to_u32(), (u + 15).to_u32())
+            g.face(
+                mut pen,
+                (left + r + 1).to_u16(), (last + r + 1).to_u16(), (last + r).to_u16(), (left + r).to_u16(),
+                u0 | v0 | ((u1 | v0) << 16), u1 | v1 | ((u0 | v1) << 16),
+                t.page,
+            )
+        }
+    }
+    last
+}
+
+const FACADE_RIBS: [Rib; 7] = [
+    Rib { out: 0.07, y: 0.0, v: 96, k: 0.62 },
+    Rib { out: 0.07, y: 0.5, v: 80, k: 1.0 },
+    Rib { out: 0.0, y: 0.56, v: 77, k: 0.92 },
+    Rib { out: 0.0, y: 1.6, v: 44, k: 1.05 },
+    Rib { out: 0.0, y: 2.76, v: 7, k: 0.8 },
+    Rib { out: 0.1, y: 2.82, v: 5, k: 0.9 },
+    Rib { out: 0.1, y: 3.0, v: 0, k: 1.25 },
+]
+const ROOM_RIBS: [Rib; 6] = [
+    Rib { out: 0.04, y: 0.0, v: 96, k: 0.6 },
+    Rib { out: 0.04, y: 1.04, v: 62, k: 1.0 },
+    Rib { out: 0.0, y: 1.06, v: 61, k: 0.95 },
+    Rib { out: 0.0, y: 2.74, v: 8, k: 0.95 },
+    Rib { out: 0.09, y: 2.8, v: 6, k: 0.95 },
+    Rib { out: 0.09, y: 3.0, v: 0, k: 1.2 },
+]
+const HEDGE_RIBS: [Rib; 5] = [
+    Rib { out: 0.02, y: 0.0, v: 78, k: 0.6 },
+    Rib { out: 0.09, y: 0.6, v: 58, k: 0.9 },
+    Rib { out: 0.07, y: 1.5, v: 29, k: 1.05 },
+    Rib { out: 0.03, y: 2.22, v: 6, k: 1.15 },
+    Rib { out: -0.1, y: 2.4, v: 0, k: 1.3 },
+]
+const TROUGH_RIBS: [Rib; 5] = [
+    Rib { out: 0.0, y: 0.0, v: 31, k: 0.65 },
+    Rib { out: 0.0, y: 0.72, v: 6, k: 1.0 },
+    Rib { out: 0.05, y: 0.76, v: 5, k: 0.85 },
+    Rib { out: 0.05, y: 0.9, v: 1, k: 1.2 },
+    Rib { out: -0.12, y: 0.9, v: 0, k: 1.25 },
+]
+/// Runs inside the water cell; its outer face meets the paving.
+const BASIN_RIBS: [Rib; 5] = [
+    Rib { out: 0.02, y: 0.0, v: 31, k: 0.7 },
+    Rib { out: 0.05, y: 0.16, v: 24, k: 1.1 },
+    Rib { out: -0.02, y: 0.2, v: 20, k: 1.2 },
+    Rib { out: -0.24, y: 0.2, v: 4, k: 1.15 },
+    Rib { out: -0.26, y: 0.02, v: 1, k: 0.6 },
+]
+
+fn indoors(c: lv.Cell) -> bool { c == .Tile || c == .Carpet }
+
+/// Every upright surface that joins its neighbours into one long mass.
+fn build_masses(mut g: gfx.Gfx, mut pen: gfx.Pen, l: lv.Level, x0: i32, z0: i32) {
+    for d: u64 in 0..4 {
+        let (ox, oz) = SIDES[d]
+        let (rx, rz) = (0 - oz, ox)
+        for line: i32 in 0..CHUNK {
+            let join: Option<u32> = .None
+            let was: lv.Cell = .Void
+            let was_in = false
+            for step: i32 in 0..CHUNK {
+                let i = if rx + rz > 0 { step } else { CHUNK - 1 - step }
+                let (x, z) = if rx != 0 { (x0 + i, z0 + line) } else { (x0 + line, z0 + i) }
+                let c = mass_of(l, x, z)
+                let n = mass_of(l, x + ox, z + oz)
+                let mouth = l.cell(x, z) == .Burrow && burrow_runs_z(l, x, z) == (ox == 0)
+                let built = c == .Wall || c == .Hedge || c == .Planter || c == .Water
+                if !built || !shows_side(c, n) {
+                    join = .None
+                    was = .Void
+                    continue
+                }
+                let s = side_of(l, x, z, d)
+                let room = indoors(n)
+                if c == .Hedge { fringe(mut g, mut pen, s) }
+                if mouth {
+                    join = .None
+                    was = .Void
+                    burrow_mouth(mut g, mut pen, s, c, room)
+                    continue
+                }
+                let link = if was == c && s.turn_l == 0.0 && (c != .Wall || was_in == room) { join } else { Option<u32>.None }
+                was = c
+                was_in = room
+                join = .Some(match c {
+                    .Wall => if room { sweep(mut g, mut pen, s, ROOM_RIBS, PANELLING, 0.0, link) } else {
+                        sweep(mut g, mut pen, s, FACADE_RIBS, FACADE, 0.0, link)
+                    },
+                    .Hedge => sweep(mut g, mut pen, s, HEDGE_RIBS, HEDGE, 0.09, link),
+                    .Planter => sweep(mut g, mut pen, s, TROUGH_RIBS, TROUGH, 0.0, link),
+                    _ => sweep(mut g, mut pen, s, BASIN_RIBS, SLAB, 0.0, link),
+                })
+                if c == .Wall && s.turn_l == 0.0 && s.turn_r == 0.0 { window(mut g, mut pen, l, x, z, s, room) }
+            }
+        }
+    }
+}
+
+/// Loose sprigs along the clipped top edge.
+fn fringe(mut g: gfx.Gfx, mut pen: gfx.Pen, s: Side) {
+    let pick = (m.hash2(s.left.x.to_i32(), s.left.z.to_i32(), s.along.to_u32() & 7) * 4.0).to_i32()
+    let at = [s.point(0.0, -0.06, 2.62), s.point(1.0, -0.06, 2.62), s.point(1.0, -0.02, 2.22), s.point(0.0, -0.02, 2.22)]
+    soft_quad(mut g, mut pen, at, FRINGE.patch(pick * 32, 0, 32, 16), 1.15, 0.95, 0)
+}
+
+/// A two-sided cutout lit as if round, shaded from top to bottom.
+fn soft_quad(mut g: gfx.Gfx, mut pen: gfx.Pen, at: [m.V3; 4], t: gfx.Area, top: f32, bottom: f32, bits: u32) {
+    let first = pen.model.nv
+    for i: u64 in 0..4 {
+        pen.tint = weathered(at[i], if i < 2 { top } else { bottom })
+        let _ = g.vert(mut pen, at[i], m.ZERO)
+    }
+    let (u0, v0) = (t.u.to_u32(), t.v.to_u32() << 8)
+    let (u1, v1) = (u0 + t.w.to_u32(), v0 + (t.h.to_u32() << 8))
+    let i = first.to_u16()
+    g.face(mut pen, i, i + 1, i + 2, i + 3, u0 | v0 | ((u1 | v0) << 16), u1 | v1 | ((u0 | v1) << 16), t.mat | gfx.TWO_SIDED | bits)
+}
+
+fn has_window(l: lv.Level, x: i32, z: i32) -> bool { (x * 3 + z * 5) % 7 == 2 }
+
+/// A sash with a stone surround where the wall has a room, or nothing, behind it.
+fn window(mut g: gfx.Gfx, mut pen: gfx.Pen, l: lv.Level, x: i32, z: i32, s: Side, room: bool) {
+    let behind = l.cell(x - s.out.x.to_i32(), z - s.out.z.to_i32())
+    let manor = room || indoors(behind) || behind == .Wall || behind == .Void
+    if !manor || !has_window(l, x, z) { return }
+    let lit = !room && m.hash2(x, z, 23) < 0.45
+    let sheet = if lit { SASH_LIT } else { SASH_DARK }
+    let (y0, y1) = (1.0f32, 2.4f32)
+    pen.tint = if lit { 0xffa0a0a0 } else { GREY }
+    let keep = pen.model.nf
+    g.quad(mut pen, s.point(0.12, 0.02, y1), s.point(0.88, 0.02, y1), s.point(0.88, 0.02, y0), s.point(0.12, 0.02, y0), sheet.whole())
+    if lit { g.faces[(pen.model.f0 + keep).to_u64()].mat |= gfx.UNLIT }
+    pen.tint = if room { 0xff50688c } else { 0xff98a0a4 }
+    let trim = SLAB.patch(4, 4, 24, 4)
+    let post = SLAB.patch(4, 4, 4, 24)
+    beam_on(mut g, mut pen, s, 0.02, 0.98, y0 - 0.1, y0, 0.12, trim)
+    beam_on(mut g, mut pen, s, 0.04, 0.96, y1, y1 + 0.13, 0.09, trim)
+    beam_on(mut g, mut pen, s, 0.04, 0.12, y0, y1, 0.07, post)
+    beam_on(mut g, mut pen, s, 0.88, 0.96, y0, y1, 0.07, post)
+}
+
+/// A bar standing proud of a wall face.
+fn beam_on(mut g: gfx.Gfx, mut pen: gfx.Pen, s: Side, a: f32, b: f32, y0: f32, y1: f32, out: f32, t: gfx.Area) {
+    let (tl, tr) = (s.point(a, out, y1), s.point(b, out, y1))
+    let (br, bl) = (s.point(b, out, y0), s.point(a, out, y0))
+    g.quad(mut pen, tl, tr, br, bl, t)
+    g.quad(mut pen, s.point(a, 0.0, y1), s.point(b, 0.0, y1), tr, tl, t)
+    g.quad(mut pen, s.point(a, 0.0, y1), tl, bl, s.point(a, 0.0, y0), t)
+    g.quad(mut pen, tr, s.point(b, 0.0, y1), s.point(b, 0.0, y0), br, t)
+    g.quad(mut pen, bl, br, s.point(b, 0.0, y0), s.point(a, 0.0, y0), t)
+}
+
+/// A level lid over the cell, pulled in from its open sides.
+fn cap(mut g: gfx.Gfx, mut pen: gfx.Pen, l: lv.Level, x: i32, z: i32, y: f32, inset: f32, t: gfx.Area, k: f32) {
+    let c = mass_of(l, x, z)
+    let pull: [f32; 4] = [0.0; 4]
+    for d: u64 in 0..4 {
+        let n = mass_of(l, x + SIDES[d].0, z + SIDES[d].1)
+        pull[d] = if shows_side(c, n) { inset } else { 0.0 }
+    }
+    let (x0, x1) = (x.to_f32() + pull[3], x.to_f32() + 1.0 - pull[1])
+    let (z0, z1) = (z.to_f32() + pull[2], z.to_f32() + 1.0 - pull[0])
+    let first = pen.model.nv
+    for p in [m.v3(x0, y, z1), m.v3(x1, y, z1), m.v3(x1, y, z0), m.v3(x0, y, z0)] {
+        pen.tint = weathered(p, k)
+        let _ = g.vert(mut pen, p, m.UP)
+    }
+    let (u0, v0) = (t.u.to_u32(), t.v.to_u32() << 8)
+    let (u1, v1) = (u0 + t.w.to_u32(), v0 + (t.h.to_u32() << 8))
+    let i = first.to_u16()
+    g.face(mut pen, i, i + 1, i + 2, i + 3, u0 | v1 | ((u1 | v1) << 16), u1 | v0 | ((u0 | v0) << 16), t.mat)
+}
+
+fn build_cells(mut g: gfx.Gfx, mut pen: gfx.Pen, l: lv.Level, x0: i32, z0: i32) {
+    for z: i32 in z0..z0 + CHUNK {
+        for x: i32 in x0..x0 + CHUNK {
+            let (u, v) = (wrap(x, 2) * 32, wrap(z, 2) * 32)
+            if l.cell(x, z) == .Burrow { tunnel(mut g, mut pen, l, x, z) }
+            match mass_of(l, x, z) {
+                .Wall => cap(mut g, mut pen, l, x, z, 3.0, -0.1, SLAB.patch(u, v, 32, 32), 1.0),
+                .Hedge => cap(mut g, mut pen, l, x, z, 2.4, 0.1, HEDGE_TOP.patch(u, v, 32, 32), 1.2),
+                .Planter => {
+                    cap(mut g, mut pen, l, x, z, 0.82, 0.12, SOIL.patch(u, v, 32, 32), 0.9)
+                    bedding(mut g, mut pen, x, z)
+                }
+                .Crate => crate_at(mut g, mut pen, x, z),
+                .Fence => railings(mut g, mut pen, l, x, z),
+                .Glass => glazing(mut g, mut pen, l, x, z),
+                _ => {}
+            }
+        }
+    }
+}
+
+fn centre_of(x: i32, z: i32) -> m.V3 { m.v3(x.to_f32() + 0.5, 0.0, z.to_f32() + 0.5) }
+
+fn crate_at(mut g: gfx.Gfx, mut pen: gfx.Pen, x: i32, z: i32) {
+    let keep = pen.xf
+    pen.xf = m.move_to(centre_of(x, z)).ry((m.hash2(x, z, 51) - 0.5) * 0.1)
+    pen.tint = gfx.shade(GREY, 0.85 + m.hash2(x, z, 52) * 0.3)
+    let side = CRATE_SIDE.whole()
+    g.crate(mut pen, m.v3(-0.47, 0.0, -0.47), m.v3(0.47, 0.9, 0.47), side, side, side, CRATE_LID.whole())
+    pen.xf = keep
+}
+
+fn bedding(mut g: gfx.Gfx, mut pen: gfx.Pen, x: i32, z: i32) {
+    let mid = centre_of(x, z)
+    for i: i32 in 0..3 {
+        let turn = i.to_f32() * 1.05 + m.hash2(x, z, 60) * 0.6
+        let (sn, cs) = std.f32.sin_cos(turn)
+        let arm = m.v3(cs * 0.46, 0.0, sn * 0.46)
+        let up = m.v3(0.0, 1.18, 0.0)
+        let down = m.v3(0.0, 0.78, 0.0)
+        soft_quad(mut g, mut pen, [mid.sub(arm).add(up), mid.add(arm).add(up), mid.add(arm).add(down), mid.sub(arm).add(down)], BEDDING.whole(), 1.2, 0.7, 0)
+    }
+}
+
+fn holds_panel(c: lv.Cell) -> bool { c == .Fence || c == .Glass || c == .Wall || c == .Hedge || c == .Burrow }
+
+/// Calls out each half-metre arm of a thin panel that runs through the middle of its cells.
+fn panel_arms(l: lv.Level, x: i32, z: i32) -> [bool; 4] {
+    let arms: [bool; 4] = [false; 4]
+    let any = false
+    for d: u64 in 0..4 {
+        arms[d] = holds_panel(l.cell(x + SIDES[d].0, z + SIDES[d].1))
+        any = any || arms[d]
+    }
+    if !any {
+        arms[1] = true
+        arms[3] = true
+    }
+    arms
+}
+
+fn arm_dir(d: u64) -> m.V3 { m.v3(SIDES[d].0.to_f32(), 0.0, SIDES[d].1.to_f32()) }
+
+/// One half-metre panel arm in three stages, so lamplight can fall across it.
+fn panel(mut g: gfx.Gfx, mut pen: gfx.Pen, x: i32, z: i32, d: u64, y0: f32, y1: f32, s: Sheet, k: f32, bits: u32) {
+    let mid = centre_of(x, z)
+    let dir = arm_dir(d)
+    let (a, b) = if d < 2 { (mid, mid.add(dir.scale(0.5))) } else { (mid.add(dir.scale(0.5)), mid) }
+    let u: i32 = if d < 2 { 32 } else { 0 }
+    for i: i32 in 0..2 {
+        let top = m.mix(y1, y0, i.to_f32() * 0.5)
+        let low = m.mix(y1, y0, i.to_f32() * 0.5 + 0.5)
+        let (up, down) = (m.v3(0.0, top, 0.0), m.v3(0.0, low, 0.0))
+        let t = s.patch(u, i * 32, 32, 32)
+        soft_quad(mut g, mut pen, [a.add(up), b.add(up), b.add(down), a.add(down)], t, k, k, bits)
+    }
+}
+
+/// The stone sill both kinds of panel stand on.
+fn sill(mut g: gfx.Gfx, mut pen: gfx.Pen, x: i32, z: i32, d: u64, half: f32, y: f32) {
+    let keep = pen.xf
+    pen.xf = m.move_to(centre_of(x, z)).ry(m.yaw_of(arm_dir(d)))
+    pen.tint = 0xffa0a0a0
+    let side = SLAB.patch(2, 2, 16, 10)
+    let top = SLAB.patch(2, 2, 10, 16)
+    g.crate(mut pen, m.v3(-half, 0.0, -half), m.v3(half, y, 0.5), side, side, side, top)
+    pen.xf = keep
+}
+
+fn iron_post(mut g: gfx.Gfx, mut pen: gfx.Pen, x: i32, z: i32, half: f32, y: f32) {
+    let mid = centre_of(x, z)
+    pen.tint = 0xff48403c
+    g.block(mut pen, mid.add(m.v3(-half, 0.0, -half)), mid.add(m.v3(half, y, half)), gfx.PLAIN)
+}
+
+fn is_straight(arms: [bool; 4]) -> bool { (arms[0] && arms[2] && !arms[1] && !arms[3]) || (arms[1] && arms[3] && !arms[0] && !arms[2]) }
+
+fn railings(mut g: gfx.Gfx, mut pen: gfx.Pen, l: lv.Level, x: i32, z: i32) {
+    let arms = panel_arms(l, x, z)
+    for d: u64 in 0..4 {
+        if arms[d] {
+            sill(mut g, mut pen, x, z, d, 0.16, 0.16)
+            panel(mut g, mut pen, x, z, d, 0.14, 3.0, RAILINGS, 1.1, 0)
+        }
+    }
+    if !is_straight(arms) || wrap(x + z, 4) == 0 {
+        iron_post(mut g, mut pen, x, z, 0.06, 3.0)
+        let top = centre_of(x, z).add(m.v3(0.0, 3.0, 0.0))
+        let keep = pen.xf
+        pen.xf = m.move_to(top)
+        g.loft(mut pen, [gfx.ring(0.24, 0.01, 0.01, 0.0), gfx.ring(0.12, 0.09, 0.09, 0.5), gfx.ring(0.0, 0.04, 0.04, 1.0)], 5, gfx.PLAIN)
+        pen.xf = keep
+    }
+}
+
+fn glazing(mut g: gfx.Gfx, mut pen: gfx.Pen, l: lv.Level, x: i32, z: i32) {
+    let arms = panel_arms(l, x, z)
+    for d: u64 in 0..4 {
+        if arms[d] {
+            sill(mut g, mut pen, x, z, d, 0.14, 0.34)
+            panel(mut g, mut pen, x, z, d, 0.32, 3.0, GLAZING, 1.35, 0)
+        }
+    }
+    if !is_straight(arms) { iron_post(mut g, mut pen, x, z, 0.05, 3.06) }
+}
+
+/// Which way the rabbit runs through: true for along z.
+fn burrow_runs_z(l: lv.Level, x: i32, z: i32) -> bool {
+    let open_z = l.cell(x, z - 1).height() < 1.0 && l.cell(x, z + 1).height() < 1.0
+    let open_x = l.cell(x - 1, z).height() < 1.0 && l.cell(x + 1, z).height() < 1.0
+    open_z || !open_x
+}
+
+const ARCH: [(f32, f32); 9] = [
+    (0.36, 0.0), (0.38, 0.35), (0.34, 0.62), (0.2, 0.83), (0.0, 0.9), (-0.2, 0.83), (-0.34, 0.62), (-0.38, 0.35), (-0.36, 0.0),
+]
+const ARCH_FRAME: [(f32, f32); 9] = [
+    (0.5, 0.0), (0.5, 0.5), (0.5, 1.2), (0.25, 1.2), (0.0, 1.2), (-0.25, 1.2), (-0.5, 1.2), (-0.5, 0.5), (-0.5, 0.0),
+]
+
+fn tunnel(mut g: gfx.Gfx, mut pen: gfx.Pen, l: lv.Level, x: i32, z: i32) {
+    let s = side_of(l, x, z, if burrow_runs_z(l, x, z) { 0 } else { 1 })
+    for i: u64 in 0..8 {
+        let (a, b) = (ARCH[i], ARCH[i + 1])
+        for half: i32 in 0..2 {
+            let near = 0.08 - half.to_f32() * 0.58
+            let first = pen.model.nv
+            for c in [(b, near), (a, near), (a, near - 0.58), (b, near - 0.58)] {
+                let depth = (c.1 + 0.5).abs() * 1.7
+                pen.tint = gfx.shade(0xff80a0c0, 0.2 + depth * 0.7)
+                let p = s.left.add(s.right.scale(0.5 + c.0.0)).add(s.out.scale(c.1)).add(m.v3(0.0, c.0.1, 0.0))
+                let _ = g.vert(mut pen, p, m.v3(0.0, 0.5, 0.0).add(s.right.scale(-c.0.0)))
+            }
+            let j = first.to_u16()
+            let t = SOIL.patch((i.to_i32() * 8) % 64, half * 32, 8, 32)
+            let (u0, v0) = (t.u.to_u32(), t.v.to_u32() << 8)
+            let (u1, v1) = (u0 + 7, v0 + (31 << 8))
+            g.face(mut pen, j, j + 1, j + 2, j + 3, u0 | v0 | ((u1 | v0) << 16), u1 | v1 | ((u0 | v1) << 16), t.mat | gfx.TWO_SIDED)
+        }
+    }
+}
+
+fn rib_at(ribs: [Rib], y: f32) -> Rib {
+    let i: u64 = 1
+    while i + 1 < ribs.len() && ribs[i].y < y { i += 1 }
+    let (a, b) = (ribs[i - 1], ribs[i])
+    let t = m.clamp01((y - a.y) / (b.y - a.y))
+    Rib { out: m.mix(a.out, b.out, t), y, v: m.mix(a.v.to_f32(), b.v.to_f32(), t).to_i32(), k: m.mix(a.k, b.k, t) }
+}
+
+/// The wall or hedge face around the arch, then a raised collar of voussoirs or roots.
+fn burrow_mouth(mut g: gfx.Gfx, mut pen: gfx.Pen, s: Side, c: lv.Cell, room: bool) {
+    let hedge = c == .Hedge
+    let t = if hedge { HEDGE } else if room { PANELLING } else { FACADE }
+    let ribs: [Rib] = if hedge { HEDGE_RIBS } else if room { ROOM_RIBS } else { FACADE_RIBS }
+    let above: [Rib; 8] = [rib_at(ribs, 1.2); 8]
+    let n: u64 = 1
+    for r in ribs {
+        if r.y > 1.2 {
+            above[n] = r
+            n += 1
+        }
+    }
+    let _ = sweep(mut g, mut pen, s, above[0..n], t, if hedge { 0.09 } else { 0.0 }, .None)
+    let u = t.u + wrap(s.along * 32, t.w)
+    let first = pen.model.nv
+    for i: u64 in 0..9 {
+        for (px, py) in [ARCH_FRAME[i], ARCH[i]] {
+            let r = rib_at(ribs, py)
+            let p = s.point(0.5 + px, r.out, py)
+            pen.tint = weathered(p, r.k)
+            let _ = g.vert(mut pen, p, s.out)
+        }
+    }
+    for i: u64 in 0..8 {
+        let j = first + i.to_u32() * 2
+        let uv = [ARCH_FRAME[i + 1], ARCH_FRAME[i], ARCH[i], ARCH[i + 1]]
+        let packed: [u32; 4] = [0; 4]
+        for k: u64 in 0..4 {
+            let v = t.v + std.num.min(rib_at(ribs, uv[k].1).v, t.h - 1)
+            packed[k] = (u + ((uv[k].0 + 0.5) * 31.0).to_i32()).to_u32() | (v.to_u32() << 8)
+        }
+        g.face(
+            mut pen, (j + 2).to_u16(), j.to_u16(), (j + 1).to_u16(), (j + 3).to_u16(),
+            packed[0] | (packed[1] << 16), packed[2] | (packed[3] << 16), t.page,
+        )
+    }
+    collar(mut g, mut pen, s, hedge)
+}
+
+fn collar(mut g: gfx.Gfx, mut pen: gfx.Pen, s: Side, roots: bool) {
+    let t = if roots { SOIL.patch(0, 40, 14, 8) } else { SLAB.patch(4, 4, 14, 8) }
+    for i: u64 in 0..8 {
+        let (a, b) = (ARCH[i], ARCH[i + 1])
+        let wild = if roots { m.hash2(i.to_i32(), s.along, 71) * 0.07 } else { 0.0 }
+        let out = 0.15 + wild
+        let grow = 1.2 + wild
+        let k = 0.8 + m.hash2(i.to_i32(), s.along, 72) * 0.5
+        pen.tint = if roots { gfx.shade(0xff80b0e0, k) } else { gfx.shade(GREY, k) }
+        let inner_a = s.point(0.5 + a.0, out, a.1)
+        let inner_b = s.point(0.5 + b.0, out, b.1)
+        let outer_a = s.point(m.clamp(0.5 + a.0 * grow, 0.02, 0.98), out, a.1 * grow)
+        let outer_b = s.point(m.clamp(0.5 + b.0 * grow, 0.02, 0.98), out, b.1 * grow)
+        g.quad(mut pen, outer_b, outer_a, inner_a, inner_b, t)
+        let back = s.out.scale(-0.18)
+        g.quad(mut pen, outer_b.add(back), outer_a.add(back), outer_a, outer_b, t)
+        pen.tint = gfx.shade(pen.tint, 0.6)
+        g.quad(mut pen, inner_b, inner_a, inner_a.add(back), inner_b.add(back), t)
+    }
+}
+
+/// Water animates by moving every face to another frame of the ripple.
+fn build_water(mut g: gfx.Gfx, mut pen: gfx.Pen, l: lv.Level, x0: i32, z0: i32) {
+    for z: i32 in z0..z0 + CHUNK {
+        for x: i32 in x0..x0 + CHUNK {
+            if l.cell(x, z) != .Water { continue }
+            for q: i32 in 0..4 {
+                let (i, j) = (q % 2, q / 2)
+                let lo = m.v3(x.to_f32() + i.to_f32() * 0.5, WATER_LEVEL, z.to_f32() + j.to_f32() * 0.5)
+                let first = pen.model.nv
+                for p in [m.v3(0.0, 0.0, 0.5), m.v3(0.5, 0.0, 0.5), m.v3(0.5, 0.0, 0.0), m.ZERO] {
+                    pen.tint = 0xffa0a0a0
+                    let _ = g.vert(mut pen, lo.add(p), m.UP)
+                }
+                let t = WATER.patch(wrap(x * 32 + i * 16, 64), wrap(z * 32 + j * 16, 64), 16, 16)
+                let (u0, v0) = (t.u.to_u32(), t.v.to_u32() << 8)
+                let (u1, v1) = (u0 + 15, v0 + (15 << 8))
+                let k = first.to_u16()
+                g.face(mut pen, k, k + 1, k + 2, k + 3, u0 | v1 | ((u1 | v1) << 16), u1 | v0 | ((u0 | v0) << 16), t.mat)
+            }
+        }
+    }
+}
+
+const WATER_LEVEL: f32 = 0.06
+
+fn build_meadow(mut g: gfx.Gfx, mut pen: gfx.Pen, l: lv.Level, x0: i32, z0: i32) {
+    for z: i32 in z0..z0 + CHUNK {
+        for x: i32 in x0..x0 + CHUNK {
+            if l.cell(x, z) != .Tall { continue }
+            for i: i32 in 0..5 {
+                let r = m.Rng { s: (x * 977 + z * 131 + i * 17 + 1).to_u32() }
+                let _ = r.next()
+                let mid = m.v3(x.to_f32() + r.span(0.3, 0.7), 0.0, z.to_f32() + r.span(0.3, 0.7))
+                let (sn, cs) = std.f32.sin_cos(i.to_f32() * 0.63 + r.span(-0.2, 0.2))
+                let arm = m.v3(cs, 0.0, sn).scale(if r.unit() < 0.5 { 0.55 } else { -0.55 })
+                let up = m.v3(0.0, r.span(0.72, 0.98), 0.0)
+                soft_quad(mut g, mut pen, [mid.sub(arm).add(up), mid.add(arm).add(up), mid.add(arm), mid.sub(arm)], MEADOW.whole(), 1.25, 0.6, 0)
+            }
+        }
+    }
+}
+
+fn build_panes(mut g: gfx.Gfx, mut pen: gfx.Pen, l: lv.Level, x0: i32, z0: i32) {
+    for z: i32 in z0..z0 + CHUNK {
+        for x: i32 in x0..x0 + CHUNK {
+            if l.cell(x, z) != .Glass { continue }
+            let arms = panel_arms(l, x, z)
+            for d: u64 in 0..4 {
+                if arms[d] { panel(mut g, mut pen, x, z, d, 0.32, 3.0, PANE, 1.0, gfx.ADD) }
+            }
+        }
+    }
+}
