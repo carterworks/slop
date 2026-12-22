@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>PB ghost preview — Isometric Rally</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        overflow: hidden;
+        background: #000;
+      }
+      iframe {
+        display: block;
+        width: 100vw;
+        height: 100vh;
+        border: 0;
+      }
+    </style>
+  </head>
+  <body>
+    <!-- Dev-only: loads the real game, then adds a PB ghost a few car lengths ahead. -->
+    <iframe id="game" src="/?map=forest" title="Isometric Rally"></iframe>
+    <script type="module">
+      const app = document.getElementById('game');
+      if (app.contentDocument?.readyState !== 'complete') {
+        await new Promise((resolve) => app.addEventListener('load', resolve, { once: true }));
+      }
+      const win = app.contentWindow;
+
+      // Vite's first load builds the world; wait for the debug hook.
+      for (let i = 0; i < 400 && !win.__rally; i++) {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      if (!win.__rally) throw new Error('the game never exposed __rally');
+
+      // The subject is the pair of cars, not the chrome; leave the frame clean.
+      const hud = win.document.getElementById('hud');
+      if (hud) hud.style.display = 'none';
+      const fx = win.document.getElementById('fx');
+      if (fx) fx.style.display = 'none';
+
+      const script = win.document.createElement('script');
+      script.type = 'module';
+      script.textContent = `
+        const { createGhostCar } = await import('/src/car/ghostCar.ts');
+        const { biomes } = await import('/src/world/biomes/index.ts');
+        const rally = window.__rally;
+        const session = rally.session;
+
+        // A deterministic stretch of forest road, the same pose as the other prototype shots.
+        rally.setPaused(true);
+        rally.player.placeAt(300, 0);
+        for (let i = 0; i < 30; i++) rally.step(1 / 60);
+        rally.iso.snapToTarget();
+        rally.step(1 / 60);
+
+        const ghost = createGhostCar(session.world.scene, biomes[session.id].print);
+        window.__ghost = ghost;
+
+        /** ahead/lateral in metres from the rendered car, along the road. */
+        window.__ghostPlace = (ahead = 8, lateral = -2) => {
+          const track = session.world.track;
+          const hero = session.world.scene.getObjectByName('car');
+          const p = hero ? hero.position : session.player.pose.position;
+          const q = track.nearest(p.x, p.z);
+          const at = track.sample(q.s + ahead);
+          const x = at.pos.x + at.right.x * lateral;
+          const z = at.pos.z + at.right.z * lateral;
+          const y = session.world.surfaceHeightAt(x, z);
+          const heading = Math.atan2(at.tangent.x, at.tangent.z);
+          ghost.setVisible(true);
+          ghost.setPose(x, y + 0.02, z, heading, heading);
+        };
+        window.__ghostPlace();
+        window.__ghostReady = true;
+      `;
+      win.document.body.appendChild(script);
+    </script>
+  </body>
+</html>

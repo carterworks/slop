@@ -1,0 +1,385 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Race HUD preview — Isometric Rally</title>
+    <style>
+      :root {
+        --ink: #14100a;
+        --paper: #f4ead0;
+        --paper-dim: #e2d4b2;
+        --tab: #f1db00;
+        --accent: #df006d;
+      }
+      * { box-sizing: border-box; }
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #000; }
+      body {
+        font: 800 11px/1.2 'Arial Narrow', 'Roboto Condensed', 'Helvetica Neue', Arial, sans-serif;
+        letter-spacing: 0.05em;
+        text-transform: uppercase;
+        color: var(--ink);
+        -webkit-user-select: none;
+        user-select: none;
+      }
+      #preview { position: fixed; inset: 0; overflow: hidden; }
+      #scene {
+        position: absolute; inset: 0;
+        background:
+          radial-gradient(circle at 1px 1px, rgb(20 16 10 / 0.16) 1px, transparent 1.4px) 0 0 / 4px 4px,
+          linear-gradient(160deg, #7fa05a 0%, #b7c98a 46%, #d9cfa8 100%);
+      }
+      #road {
+        position: absolute; left: -12%; right: -12%; top: 50%; height: 28%;
+        background: #4b4536;
+        border-top: 4px solid var(--ink);
+        border-bottom: 4px solid var(--ink);
+        transform: rotate(-7deg);
+      }
+      #car {
+        position: absolute; left: 50%; top: 56%;
+        width: 74px; height: 36px;
+        background: #df0000;
+        border: 3px solid var(--ink);
+        box-shadow: 4px 4px 0 var(--ink);
+        transform: translate(-50%, -50%) rotate(-9deg);
+      }
+      #car::after {
+        content: '';
+        position: absolute; left: 16px; right: 16px; top: 7px; height: 9px;
+        background: var(--ink);
+      }
+      #car::before {
+        content: '';
+        position: absolute; left: 4px; right: 4px; bottom: -7px; height: 5px;
+        background: var(--ink);
+        border-radius: 2px;
+      }
+      .furniture { position: absolute; z-index: 1; pointer-events: none; }
+      #stats {
+        top: 8px; left: 10px;
+        background: var(--tab);
+        border: 2px solid var(--ink);
+        box-shadow: 2px 2px 0 var(--ink);
+        padding: 5px 8px;
+        transform: rotate(-0.6deg);
+        white-space: nowrap;
+        font-size: 10px;
+      }
+      #minimap {
+        top: 8px; left: 50%;
+        background: var(--tab);
+        border: 3px solid var(--ink);
+        box-shadow: 0 0 0 2px var(--tab), 3px 3px 0 2px var(--ink);
+        overflow: hidden;
+      }
+      #minimap svg { display: block; width: 100%; height: 100%; }
+      #tabs {
+        top: 8px; right: 10px;
+        display: flex; gap: 6px; justify-content: flex-end;
+        max-width: calc(50% - 92px / 2 - 16px);
+      }
+      #tabs span {
+        display: inline-block;
+        padding: 6px 8px;
+        min-height: 32px;
+        background: var(--paper);
+        border: 2px solid var(--ink);
+        box-shadow: 2px 2px 0 var(--ink);
+        font-size: 10px;
+      }
+      #tabs span.on { background: var(--ink); color: var(--tab); }
+      #title {
+        left: 50%; bottom: 10px;
+        transform: translateX(-50%) rotate(-1.5deg);
+        background: var(--paper);
+        border: 2px solid var(--ink);
+        box-shadow: 2px 2px 0 var(--ink);
+        padding: 4px 8px;
+        text-align: center;
+        white-space: nowrap;
+      }
+      #title small { display: block; font-size: 9px; color: #4a4436; }
+      @media (orientation: portrait) {
+        #tabs {
+          flex-direction: column;
+          width: 80px;
+          max-width: none;
+          gap: 5px;
+        }
+        #tabs span { padding: 4px; min-height: 30px; font-size: 9px; text-align: center; }
+        #stats { font-size: 9px; padding: 4px 7px; }
+        #title { font-size: 9px; padding: 3px 8px; bottom: 6px; }
+      }
+      #fx { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
+    </style>
+  </head>
+  <body>
+    <div id="preview">
+      <div id="scene"></div>
+      <div id="road"></div>
+      <div id="car"></div>
+      <div id="stats" class="furniture">60 fps · 12 headroom</div>
+      <div id="minimap" class="furniture">
+        <svg viewBox="0 0 86 73" aria-hidden="true">
+          <path
+            d="M14 58 C 8 40, 26 34, 30 22 C 34 10, 58 8, 66 20 C 74 32, 58 40, 52 50 C 46 60, 70 66, 76 58"
+            fill="none"
+            stroke="#14100a"
+            stroke-width="7"
+            stroke-linejoin="round"
+            stroke-linecap="round"
+          />
+          <path
+            d="M14 58 C 8 40, 26 34, 30 22 C 34 10, 58 8, 66 20 C 74 32, 58 40, 52 50 C 46 60, 70 66, 76 58"
+            fill="none"
+            stroke="#4b4536"
+            stroke-width="4"
+            stroke-linejoin="round"
+            stroke-linecap="round"
+          />
+          <circle cx="14" cy="58" r="4" fill="#df006d" stroke="#14100a" stroke-width="1.5" />
+        </svg>
+      </div>
+      <div id="tabs" class="furniture">
+        <span class="on">Forest</span><span>Desert</span><span>Full</span><span>Debug</span>
+      </div>
+      <div id="title" class="furniture">Forest<small>Plunging Purple Evergreen</small></div>
+      <canvas id="fx"></canvas>
+    </div>
+    <script type="module">
+      import { createRaceHud } from '/src/game/raceHud.ts';
+
+      const GO_AT = 1.5;
+      const FINISH_AT = 11;
+      const RACE_TIME = FINISH_AT - GO_AT;
+      const START_BEST = 10.1;
+
+      const canvas = document.getElementById('fx');
+      const ctx = canvas.getContext('2d');
+      const hud = createRaceHud(ctx);
+
+      const queue = [];
+      const polled = { type: 'go', value: 0 };
+      const events = {
+        get pending() {
+          return queue.length;
+        },
+        poll() {
+          const next = queue.shift();
+          if (!next) return null;
+          polled.type = next.type;
+          polled.value = next.value;
+          return polled;
+        },
+      };
+      function emit(type, value) {
+        queue.push({ type, value });
+      }
+
+      const race = {
+        phase: 'countdown',
+        countdown: GO_AT,
+        time: 0,
+        bestTime: START_BEST,
+        medal: null,
+        driftScore: 0,
+        driftCombo: 1,
+        driftPending: 0,
+        valid: true,
+        lastSplitDelta: null,
+        events,
+      };
+
+      const SPLITS = [
+        { at: 3.0, delta: 0.42 },
+        { at: 5.6, delta: -0.31 },
+      ];
+      const DRIFTS = [
+        { from: 3.8, to: 5.0, combo: 2, rate: 110, bank: true },
+        { from: 6.2, to: 7.4, combo: 3, rate: 110, bank: false },
+      ];
+
+      const touch = {
+        touchActive: false,
+        throttle: 1,
+        steerAnchor: { x: 0, y: 0 },
+        steerPos: { x: 0, y: 0 },
+        gasPos: { x: 0, y: 0 },
+      };
+
+      let simT = 0;
+
+      function resetSim() {
+        queue.length = 0;
+        simT = 0;
+        race.phase = 'countdown';
+        race.countdown = GO_AT;
+        race.time = 0;
+        race.bestTime = START_BEST;
+        race.medal = null;
+        race.driftScore = 0;
+        race.driftCombo = 1;
+        race.driftPending = 0;
+        race.valid = true;
+        race.lastSplitDelta = null;
+      }
+
+      function step(dt) {
+        const prev = simT;
+        simT += dt;
+        const t = simT;
+
+        if (race.phase === 'countdown') {
+          race.countdown = Math.max(0, GO_AT - t);
+          if (t >= GO_AT) {
+            race.phase = 'racing';
+            race.countdown = 0;
+            race.time = 0;
+            emit('go', 0);
+          }
+          return;
+        }
+        if (race.phase === 'finished') return;
+
+        race.time = Math.min(RACE_TIME, t - GO_AT);
+
+        for (const split of SPLITS) {
+          if (prev < split.at && t >= split.at) {
+            race.lastSplitDelta = split.delta;
+            emit('split', split.delta);
+          }
+        }
+
+        for (const drift of DRIFTS) {
+          if (prev < drift.from && t >= drift.from) race.driftCombo = drift.combo;
+          if (t >= drift.from && t <= drift.to) {
+            race.driftPending += dt * drift.rate * drift.combo;
+          }
+          if (prev < drift.to && t >= drift.to) {
+            if (drift.bank) {
+              const points = race.driftPending;
+              race.driftScore += points;
+              race.driftPending = 0;
+              emit('driftBanked', points);
+            } else {
+              const points = race.driftPending;
+              race.driftPending = 0;
+              race.driftCombo = 1;
+              emit('driftLost', points);
+            }
+          }
+        }
+
+        if (prev < FINISH_AT && t >= FINISH_AT) {
+          race.time = RACE_TIME;
+          race.phase = 'finished';
+          race.valid = !invalid;
+          race.medal = invalid ? null : 'gold';
+          race.bestTime = invalid ? START_BEST : RACE_TIME;
+          race.driftPending = 0;
+          emit('finish', RACE_TIME);
+          if (!invalid) emit('pb', RACE_TIME);
+        }
+      }
+
+      function advanceTo(target) {
+        while (simT < target - 1e-9) {
+          step(Math.min(1 / 120, target - simT));
+        }
+      }
+
+      function placeTouch(w, h) {
+        touch.steerAnchor.x = Math.round(w * 0.18);
+        touch.steerAnchor.y = Math.round(h * 0.8);
+        touch.steerPos.x = Math.round(w * 0.27);
+        touch.steerPos.y = Math.round(h * 0.76);
+        touch.gasPos.x = Math.round(w * 0.82);
+        touch.gasPos.y = Math.round(h * 0.78);
+      }
+
+      function placeFurniture(w, h) {
+        const short = Math.min(w, h);
+        const minimap = document.getElementById('minimap');
+        const panel = Math.round(Math.max(72, Math.min(176, short * 0.22)));
+        minimap.style.width = `${panel + 6}px`;
+        minimap.style.height = `${Math.round(panel * 0.85) + 6}px`;
+        minimap.style.marginLeft = `${-(panel + 6) / 2}px`;
+      }
+
+      let cssW = 1;
+      let cssH = 1;
+      let dpr = 1;
+
+      function resize() {
+        cssW = Math.max(1, window.innerWidth);
+        cssH = Math.max(1, window.innerHeight);
+        dpr = Math.max(1, window.devicePixelRatio || 1);
+        canvas.width = Math.round(cssW * dpr);
+        canvas.height = Math.round(cssH * dpr);
+        canvas.style.width = `${cssW}px`;
+        canvas.style.height = `${cssH}px`;
+        placeFurniture(cssW, cssH);
+        placeTouch(cssW, cssH);
+      }
+
+      function render(now) {
+        touch.touchActive = race.phase === 'racing';
+        hud.showHint(race.phase === 'countdown', false);
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        hud.draw(race, touch, cssW, cssH, dpr, now);
+      }
+
+      const frozenParam = new URLSearchParams(location.search).get('t');
+      const frozen =
+        frozenParam !== null && Number.isFinite(Number(frozenParam)) ? Number(frozenParam) : null;
+      const invalid = new URLSearchParams(location.search).has('invalid');
+
+      function renderFrozen() {
+        resetSim();
+        const end = frozen;
+        for (let t = 0; t < end; t += 1 / 60) {
+          advanceTo(t);
+          render(t);
+        }
+        advanceTo(end);
+        render(end);
+      }
+
+      resize();
+      if (frozen !== null) {
+        renderFrozen();
+        window.addEventListener('resize', () => {
+          resize();
+          renderFrozen();
+        });
+      } else {
+        resetSim();
+        const start = performance.now();
+        let cycle = 0;
+        const frame = (wall) => {
+          const elapsed = (wall - start) / 1000;
+          const next = elapsed % 14;
+          if (next < cycle) resetSim();
+          cycle = next;
+          advanceTo(cycle);
+          render(cycle);
+          requestAnimationFrame(frame);
+        };
+        requestAnimationFrame(frame);
+      }
+
+      window.__raceHudPreview = {
+        race,
+        hud,
+        render,
+        advanceTo,
+        resetSim,
+        get time() {
+          return simT;
+        },
+      };
+    </script>
+  </body>
+</html>

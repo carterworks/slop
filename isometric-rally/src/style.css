@@ -1,0 +1,275 @@
+:root {
+  --paper: #f4ead0;
+  --paper-dim: #e2d4b2;
+  --ink: #14100a;
+  --tab: #f1db00;
+  --accent: #df006d;
+  /* Minimap panel width: 22% of the short screen side, capped for desktop. Kept in sync
+     with createMinimap's own sizing so the HUD can reserve space for it. */
+  --mm: clamp(72px, 22vmin, 176px);
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body {
+  margin: 0;
+  height: 100%;
+  background: #000;
+  overflow: hidden;
+  overscroll-behavior: none;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+#app { position: fixed; inset: 0; overflow: hidden; }
+#game {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 0;
+  touch-action: none;
+  image-rendering: crisp-edges;
+  image-rendering: pixelated;
+}
+#fx {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 1;
+  pointer-events: none;
+}
+#hud {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  font: 800 11px/1.2 'Arial Narrow', 'Roboto Condensed', 'Helvetica Neue', Arial, sans-serif;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--ink);
+  padding: max(8px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
+}
+/* A printed caption box: paper stock, a heavy keyline and a 2 px offset plate. */
+.hud-stats,
+.hud-title {
+  border: 2px solid var(--ink);
+  box-shadow: 2px 2px 0 var(--ink);
+  background: var(--tab);
+  color: var(--ink);
+  padding: 5px 8px;
+}
+.hud-stats {
+  position: absolute;
+  top: max(8px, env(safe-area-inset-top));
+  left: max(10px, env(safe-area-inset-left));
+  z-index: 2;
+  margin: 0;
+  white-space: pre;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+  transform: rotate(-0.6deg);
+}
+.hud-stats-compact { display: none; }
+.hud-stats-full { margin: 0; font: inherit; color: inherit; }
+.hud-stats b { color: var(--accent); font-weight: 900; }
+.hud-bar {
+  position: absolute;
+  top: max(8px, env(safe-area-inset-top));
+  right: max(10px, env(safe-area-inset-right));
+  z-index: 3;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+  /* Never reach past the minimap: the bar's box always starts right of the centre band. */
+  max-width: calc(50% - var(--mm) / 2 - 16px);
+  pointer-events: auto;
+}
+.hud-bar button,
+.hud-panel button {
+  font: inherit;
+  color: var(--ink);
+  background: var(--paper);
+  border: 2px solid var(--ink);
+  border-radius: 1px;
+  box-shadow: 2px 2px 0 var(--ink);
+  padding: 6px 8px;
+  min-height: 32px;
+  cursor: pointer;
+  touch-action: manipulation;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.hud-bar button[aria-pressed='true'],
+.hud-panel button[aria-pressed='true'] {
+  color: var(--tab);
+  background: var(--ink);
+  box-shadow: 1px 1px 0 var(--paper-dim);
+}
+.hud-bar button:active,
+.hud-panel button:active { transform: translate(1px, 1px); }
+.hud-bar button:focus-visible,
+.hud-panel button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.hud-panel {
+  position: absolute;
+  /* Child of .hud-bar: always below however many tabs the bar has, in either
+     orientation, without hard-coding a button count. */
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 6;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  padding: 8px;
+  background: var(--paper);
+  border: 2px solid var(--ink);
+  box-shadow: 3px 3px 0 var(--ink);
+  pointer-events: auto;
+  max-width: min(272px, calc(100vw - 24px));
+  transform: rotate(0.4deg);
+}
+.hud-panel button { min-height: 30px; padding: 4px 6px; box-shadow: 1px 1px 0 var(--ink); }
+/* Folded map/FULL/DEBUG tabs during a run: a comic caption menu under the MAP tab. */
+.hud-menu {
+  z-index: 7;
+  /* Wide enough for "EVERGREEN" on one line at the button font size. */
+  min-width: 200px;
+}
+.hud-menu .hud-panel {
+  z-index: 8;
+  /* Absolute, so it would otherwise shrink to the menu's width; let it size to its
+     content and hang leftwards instead of clipping the toggle labels. */
+  width: max-content;
+  max-width: min(272px, calc(100vw - 24px));
+}
+.hud-bar.hud-racing { max-width: none; }
+.hud-title {
+  position: absolute;
+  left: 50%;
+  bottom: max(10px, env(safe-area-inset-bottom));
+  z-index: 2;
+  transform: translateX(-50%) rotate(-1.5deg);
+  background: var(--paper);
+  white-space: nowrap;
+  transition: opacity 0.6s ease;
+}
+.hud-title.hud-title-hidden {
+  opacity: 0;
+  pointer-events: none;
+}
+.hud-title small {
+  display: block;
+  font-size: 9px;
+  letter-spacing: 0.02em;
+  color: #4a4436;
+}
+.hud-minimap {
+  position: absolute;
+  top: max(8px, env(safe-area-inset-top));
+  left: 0;
+  z-index: 4;
+  overflow: hidden;
+  background: var(--tab);
+  border: 3px solid var(--ink);
+  box-shadow: 0 0 0 2px var(--tab), 3px 3px 0 2px var(--ink);
+  pointer-events: none;
+}
+.hud-minimap-track { display: block; }
+.hud-minimap-car {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 3px;
+  height: 3px;
+  background: var(--accent);
+  border-radius: 50%;
+  box-shadow: 0 0 0 1.5px var(--ink);
+}
+.hud-modal {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  background: rgb(0 0 0 / 0.55);
+  pointer-events: auto;
+}
+.hud-modal div {
+  background: var(--paper);
+  color: var(--ink);
+  border: 3px solid var(--ink);
+  border-radius: 1px;
+  box-shadow: 4px 4px 0 var(--ink);
+  padding: 16px 20px;
+  max-width: min(420px, calc(100vw - 32px));
+  font-size: 12px;
+  line-height: 1.45;
+  letter-spacing: 0.03em;
+  white-space: pre-wrap;
+  transform: rotate(-0.8deg);
+}
+.hud-hidden { display: none !important; }
+@media (max-height: 500px) {
+  .hud-stats {
+    font-size: 10px;
+    padding: 4px 7px;
+    pointer-events: auto;
+    cursor: pointer;
+  }
+  .hud-stats-compact { display: inline; }
+  .hud-stats-full { display: none; }
+  .hud-stats[aria-expanded='true'] .hud-stats-compact { display: none; }
+  .hud-stats[aria-expanded='true'] .hud-stats-full { display: block; }
+  .hud-bar { gap: 5px; }
+  .hud-bar button { padding: 4px 7px; min-height: 32px; font-size: 10px; }
+  /* The folded menu sits under the MAP tab, so its Debug panel starts a row lower:
+     tighten the grid rather than let it run off a 390 px-tall frame. */
+  .hud-menu { min-width: 176px; padding: 6px; gap: 5px; }
+  .hud-menu .hud-panel { gap: 5px; max-height: calc(100vh - 150px); overflow-y: auto; }
+  .hud-menu .hud-panel button { min-height: 26px; padding: 3px 5px; }
+  .hud-title { font-size: 9px; padding: 3px 8px; bottom: max(6px, env(safe-area-inset-bottom)); }
+}
+/* Portrait: the controls stack down the right margin as caption tabs, so they never
+   wrap across the top band or crowd the centred map. */
+@media (orientation: portrait) {
+  .hud-stats {
+    font-size: 9px;
+    padding: 4px 7px;
+    pointer-events: auto;
+    cursor: pointer;
+    max-width: calc(50vw - var(--mm) / 2 - 14px);
+  }
+  .hud-stats-compact {
+    display: inline-block;
+    max-width: 100%;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    vertical-align: bottom;
+  }
+  .hud-stats-full { display: none; }
+  .hud-stats[aria-expanded='true'] .hud-stats-compact { display: none; }
+  /* Expanded, the block needs the full readout width, so drop it below the map band
+     instead of letting it run under the map. */
+  .hud-stats[aria-expanded='true'] {
+    top: calc(max(8px, env(safe-area-inset-top)) + var(--mm) + 10px);
+    max-width: none;
+  }
+  .hud-stats[aria-expanded='true'] .hud-stats-full { display: block; font-size: 10px; }
+  .hud-bar {
+    flex-wrap: nowrap;
+    flex-direction: column;
+    align-items: stretch;
+    max-width: none;
+    width: 80px;
+    gap: 5px;
+  }
+  .hud-bar button { padding: 4px 4px; min-height: 30px; font-size: 9px; }
+  .hud-panel {
+    width: min(196px, calc(100vw - 24px));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .hud-panel button { font-size: 9px; }
+  .hud-title { font-size: 9px; padding: 3px 8px; bottom: max(6px, env(safe-area-inset-bottom)); }
+}
