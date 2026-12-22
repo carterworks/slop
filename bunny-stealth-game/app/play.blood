@@ -138,6 +138,7 @@ fn App.draw_world(mut a: App, dt: f32) {
     a.stage.ears = m.damp(a.stage.ears, a.perk(), 8.0, dt)
     if a.game.cam.eye.sub(b.chest()).len() > 0.75 { a.draw_bunny() }
     a.draw_effects()
+    hud.marks(mut a.gfx, a.game)
 }
 
 fn App.draw_bunny(mut a: App) {
@@ -171,7 +172,6 @@ fn App.draw_bouquet(mut a: App, back: m.Xf, light: gfx.Light) {
             n += 1.0
         }
     }
-    hud.marks(mut a.gfx, a.game)
 }
 
 fn App.draw_things(mut a: App) {

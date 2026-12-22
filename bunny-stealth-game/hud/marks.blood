@@ -64,8 +64,10 @@ fn speck(mut g: gfx.Gfx, b: sim.Bit, seed: f32) {
             card(mut g, LEAF, b.at, side, up, half(b.color, 1.0), SOLID)
         }
         .Pollen => {
-            facing(mut g, PUFF, b.at, 0.05 + t * 0.17, seed + t, half(b.color, left * m.clamp01(t * 3.0 + 0.15) * 0.3), GLOW)
-            facing(mut g, STAR, b.at.add(m.v3(0.0, t * 0.12, 0.0)), 0.035, seed, half(b.color, 0.4 + left), GLOW)
+            // Fourteen puffs start on one spot; adding them would burn out to white.
+            let soft = t < 0.55
+            facing(mut g, PUFF, b.at, 0.05 + t * 0.16, seed + t, half(b.color, if soft { 0.8 } else { left * 0.35 }), if soft { SMOKE } else { GLOW })
+            if t > 0.25 { facing(mut g, STAR, b.at.add(m.v3(0.0, t * 0.12, 0.0)), 0.03, seed, half(b.color, left), GLOW) }
         }
         .Spark => streak(mut g, b.at, b.at.sub(b.vel.scale(0.045)), 0.016, half(b.color, left * 1.6)),
         .Glass => {
