@@ -24,7 +24,6 @@ const LANTERN_DEAD: Sheet = sheet(5, 192, 128, 32, 32)
 const FLOOD_FACE: Sheet = sheet(5, 224, 128, 32, 32)
 const TOPIARY: Sheet = sheet(5, 0, 160, 64, 64)
 const GILT: Sheet = sheet(5, 64, 160, 32, 32)
-const SPILL: Sheet = cutout(5, 96, 160, 32, 32)
 
 fn paint_props(mut g: gfx.Gfx) {
     paint_growth(mut g)
@@ -309,13 +308,6 @@ fn paint_lamps(mut g: gfx.Gfx) {
             }
             let cell = (x % 8 == 0) || (y % 8 == 0)
             put(mut g, FLOOD_FACE, x, y, if cell { ink(0xa8b0b0) } else { ramp([0xd0dcdc, 0xe8f4f4, 0xffffff], 1.1 - d * 0.04, x, y) })
-        }
-    }
-    wipe(mut g, SPILL, 0)
-    for y: i32 in 0..32 {
-        let t = y.to_f32() / 31.0
-        for x: i32 in 0..32 {
-            if grit(x, y / 3, 180) > 0.45 + (t - 0.4).abs() * 0.6 { put(mut g, SPILL, x, y, gfx.shade(ink(0xa8c8d8), 0.6 + grit(x, y, 181) * 0.5)) }
         }
     }
 }

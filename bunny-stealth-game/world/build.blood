@@ -1,7 +1,6 @@
 namespace scene
 
 const CHUNK: i32 = 8
-const CHUNKS: u64 = 64
 /// Shadow edges get quarter-metre floor quads, in at most this many half-metre quarters at each thrift.
 const MAX_FINE: [u32; 4] = [3000, 1500, 600, 0]
 
@@ -485,6 +484,7 @@ fn build_trim(mut g: gfx.Gfx, mut pen: gfx.Pen, l: lv.Level, x0: i32, z0: i32, t
                     if burrow_runs_z(l, x, z) == (ox == 0) { collar(mut g, mut pen, s, c == .Hedge) }
                 } else if c == .Wall && s.turn_l == 0.0 && s.turn_r == 0.0 {
                     window(mut g, mut pen, l, x, z, s, indoors(n), thrift < 2)
+                    if !indoors(n) && !has_window(l, x, z) { ivy(mut g, mut pen, s) }
                 }
             }
         }
@@ -509,6 +509,13 @@ fn soft_quad(mut g: gfx.Gfx, mut pen: gfx.Pen, at: [m.V3; 4], t: gfx.Area, top: 
     let (u1, v1) = (u0 + t.w.to_u32(), v0 + (t.h.to_u32() << 8))
     let i = first.to_u16()
     g.face(mut pen, i, i + 1, i + 2, i + 3, u0 | v0 | ((u1 | v0) << 16), u1 | v1 | ((u0 | v1) << 16), t.mat | gfx.TWO_SIDED | bits)
+}
+
+/// Ivy climbs the outside walls in patches a few metres wide.
+fn ivy(mut g: gfx.Gfx, mut pen: gfx.Pen, s: Side) {
+    if mottle(s.left.x * 0.4 + 9.0, s.left.z * 0.4) < 0.58 { return }
+    let at = [s.point(0.0, 0.05, 2.3), s.point(1.0, 0.05, 2.3), s.point(1.0, 0.1, 0.0), s.point(0.0, 0.1, 0.0)]
+    soft_quad(mut g, mut pen, at, IVY.patch(wrap(s.along * 32, 128), 0, 32, 64), 1.2, 0.9, 0)
 }
 
 fn has_window(l: lv.Level, x: i32, z: i32) -> bool { (x * 3 + z * 5) % 7 == 2 }
