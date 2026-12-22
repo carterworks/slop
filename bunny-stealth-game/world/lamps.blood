@@ -90,29 +90,31 @@ fn lamp_slot(kind: lv.LampKind) -> u64 {
     }
 }
 
-fn Kit.draw_lamp(k: Kit, mut g: gfx.Gfx, lamp: lv.Lamp, light: gfx.Light) {
+/// `ground` is the height its post stands on.
+fn Kit.draw_lamp(k: Kit, mut g: gfx.Gfx, lamp: lv.Lamp, ground: f32, light: gfx.Light) {
     let i = lamp_slot(lamp.kind)
     let t = m.move_to(lamp.at).ry(lamp.yaw)
     g.draw(if lamp.on { k.lamps_on[i] } else { k.lamps_off[i] }, [t], light)
     if lamp.kind == .Post || lamp.kind == .Flood {
         let drop = if lamp.kind == .Post { 0.3f32 } else { 0.2 }
         let foot = if lamp.kind == .Post { lamp.at } else { t.point(m.v3(0.0, 0.0, -0.18)) }
-        let tall = lamp.at.y - drop
-        let base = m.v3(foot.x, 0.0, foot.z)
+        let tall = lamp.at.y - ground - drop
+        let base = m.v3(foot.x, ground, foot.z)
         g.draw(k.pole, [m.move_to(base).scaled(m.v3(1.0, tall, 1.0))], light)
         g.draw(k.pole, [m.move_to(base).scaled(m.v3(2.0, 0.32, 2.0))], light)
         g.draw(k.pole, [m.move_to(base).scaled(m.v3(3.0, 0.09, 3.0))], light)
-        if lamp.kind == .Post { g.draw(k.pole, [m.move_to(m.v3(foot.x, tall - 0.2, foot.z)).scaled(m.v3(1.5, 0.14, 1.5))], light) }
+        if lamp.kind == .Post { g.draw(k.pole, [m.move_to(m.v3(foot.x, ground + tall - 0.2, foot.z)).scaled(m.v3(1.5, 0.14, 1.5))], light) }
     }
 }
 
 fn Kit.draw_lamps(k: Kit, mut g: gfx.Gfx, l: lv.Level) {
     for i: u64 in 0..l.nlamps.to_u64() {
         let lamp = l.lamps[i]
-        let lo = m.v3(lamp.at.x - 0.4, 0.0, lamp.at.z - 0.4)
+        let ground = l.ground_at(lamp.at)
+        let lo = m.v3(lamp.at.x - 0.4, ground, lamp.at.z - 0.4)
         if !g.cam.sees(lo, lamp.at.add(m.v3(0.4, 0.6, 0.4)), FAR) { continue }
         let near = if lamp.on { lamp.color.scale(0.3) } else { m.ZERO }
-        k.draw_lamp(mut g, lamp, gfx.Light { ambient: exposed(l.ambient).add(near), key: exposed(l.moon), to_key: l.to_moon })
+        k.draw_lamp(mut g, lamp, ground, gfx.Light { ambient: exposed(l.ambient).add(near), key: exposed(l.moon), to_key: l.to_moon })
     }
 }
 
@@ -127,11 +129,11 @@ fn draw_lamp_glow(mut g: gfx.Gfx, l: lv.Level, time: f32) {
     for i: u64 in 0..l.nlamps.to_u64() {
         let lamp = l.lamps[i]
         if !lamp.on || !g.cam.sees(lamp.at.add(m.v3(-2.0, -3.0, -2.0)), lamp.at.add(m.v3(2.0, 1.0, 2.0)), FAR) { continue }
-        lamp_glow(mut g, lamp, time + i.to_f32() * 7.3)
+        lamp_glow(mut g, lamp, l.ground_at(lamp.at), time + i.to_f32() * 7.3)
     }
 }
 
-fn lamp_glow(mut g: gfx.Gfx, lamp: lv.Lamp, time: f32) {
+fn lamp_glow(mut g: gfx.Gfx, lamp: lv.Lamp, ground: f32, time: f32) {
     let electric = lamp.kind == .Flood || lamp.kind == .Hanging
     let flicker = if electric { 1.0f32 } else { 0.93 + std.f32.sin(time * 11.0) * 0.04 + std.f32.sin(time * 4.3) * 0.04 }
     let ahead = lamp.at.sub(g.cam.eye).norm().scale(-0.24)
@@ -143,7 +145,7 @@ fn lamp_glow(mut g: gfx.Gfx, lamp: lv.Lamp, time: f32) {
         shaft(mut g, lamp.at, dir, 4.6, 1.7, lamp_tint(lamp.color, 26.0))
     } else {
         let wide = if lamp.kind == .Hanging { 1.5f32 } else { 1.15 }
-        shaft(mut g, lamp.at.add(m.v3(0.0, -0.12, 0.0)), m.v3(0.0, -1.0, 0.0), lamp.at.y - 0.12, wide, lamp_tint(lamp.color, 17.0 * flicker))
+        shaft(mut g, lamp.at.add(m.v3(0.0, -0.12, 0.0)), m.v3(0.0, -1.0, 0.0), lamp.at.y - ground - 0.12, wide, lamp_tint(lamp.color, 17.0 * flicker))
     }
 }
 
@@ -151,6 +153,6 @@ fn lamp_glow(mut g: gfx.Gfx, lamp: lv.Lamp, time: f32) {
 pub fn Kit.show_lamp(k: Kit, mut g: gfx.Gfx, kind: lv.LampKind, on: bool, time: f32, light: gfx.Light) {
     let color = if kind == .Flood { m.v3(1.5, 1.7, 1.9) } else { m.v3(1.9, 1.25, 0.55) }
     let lamp = lv.Lamp { at: m.v3(0.0, 1.5, 0.0), color, reach: 8.0, on, kind, yaw: 0.0 }
-    k.draw_lamp(mut g, lamp, light)
-    if on { lamp_glow(mut g, lamp, time) }
+    k.draw_lamp(mut g, lamp, 0.0, light)
+    if on { lamp_glow(mut g, lamp, 0.0, time) }
 }

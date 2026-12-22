@@ -35,16 +35,54 @@ H...,,,,,.......H........,,,.....H
 ##################.GGGGGGGGGGGGGGG
 """
 
+/// A terrace up a broad stair, a sunken pond court, a gallery in the manor and a raised glasshouse.
+const DEMO_RISE: str = """
+4444444444444444444444444444444444
+4444444447777744444888888888888884
+4444444447777744444888888888888884
+4444444447777744444888888888888884
+4444444444444444444888888888888884
+4444444444444444444888888888888884
+4444444444444444444444447777774444
+4444444444444444444444446666664444
+4444444444444444444444445555554444
+4444444444444444444444444444444444
+4444444444444444444444444444444444
+4444444444443222222223444444444444
+4444444444443222222223444444444444
+4444444444443222222223444444444444
+4444444444443222222223444444444444
+4444444444443222222223444444444444
+4444444444443333333333444444444444
+4444444444444444444444444444444444
+4444444444444444444444444444444444
+4444444444444444444555555555555555
+4444444444444444444666666666666666
+4444444444444444444666666666666666
+4444444444444444444666666666666666
+4555444444444444444666666666666666
+4666444444444444444666666666666666
+4777444444444444444666666666666666
+4888444444444444444666666666666666
+4999999999999999944666666666666666
+4999999999999999944666666666666666
+4999999999999999944666666666666666
+4444444444444444444666666666666666
+"""
+
 const SODIUM: m.V3 = m.V3 { x: 1.9, y: 1.25, z: 0.55 }
 const LANTERN: m.V3 = m.V3 { x: 1.7, y: 1.2, z: 0.62 }
 
 fn demo_lamp(mut l: lv.Level, kind: lv.LampKind, x: f32, y: f32, z: f32, yaw: f32, color: m.V3, reach: f32) {
-    l.add_lamp(lv.Lamp { at: m.v3(x, y, z), color, reach, on: true, kind, yaw })
+    l.add_lamp(lv.Lamp { at: m.v3(x, l.ground_at(m.v3(x, 0.0, z)) + y, z), color, reach, on: true, kind, yaw })
 }
+
+fn on_ground(l: lv.Level, p: m.V3) -> m.V3 { p.add(m.v3(0.0, l.ground_at(p), 0.0)) }
 
 fn demo_level() -> lv.Level {
     let l = lv.EMPTY
     l.set_cells(DEMO)
+    l.set_rise(DEMO_RISE)
     demo_lamp(mut l, .Post, 4.5, 2.6, 8.5, 0.0, SODIUM, 8.5)
     demo_lamp(mut l, .Post, 24.5, 2.6, 8.5, 0.0, SODIUM, 8.5)
     demo_lamp(mut l, .Post, 8.5, 2.6, 16.4, 0.0, SODIUM, 7.5)
@@ -63,7 +101,10 @@ fn demo_level() -> lv.Level {
         (.Barrow, 31.0, 11.4, 0.7), (.Urn, 4.4, 17.8, 0.0), (.Urn, 8.6, 17.8, 0.0), (.Gnome, 3.0, 18.8, 0.8),
         (.Painting, 5.5, 21.0, 0.0), (.Column, 3.5, 25.5, 0.0), (.Column, 13.5, 25.5, 0.0),
     ]
-    for p in props { l.add_prop(p.0, m.v3(p.1, if p.0 == .Painting { 1.7 } else { 0.0 }, p.2), p.3) }
+    for p in props {
+        let at = on_ground(l, m.v3(p.1, if p.0 == .Painting { 1.7 } else { 0.0 }, p.2))
+        l.add_prop(p.0, at, p.3)
+    }
     l
 }
 
@@ -80,21 +121,24 @@ fn demo_things(mut a: App, l: lv.Level, time: f32) {
         (.Exit, m.v3(3.0, 0.0, 5.6), 1.2, 1), (.Exit, m.v3(31.0, 0.0, 15.0), -1.2, 0),
         (.Emitter, m.v3(25.8, 0.0, 17.5), 0.0, 0), (.Emitter, m.v3(28.2, 0.0, 17.5), 0.0, 0),
     ]
-    for t in things { a.kit.show(mut a.gfx, t.0, m.move_to(t.1).ry(t.2), t.3, demo_light(l, t.1)) }
+    for t in things {
+        let at = on_ground(l, t.1)
+        a.kit.show(mut a.gfx, t.0, m.move_to(at).ry(t.2), t.3, demo_light(l, at))
+    }
     for i: u32 in 0..4 {
-        let at = m.v3(5.5 + i.to_f32() * 2.0, 2.3, 21.25)
+        let at = on_ground(l, m.v3(5.5 + i.to_f32() * 2.0, 2.3, 21.25))
         a.kit.show(mut a.gfx, .SpyCam, m.move_to(at).ry(std.f32.sin(time + i.to_f32())).rx(0.4), i, demo_light(l, at.sub(m.UP)))
     }
-    for y in scene.EMITTER_BEAMS { scene.beam(mut a.gfx, m.v3(25.8, y, 17.5), m.v3(28.2, y, 17.5), 0xff2820ff, 0.07) }
-    for g in [(m.v3(22.5, 1.25, 10.2), -1.9f32), (m.v3(8.5, 1.25, 27.5), 2.6)] {
+    for y in scene.EMITTER_BEAMS { scene.beam(mut a.gfx, on_ground(l, m.v3(25.8, y, 17.5)), on_ground(l, m.v3(28.2, y, 17.5)), 0xff2820ff, 0.07) }
+    for g in [(on_ground(l, m.v3(22.5, 1.25, 10.2)), -1.9f32), (on_ground(l, m.v3(8.5, 1.25, 27.5)), 2.6), (on_ground(l, m.v3(30.5, 1.25, 2.5)), -0.7)] {
         let ahead = m.heading(g.1)
-        scene.shadow(mut a.gfx, m.v3(g.0.x, 0.0, g.0.z), 0.45)
+        scene.shadow(mut a.gfx, m.v3(g.0.x, l.ground_at(g.0), g.0.z), 0.45)
         scene.pool(mut a.gfx, l, g.0, g.1, 0.5, 8.0, 0xff506068)
         scene.shaft(mut a.gfx, g.0, ahead.add(m.v3(0.0, -0.12, 0.0)), 5.0, 1.6, 0xff28343a)
         scene.glow(mut a.gfx, g.0, 0.5, 0xff90b0c0)
     }
     let t = std.f32.fract(time * 0.8 + 0.4)
-    scene.puff(mut a.gfx, m.v3(6.2, 0.2 + t * 0.3, 15.5), 0.4 + t * 0.7, 1.0 - t, 0xff8098a8)
+    scene.puff(mut a.gfx, on_ground(l, m.v3(6.2, 0.2 + t * 0.3, 15.5)), 0.4 + t * 0.7, 1.0 - t, 0xff8098a8)
 }
 
 /// Draws the demo level from any eye. `flags` as in `app_view`.

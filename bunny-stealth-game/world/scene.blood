@@ -43,6 +43,7 @@ pub struct Kit {
     pub base_faces: u32
     /// Fingerprint of the cells the loaded geometry was built from.
     pub built_from: u32
+    pub water_top: f32
 }
 
 /// Paints the scenery textures and builds every prop and thing. Runs once.
@@ -62,6 +63,7 @@ pub fn Kit.init(mut k: Kit, mut g: gfx.Gfx) {
 /// built again with plainer walls and fewer shadow edges until it fits.
 pub fn Kit.load(mut k: Kit, mut g: gfx.Gfx, l: lv.Level) {
     k.built_from = fingerprint(l)
+    k.water_top = water_top(l)
     k.find_shadow_edges(l, MAX_FINE[0])
     k.thrift = 0
     while !k.build_chunks(mut g, l) && k.thrift < 3 {
@@ -74,7 +76,7 @@ pub fn Kit.load(mut k: Kit, mut g: gfx.Gfx, l: lv.Level) {
 @overflow(wrap)
 fn fingerprint(l: lv.Level) -> u32 {
     let sum: u32 = l.nlamps * 31 + l.nprops
-    for c in l.cells { sum = (sum ^ c.tag().to_u32()) * 16777619 }
+    for i: u64 in 0..4096 { sum = (sum ^ (l.cells[i].tag().to_u32() | (l.rise[i].to_u32() << 8))) * 16777619 }
     sum
 }
 
@@ -106,6 +108,7 @@ fn Kit.build_chunk(mut k: Kit, mut g: gfx.Gfx, l: lv.Level, x: i32, z: i32) {
     let solid = g.pen()
     k.distant.n = 0
     build_masses(mut g, mut solid, mut k.distant, l, x, z, k.thrift)
+    build_banks(mut g, mut solid, mut k.distant, l, x, z, k.thrift)
     k.lay_floor(mut g, mut solid, l, x, z)
     let near_only = solid.model.nf
     build_trim(mut g, mut solid, l, x, z, k.thrift)
@@ -194,7 +197,8 @@ fn relight_vert(mut v: gfx.Vert, l: lv.Level) {
     for side in SIDES {
         let (dx, dz) = side
         let o = m.v3((dx + dz).to_f32() * 0.05, 0.0, (dz - dx).to_f32() * 0.05)
-        if l.cell_at(p.add(o)).shade_height() <= p.y { lean = lean.add(o) }
+        let q = p.add(o)
+        if l.ground_at(q) + l.cell_at(q).shade_height() <= p.y + 0.08 { lean = lean.add(o) }
     }
     let c = exposed(l.light_at(p.add(lean), v.n))
     v.lit = gfx.pack(c.x * 128.0, c.y * 128.0, c.z * 128.0)
@@ -254,7 +258,7 @@ pub fn Kit.draw(k: Kit, mut g: gfx.Gfx, l: lv.Level, time: f32) {
     }
     draw_lamp_glow(mut g, l, time)
     draw_falling_water(mut g, l, time)
-    moon_glitter(mut g, l, time)
+    moon_glitter(mut g, l, k.water_top, time)
 }
 
 /// Leans the top of each card downwind of its foot, in gusts that cross the garden.
