@@ -1,0 +1,30 @@
+{
+  "name": "minecraft-for-robots",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "LLM fleet manager for Minecraft bots",
+  "scripts": {
+    "start": "node src/cli.ts",
+    "check": "tsc --noEmit",
+    "test": "node test/durable-runs.ts && node test/recording.mjs && node test/mock-agent.ts",
+    "test:recording": "node test/recording.mjs",
+    "smoke": "node test/smoke.ts"
+  },
+  "dependencies": {
+    "@opencode/client": "2.2.4",
+    "@opencode/plugin": "2.2.4",
+    "@opencode/sdk": "2.2.4",
+    "effect": "4.0.6"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "typescript": "^5.9.3"
+  },
+  "packageManager": "pnpm@10.18.3",
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "@parcel/watcher"
+    ]
+  }
+}

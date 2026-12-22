@@ -1,0 +1,28 @@
+# build output
+result
+result-*
+
+# server state, if the server is run from this directory
+world*/
+logs/
+crash-reports/
+mods/
+libraries/
+versions/
+.fabric/
+eula.txt
+server.properties
+banned-ips.json
+banned-players.json
+ops.json
+usercache.json
+whitelist.json
+session.lock
+
+# fleet harness
+node_modules/
+runs/
+*.db
+*.db-shm
+*.db-wal
+.cache/

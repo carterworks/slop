@@ -9,3 +9,4 @@ toolchain and lockfile, and its commands run from inside it.
 | [`FARM-gaming`](FARM-gaming) | Browser game set on a simulated 2006 internet |
 | [`gbsp`](gbsp) | Second-screen game companions, served by a local hub |
 | [`koreader-kweb`](koreader-kweb) | KOReader plugin that serves a web UI from a Kindle |
+| [`minecraft-for-robots`](minecraft-for-robots) | Minecraft server and harness for a fleet of LLM-driven bots |

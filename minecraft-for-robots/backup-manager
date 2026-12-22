@@ -1,0 +1,168 @@
+#!/usr/bin/env bash
+# Manage ZFS snapshots of the Minecraft world dataset. Uses the same
+# @mc-<timestamp> names as the timer in nix/minecraft-fabric.nix, so snapshots
+# made here are also pruned by it.
+set -euo pipefail
+
+dataset=${MC_DATASET:-zroot/data/minecraft}
+service=${MC_SERVICE:-minecraft-fabric}
+assume_yes=${ASSUME_YES:-0}
+prefix=mc-
+
+die() {
+  printf 'backup-manager: %s\n' "$*" >&2
+  exit 1
+}
+
+usage() {
+  cat <<EOF
+usage: backup-manager [-y] [-d DATASET] snapshot <command> [snapshot...]
+
+commands:
+  create              snapshot the dataset as @$prefix<UTC timestamp>
+  list                show the @$prefix snapshots, oldest first
+  restore SNAPSHOT    stop the server, roll back, start the server again
+  delete SNAPSHOT...  destroy snapshots
+
+A snapshot may be written as $prefix..., @$prefix... or $dataset@$prefix...
+The server is stopped and started through systemctl ($service) and is left
+alone when the unit is not running.
+
+options:
+  -d DATASET  ZFS dataset to manage (default: \$MC_DATASET or $dataset)
+  -y          do not ask for confirmation
+  -h          show this help
+EOF
+}
+
+confirm() {
+  [ "$assume_yes" = 1 ] && return 0
+
+  local answer
+  printf '%s [y/N] ' "$1"
+  read -r answer || return 1
+  case $answer in
+    [yY]*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+exists() {
+  zfs list -H -o name -t snapshot "$1" >/dev/null 2>&1
+}
+
+normalize() {
+  local name=${1##*@}
+  case $name in
+    "$prefix"*) printf '%s@%s\n' "$dataset" "$name" ;;
+    *) die "not a snapshot of $dataset: $1" ;;
+  esac
+}
+
+create() {
+  local base name n=0
+  base="$dataset@$prefix$(date -u +%Y%m%dT%H%M%SZ)"
+  name=$base
+
+  while exists "$name"; do
+    n=$((n + 1))
+    name="$base.$n"
+  done
+
+  zfs snapshot "$name"
+  printf '%s\n' "$name"
+}
+
+list() {
+  zfs list -o name,used,creation -t snapshot -s creation -r "$dataset" \
+    | awk -v p="$dataset@$prefix" 'NR == 1 || index($1, p) == 1'
+}
+
+restore() {
+  local target newer running=0 note=
+  target=$(normalize "$1")
+  exists "$target" || die "no such snapshot: $target"
+
+  newer=$(zfs list -H -o name -t snapshot -s creation -r "$dataset" \
+    | grep -F "$dataset@$prefix" \
+    | awk -v t="$target" 'seen { n++ } $0 == t { seen = 1 } END { print n + 0 }')
+  [ "$newer" -gt 0 ] && note=", destroying $newer newer snapshot(s)"
+
+  confirm "roll $dataset back to $target? changes since then are lost$note" || exit 1
+
+  if systemctl is-active --quiet "$service"; then
+    running=1
+    trap 'systemctl start "$service"' EXIT
+    systemctl stop "$service"
+  fi
+
+  zfs rollback -r "$target"
+  printf 'restored %s\n' "$target"
+
+  # restart the server whether or not the rollback succeeded
+  [ "$running" = 1 ] && trap - EXIT && systemctl start "$service"
+
+  return 0
+}
+
+delete() {
+  local target targets=()
+  for target in "$@"; do
+    targets+=("$(normalize "$target")")
+  done
+
+  for target in "${targets[@]}"; do
+    exists "$target" || die "no such snapshot: $target"
+  done
+
+  confirm "destroy ${targets[*]}?" || exit 1
+
+  for target in "${targets[@]}"; do
+    zfs destroy "$target"
+    printf 'destroyed %s\n' "$target"
+  done
+}
+
+command -v zfs >/dev/null || die "zfs not in PATH"
+
+while getopts ':d:yh' opt; do
+  case $opt in
+    d) dataset=$OPTARG ;;
+    y) assume_yes=1 ;;
+    h) usage; exit 0 ;;
+    :) die "option -$OPTARG needs an argument" ;;
+    \?) die "unknown option: -$OPTARG" ;;
+  esac
+done
+shift $((OPTIND - 1))
+
+zfs list -H -o name "$dataset" >/dev/null 2>&1 || die "no such dataset: $dataset"
+
+[ $# -ge 2 ] || { usage >&2; exit 2; }
+[ "$1" = snapshot ] || die "unknown command: $1"
+shift
+
+action=$1
+shift
+
+case $action in
+  create)
+    [ $# -eq 0 ] || die "usage: backup-manager snapshot create"
+    create
+    ;;
+  list)
+    [ $# -eq 0 ] || die "usage: backup-manager snapshot list"
+    list
+    ;;
+  restore)
+    [ $# -eq 1 ] || die "usage: backup-manager snapshot restore SNAPSHOT"
+    restore "$1"
+    ;;
+  delete)
+    [ $# -ge 1 ] || die "usage: backup-manager snapshot delete SNAPSHOT..."
+    delete "$@"
+    ;;
+  *)
+    die "unknown snapshot command: $action"
+    ;;
+esac
