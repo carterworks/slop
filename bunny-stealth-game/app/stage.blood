@@ -130,7 +130,7 @@ fn demo_things(mut a: App, l: lv.Level, time: f32) {
         a.kit.show(mut a.gfx, .SpyCam, m.move_to(at).ry(std.f32.sin(time + i.to_f32())).rx(0.4), i, demo_light(l, at.sub(m.UP)))
     }
     for y in scene.EMITTER_BEAMS { scene.beam(mut a.gfx, on_ground(l, m.v3(25.8, y, 17.5)), on_ground(l, m.v3(28.2, y, 17.5)), 0xff2820ff, 0.07) }
-    for g in [(on_ground(l, m.v3(22.5, 1.25, 10.2)), -1.9f32), (on_ground(l, m.v3(8.5, 1.25, 27.5)), 2.6), (on_ground(l, m.v3(30.5, 1.25, 2.5)), -0.7)] {
+    for g in [(on_ground(l, m.v3(22.5, 1.25, 10.2)), -1.9f32), (on_ground(l, m.v3(8.5, 1.25, 27.5)), 2.6), (on_ground(l, m.v3(30.5, 1.25, 3.5)), -0.9), (on_ground(l, m.v3(27.5, 1.25, 11.5)), 3.0)] {
         let ahead = m.heading(g.1)
         scene.shadow(mut a.gfx, m.v3(g.0.x, l.ground_at(g.0), g.0.z), 0.45)
         scene.pool(mut a.gfx, l, g.0, g.1, 0.5, 8.0, 0xff506068)

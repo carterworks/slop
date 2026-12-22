@@ -19,11 +19,14 @@ pub fn puff(mut g: gfx.Gfx, at: m.V3, size: f32, alpha: f32, color: u32) {
     facing_quad(mut g, at, size * 0.5, PUFF, gfx.shade(color, m.clamp01(alpha) * 0.5), gfx.ADD)
 }
 
+/// Enough to clear the raised half of a stair tread.
+const SHADOW_LIFT: f32 = HALF_TREAD + 0.01
+
 /// Darkens the ground under a body.
 pub fn shadow(mut g: gfx.Gfx, at: m.V3, radius: f32) { ground_quad(mut g, at, radius, GLOW, 0xff484c50, gfx.SUBTRACT) }
 
 fn ground_quad(mut g: gfx.Gfx, at: m.V3, half: f32, s: Sheet, color: u32, bits: u32) {
-    let y = m.v3(0.0, 0.015, 0.0)
+    let y = m.v3(0.0, SHADOW_LIFT, 0.0)
     let (u0, v0) = (s.u.to_f32() + 0.5, s.v.to_f32() + 0.5)
     let (u1, v1) = (u0 + (s.w - 1).to_f32(), v0 + (s.h - 1).to_f32())
     let a = g.at(at.add(y).add(m.v3(-half, 0.0, half)), u0, v1, color)
@@ -79,12 +82,20 @@ pub fn shaft(mut g: gfx.Gfx, at: m.V3, dir: m.V3, reach: f32, radius: f32, color
     if toward > 0.0 { glow(mut g, at, radius * 1.6, gfx.shade(color, toward * 2.0)) }
 }
 
-const SLICES: i32 = 24
-/// Clear of the water, which lies highest of all the floors.
-const POOL_LIFT: f32 = 0.075
+const SLICES: i32 = 16
+/// Clear of the water and of the raised half of each stair tread.
+const POOL_LIFT: f32 = 0.085
+/// How high a source hangs when it is given by the feet of whoever carries it.
+const HAND: f32 = 1.2
 
-/// How far a level ray from `at` runs before a cell that casts shade stops it.
-fn open_run(l: lv.Level, at: m.V3, dir: m.V3, reach: f32) -> f32 {
+/// The stretches of floor that one ray over the level lights: from and to along the ray, and height.
+@derive(Copy)
+struct Lane { from: [f32; 12], to: [f32; 12], y: [f32; 12], n: u64 }
+
+/// Follows a ray until something as high as the source stops it. Every edge it passes hides the
+/// lower floor just beyond.
+fn lane_of(l: lv.Level, at: m.V3, dir: m.V3, reach: f32) -> Lane {
+    let out = Lane { from: [0.0; 12], to: [0.0; 12], y: [0.0; 12], n: 0 }
     let (x, z) = (at.x.floor().to_i32(), at.z.floor().to_i32())
     let sx: i32 = if dir.x > 0.0 { 1 } else { -1 }
     let sz: i32 = if dir.z > 0.0 { 1 } else { -1 }
@@ -93,50 +104,109 @@ fn open_run(l: lv.Level, at: m.V3, dir: m.V3, reach: f32) -> f32 {
     let next_x = (if sx > 0 { x.to_f32() + 1.0 - at.x } else { at.x - x.to_f32() }) * step_x
     let next_z = (if sz > 0 { z.to_f32() + 1.0 - at.z } else { at.z - z.to_f32() }) * step_z
     let run = 0.0f32
+    let slope = 1000000.0f32
+    let y = l.ground(x, z)
+    let bare = true
     while run < reach {
+        let end = std.f32.min(std.f32.min(next_x, next_z), reach)
+        let from = std.f32.max(run, (at.y - y) / slope)
+        if bare && from < end {
+            let last = if out.n > 0 { out.n - 1 } else { 0 }
+            if out.n > 0 && out.y[last] == y && from < out.to[last] + 0.02 {
+                out.to[last] = end
+            } else {
+                if out.n == 12 { return out }
+                out.from[out.n] = from
+                out.to[out.n] = end
+                out.y[out.n] = y
+                out.n += 1
+            }
+        }
+        let top = if bare { y } else { y + l.cell(x, z).shade_height() }
+        slope = std.f32.min(slope, (at.y - top) / std.f32.max(end, 0.01))
+        run = end
         if next_x < next_z {
-            run = next_x
             next_x += step_x
             x += sx
         } else {
-            run = next_z
             next_z += step_z
             z += sz
         }
-        if l.cell(x, z).shade_height() > 0.0 { return std.f32.min(run, reach) }
+        y = l.ground(x, z)
+        let tall = l.cell(x, z).shade_height()
+        bare = tall == 0.0
+        if y + tall >= at.y { return out }
     }
-    reach
+    out
 }
 
-/// The ground a flashlight at `at` covers, cut off by whatever stands in its way.
-pub fn pool(mut g: gfx.Gfx, l: lv.Level, at: m.V3, yaw: f32, half_angle: f32, reach: f32, color: u32) {
-    let foot = m.v3(at.x, POOL_LIFT, at.z)
-    if !g.cam.sees(foot.sub(m.v3(reach, 0.1, reach)), foot.add(m.v3(reach, 0.1, reach)), FAR) { return }
-    let was = m.ZERO
-    let was_run = 0.0f32
-    let was_hue = color
-    for i: i32 in 0..SLICES + 1 {
-        let f = i.to_f32() / SLICES.to_f32() * 2.0 - 1.0
-        let dir = m.heading(yaw + f * half_angle)
-        let hue = gfx.shade(color, 1.0 - f * f * 0.45)
-        let run = open_run(l, at, dir, reach)
-        if i > 0 {
-            for ring: i32 in 0..4 {
-                let (r0, r1) = (RINGS[ring.to_u64()] * reach, RINGS[(ring + 1).to_u64()] * reach)
-                if r0 >= was_run && r0 >= run { break }
-                let (a0, a1) = (std.f32.min(r0, was_run), std.f32.min(r1, was_run))
-                let (b0, b1) = (std.f32.min(r0, run), std.f32.min(r1, run))
-                let a = g.at(foot.add(was.scale(a0)), 254.0, 254.0, dim(was_hue, a0 / reach))
-                let b = g.at(foot.add(dir.scale(b0)), 254.0, 254.0, dim(hue, b0 / reach))
-                let c = g.at(foot.add(dir.scale(b1)), 254.0, 254.0, dim(hue, b1 / reach))
-                let d = g.at(foot.add(was.scale(a1)), 254.0, 254.0, dim(was_hue, a1 / reach))
-                g.tri(a, b, c, 7 | gfx.ADD | gfx.TWO_SIDED)
-                g.tri(a, c, d, 7 | gfx.ADD | gfx.TWO_SIDED)
-            }
+/// Whether two rays cross the same floors, ending near enough alike to be joined.
+fn matches(a: Lane, b: Lane) -> bool {
+    if a.n != b.n { return false }
+    for i: u64 in 0..a.n {
+        if a.y[i] != b.y[i] || (a.from[i] - b.from[i]).abs() > 0.7 || (a.to[i] - b.to[i]).abs() > 0.7 { return false }
+    }
+    true
+}
+
+@derive(Copy)
+struct Torch { at: m.V3, yaw: f32, half_angle: f32, reach: f32, color: u32 }
+
+fn Torch.dir(t: Torch, f: f32) -> m.V3 { m.heading(t.yaw + f * t.half_angle) }
+fn Torch.hue(t: Torch, f: f32) -> u32 { gfx.shade(t.color, 1.0 - f * f * 0.45) }
+
+/// Lights the wedge between two rays, splitting it where they meet different floors.
+fn sector(mut g: gfx.Gfx, l: lv.Level, t: Torch, fa: f32, fb: f32, a: Lane, b: Lane, splits: u32) {
+    let same = matches(a, b)
+    if !same && splits > 0 {
+        let f = (fa + fb) * 0.5
+        let middle = lane_of(l, t.at, t.dir(f), t.reach)
+        sector(mut g, l, t, fa, f, a, middle, splits - 1)
+        sector(mut g, l, t, f, fb, middle, b, splits - 1)
+        return
+    }
+    for i: u64 in 0..std.num.min(a.n, b.n) {
+        if a.y[i] != b.y[i] { return }
+        let (from, to) = (std.f32.max(a.from[i], b.from[i]), std.f32.min(a.to[i], b.to[i]))
+        if same {
+            patch_of_light(mut g, t, fa, fb, a.y[i], (a.from[i], a.to[i]), (b.from[i], b.to[i]))
+        } else if from < to {
+            patch_of_light(mut g, t, fa, fb, a.y[i], (from, to), (from, to))
         }
-        was = dir
-        was_hue = hue
-        was_run = run
+    }
+}
+
+fn patch_of_light(mut g: gfx.Gfx, t: Torch, fa: f32, fb: f32, y: f32, a: (f32, f32), b: (f32, f32)) {
+    let foot = m.v3(t.at.x, y + POOL_LIFT, t.at.z)
+    let (da, db) = (t.dir(fa), t.dir(fb))
+    let (ha, hb) = (t.hue(fa), t.hue(fb))
+    for ring: u64 in 0..4 {
+        let (r0, r1) = (RINGS[ring] * t.reach, RINGS[ring + 1] * t.reach)
+        let (a0, a1) = (m.clamp(r0, a.0, a.1), m.clamp(r1, a.0, a.1))
+        let (b0, b1) = (m.clamp(r0, b.0, b.1), m.clamp(r1, b.0, b.1))
+        if a0 >= a1 && b0 >= b1 { continue }
+        let p = g.at(foot.add(da.scale(a0)), 254.0, 254.0, dim(ha, a0 / t.reach))
+        let q = g.at(foot.add(db.scale(b0)), 254.0, 254.0, dim(hb, b0 / t.reach))
+        let r = g.at(foot.add(db.scale(b1)), 254.0, 254.0, dim(hb, b1 / t.reach))
+        let s = g.at(foot.add(da.scale(a1)), 254.0, 254.0, dim(ha, a1 / t.reach))
+        g.tri(p, q, r, 7 | gfx.ADD | gfx.TWO_SIDED)
+        g.tri(p, r, s, 7 | gfx.ADD | gfx.TWO_SIDED)
+    }
+}
+
+/// The floors a flashlight covers, on every level it can see. `at` may be the light itself or the
+/// feet of whoever holds it.
+pub fn pool(mut g: gfx.Gfx, l: lv.Level, at: m.V3, yaw: f32, half_angle: f32, reach: f32, color: u32) {
+    let ground = l.ground_at(at)
+    let at = m.v3(at.x, if at.y > ground + 0.5 { at.y } else { at.y + HAND }, at.z)
+    if !g.cam.sees(at.sub(m.v3(reach, 4.0, reach)), at.add(m.v3(reach, 0.1, reach)), FAR) { return }
+    let t = Torch { at, yaw, half_angle, reach, color }
+    let was = lane_of(l, at, t.dir(-1.0), reach)
+    for i: i32 in 0..SLICES {
+        let (fa, fb) = (i.to_f32() / SLICES.to_f32() * 2.0 - 1.0, (i + 1).to_f32() / SLICES.to_f32() * 2.0 - 1.0)
+        let now = lane_of(l, at, t.dir(fb), reach)
+        sector(mut g, l, t, fa, fb, was, now, 3)
+        was = now
     }
 }
 
@@ -195,4 +265,17 @@ fn moon_glitter(mut g: gfx.Gfx, l: lv.Level, top: f32, time: f32) {
         let half = 0.05 + m.hash2(i, 4, 200) * 0.12
         beam(mut g, p.sub(across.scale(half)), p.add(across.scale(half)), gfx.shade(0xffb8c8c0, k * 0.8), 0.05 + depth * 0.003)
     }
+}
+
+test "torchlight climbs onto a terrace, stops at a high one and skips the dark under an edge" {
+    let l = lv.EMPTY
+    l.set_cells("..........\n..........\n..........")
+    l.set_rise("0002222222\n0008888888\n4440000000")
+    let climb = lane_of(l, m.v3(0.5, 1.2, 0.5), m.v3(1.0, 0.0, 0.0), 8.0)
+    assert climb.n == 2 && climb.y[1] == 0.5 && climb.from[1] == 2.5 && climb.to[1] == 8.0
+    let wall = lane_of(l, m.v3(0.5, 1.2, 1.5), m.v3(1.0, 0.0, 0.0), 8.0)
+    assert wall.n == 1 && wall.to[0] == 2.5
+    let ledge = lane_of(l, m.v3(0.5, 2.2, 2.5), m.v3(1.0, 0.0, 0.0), 8.0)
+    assert ledge.n == 2 && ledge.y[1] == 0.0
+    assert (ledge.from[1] - 2.5 * 2.2 / 1.2).abs() < 0.01
 }

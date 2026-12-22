@@ -187,7 +187,7 @@ fn Kit.lay_floor(mut k: Kit, mut g: gfx.Gfx, mut pen: gfx.Pen, l: lv.Level, x0: 
             let c = ground_of(l, x, z)
             if c == .Void { continue }
             let stair = downhill(l, x, z) is .Some(_)
-            let s = if stair && !indoors(c) { SLAB } else { ground_sheet(c) }
+            let s = if (stair || turns_stair(l, x, z)) && !indoors(c) { SLAB } else { ground_sheet(c) }
             let y = l.ground(x, z)
             let dense: i32 = if s.page == CARPET.page && s.u == CARPET.u && s.v == CARPET.v { 64 } else { 32 }
             let (bx, bz) = (x * 4, z * 4)

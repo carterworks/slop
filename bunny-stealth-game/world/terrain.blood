@@ -21,6 +21,16 @@ fn downhill(l: lv.Level, x: i32, z: i32) -> Option<u64> {
     .None
 }
 
+/// The corner cell where two flights at the same height meet.
+fn turns_stair(l: lv.Level, x: i32, z: i32) -> bool {
+    let beside: [bool; 4] = [false; 4]
+    for d: u64 in 0..4 {
+        let (nx, nz) = (x + SIDES[d].0, z + SIDES[d].1)
+        beside[d] = step_of(l, nx, nz) == step_of(l, x, z) && downhill(l, nx, nz) is .Some(_)
+    }
+    (beside[0] || beside[2]) && (beside[1] || beside[3])
+}
+
 /// The floor as drawn, by half metres. Each stair cell makes two treads, one a little above the
 /// height that feet use and one a little below.
 fn floor_y(l: lv.Level, hx: i32, hz: i32) -> f32 {
