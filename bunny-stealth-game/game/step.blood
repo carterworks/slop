@@ -131,10 +131,17 @@ fn Game.step_camera(mut g: Game, input: Input, dt: f32) {
     let want = if close { 2.2 } else { g.cam_dist }
     let enough = std.f32.min(want, 2.6)
     let lift: f32 = 0.0
-    let free = g.room_behind(focus, ahead, g.cam_pitch, want)
-    while free < enough && g.cam_pitch + lift < 1.36 && !close {
-        lift += 0.12
-        free = g.room_behind(focus, ahead, g.cam_pitch + lift, want)
+    let most = g.room_behind(focus, ahead, g.cam_pitch, want)
+    for i: u32 in 0..14 {
+        if most >= enough || close { break }
+        // First a little lower, to look out from under a tree, then ever higher, to look over a wall.
+        let tilt = if i < 2 { -0.15 * (i + 1).to_f32() } else { 0.12 * (i - 1).to_f32() }
+        if g.cam_pitch + tilt > 1.4 { break }
+        let free = g.room_behind(focus, ahead, g.cam_pitch + tilt, want)
+        if free > most + 0.1 {
+            most = free
+            lift = tilt
+        }
     }
     g.cam_lift = m.damp(g.cam_lift, lift, 7.0, dt)
     let pitch = m.clamp(g.cam_pitch + g.cam_lift, -0.35, 1.4)
@@ -171,6 +178,7 @@ fn Game.room_behind(g: Game, focus: m.V3, ahead: m.V3, pitch: f32, want: f32) ->
         let r = i.to_f32() * 0.2
         if r > want { break }
         let p = focus.add(back.scale(r))
+        if g.in_leaves(p) { return std.f32.max(r - 0.2, 0.4) }
         for (ox, oz) in [(CAM_GIRTH, CAM_GIRTH), (-CAM_GIRTH, CAM_GIRTH), (CAM_GIRTH, -CAM_GIRTH), (-CAM_GIRTH, -CAM_GIRTH)] {
             let q = p.add(m.v3(ox, 0.0, oz))
             let top = g.tall_at(q)
@@ -179,4 +187,12 @@ fn Game.room_behind(g: Game, focus: m.V3, ahead: m.V3, pitch: f32, want: f32) ->
         }
     }
     want
+}
+
+fn Game.in_leaves(g: Game, p: m.V3) -> bool {
+    for i: u64 in 0..g.level.nprops.to_u64() {
+        let t = g.level.props[i]
+        if t.kind == .Tree && t.at.add(m.v3(0.0, 3.35, 0.0)).sub(p).len() < 1.9 { return true }
+    }
+    false
 }

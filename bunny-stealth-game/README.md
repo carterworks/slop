@@ -7,6 +7,8 @@ Run everything in `nix develop`, which provides Blood 0.0.19, Clang and `wasm-ld
 ```sh
 tools/build.sh
 node tools/serve.mjs   # http://localhost:8130, and /viewer.html for the models
+node tools/playtest.mjs   # the same, taping each session; N leaves a note
+node tools/replay.mjs latest
 blood test
 ```
 
