@@ -1,80 +1,65 @@
 namespace gfx
 
-/// One over the distance past which a pixel counts as sky.
-const SKY: f32 = 1.0 / 60.0
+const BAYER: [i32; 16] = [-4, 0, -3, 1, 2, -2, 3, -1, -3, 1, -4, 0, 3, -1, 2, -2]
 
-const BAYER: [[i32; 4]; 4] = [[-4, 0, -3, 1], [2, -2, 3, -1], [-3, 1, -4, 0], [3, -1, 2, -2]]
-
-@inline fn all(x: i32) -> simd<i32, 4> { std.simd.i32x4.splat(x) }
-
-@inline @overflow(wrap)
-fn to15(c: simd<i32, 4>, d: simd<i32, 4>) -> simd<i32, 4> {
-    let q = std.simd.i32x4.clamp(c + d, 0, 255) & all(0xf8)
-    q | (q >> all(5))
-}
-
-/// Moves `c` toward `to` by `f` parts in 256.
-@inline @overflow(wrap)
-fn ease(c: simd<i32, 4>, to: simd<i32, 4>, f: simd<i32, 4>) -> simd<i32, 4> { c + (((to - c) * f) >> all(8)) }
-
-/// Fog, colour grade and the 15-bit ordered dither, once per pixel over the finished 3D view.
+/// Fog, colour grade and the 15-bit ordered dither, over the finished 3D view.
 @overflow(wrap)
 pub fn Gfx.finish(mut g: Gfx) {
     let look = g.look
-    let fog_r = all((look.fog & 255).to_i32())
-    let fog_g = all(((look.fog >> 8) & 255).to_i32())
-    let fog_b = all(((look.fog >> 16) & 255).to_i32())
-    let thick = std.simd.f32x4.splat(256.0 / std.f32.max(look.fog_far - look.fog_near, 0.01))
-    let clear_to = std.simd.f32x4.splat(look.fog_near)
+    let fr = (look.fog & 255).to_i32()
+    let fg = ((look.fog >> 8) & 255).to_i32()
+    let fb = ((look.fog >> 16) & 255).to_i32()
+    let inv_span = 256.0 / std.f32.max(look.fog_far - look.fog_near, 0.01)
+    let fog_far = 1.0 / std.f32.max(look.fog_near, 0.01)
     let nv = (m.clamp01(look.night_vision) * 256.0).to_i32()
     let flash = (m.clamp01(look.flash) * 256.0).to_i32()
-    let keep = all(((1.0 - m.clamp01(look.fade)) * 256.0).to_i32())
-    let noise = look.grain | 1
+    let keep = all4(((1.0 - m.clamp01(look.fade)) * 256.0).to_i32())
+    let low8 = all4(255)
+    let none = std.simd.f32x4.splat(0.0)
+    let one = std.simd.f32x4.splat(1.0)
+    let noise = run4((look.grain | 1).to_i32(), 1640531527)
     for y: u64 in 0..H {
-        let dither = std.simd.i32x4.from_array(BAYER[y & 3])
-        let fy = y.to_i32() - 135
-        let scan = all(if y & 1 == 0 { 256 } else { 210 })
-        for x: u64 in 0..W / 4 {
-            let i = y * W + x * 4
-            let c = signed(std.simd.u32x4.load_slice(g.fb, i))
+        let row = ((y & 3) << 2)
+        let dither = std.simd.i32x4.from_array([BAYER[row], BAYER[row | 1], BAYER[row | 2], BAYER[row | 3]])
+        let fy = y.to_f32() - 135.0
+        for block: u64 in 0..W / 4 {
+            let i = y * W + block * 4
+            let c = ints_of(std.simd.u32x4.load_slice(g.fb, i))
+            let r = c & low8
+            let gr = (c >> all4(8)) & low8
+            let b = (c >> all4(16)) & low8
             let iz = std.simd.f32x4.load_slice(g.depth, i)
-            let r = c & all(255)
-            let gr = (c >> all(8)) & all(255)
-            let b = (c >> all(16)) & all(255)
-            let haze = std.simd.f32x4.clamp((std.simd.f32x4.splat(1.0) / iz - clear_to) * thick, 0.0, 256.0)
-            let far = std.simd.i32x4.select(iz > std.simd.f32x4.splat(SKY), std.simd.f32x4.to_i32(haze), all(0))
-            r = ease(r, fog_r, far)
-            gr = ease(gr, fog_g, far)
-            b = ease(b, fog_b, far)
+            let fogged = lanes(iz > none) & lanes(iz < std.simd.f32x4.splat(fog_far))
+            if std.simd.boolx4.any(fogged != all4(0)) {
+                let far = std.simd.f32x4.min((one / iz - std.simd.f32x4.splat(look.fog_near)) * std.simd.f32x4.splat(inv_span), std.simd.f32x4.splat(256.0))
+                let f = std.simd.f32x4.to_i32(far) & fogged
+                r = toward4(r, fr, f)
+                gr = toward4(gr, fg, f)
+                b = toward4(b, fb, f)
+            }
             if nv > 0 {
-                noise = noise * 1664525 + 1013904223
-                let fx = x.to_i32() * 4 - 238
-                let vignette = std.num.clamp(300 - ((fx * fx * 154 + fy * fy * 256) / 41290), 40, 256)
-                let grain = std.simd.i32x4.from_array([
-                    ((noise >> 27) & 31).to_i32(), ((noise >> 21) & 31).to_i32(),
-                    ((noise >> 15) & 31).to_i32(), ((noise >> 10) & 31).to_i32(),
-                ])
-                let lum = (r * all(90) + gr * all(130) + b * all(60)) >> all(8)
-                let amp = (((lum * all(3) + all(26) + grain) * all(vignette)) >> all(8)) * scan >> all(8)
-                r = ease(r, amp >> all(2), all(nv))
-                gr = ease(gr, amp, all(nv))
-                b = ease(b, (amp * all(72)) >> all(8), all(nv))
+                noise = noise * all4(1664525) + all4(1013904223)
+                let fx = (block * 4).to_f32() - 238.5
+                let vignette = std.num.clamp(300 - ((fx * fx * 0.6 + fy * fy) * 0.0062).to_i32(), 40, 256)
+                let lum = (r * all4(90) + gr * all4(130) + b * all4(60)) >> all4(8)
+                let speck = (noise >> all4(27)) & all4(31)
+                let amp = ((lum * all4(3) + all4(26) + speck) * all4(vignette)) >> all4(8)
+                let scan = if y & 1 == 0 { amp } else { (amp * all4(210)) >> all4(8) }
+                r = r + ((((scan >> all4(2)) - r) * all4(nv)) >> all4(8))
+                gr = gr + (((scan - gr) * all4(nv)) >> all4(8))
+                b = b + (((((scan * all4(72)) >> all4(8)) - b) * all4(nv)) >> all4(8))
             }
             if flash > 0 {
-                r = ease(r, all(230), all(flash))
-                gr = ease(gr, all(235), all(flash))
-                b = ease(b, all(240), all(flash))
+                r = toward4(r, 230, all4(flash))
+                gr = toward4(gr, 235, all4(flash))
+                b = toward4(b, 240, all4(flash))
             }
-            let out = to15((r * keep) >> all(8), dither)
-                | (to15((gr * keep) >> all(8), dither) << all(8))
-                | (to15((b * keep) >> all(8), dither) << all(16))
-            (raw(out) | std.simd.u32x4.splat(0xff000000)).store_slice(mut g.fb, i)
+            let out = to15x4((r * keep) >> all4(8), dither)
+                | (to15x4((gr * keep) >> all4(8), dither) << all4(8))
+                | (to15x4((b * keep) >> all4(8), dither) << all4(16))
+                | all4(-16777216)
+            std.simd.u32x4.store_slice(bits_of(out), mut g.fb, i)
         }
     }
-    g.look.grain = noise
-}
-
-@inline fn signed(v: simd<u32, 4>) -> simd<i32, 4> {
-    let a = v.to_array()
-    std.simd.i32x4.from_array([a[0].cast_signed(), a[1].cast_signed(), a[2].cast_signed(), a[3].cast_signed()])
+    g.look.grain = std.simd.i32x4.lane(noise, 0).to_u32()
 }

@@ -24,6 +24,9 @@ pub struct Kit {
     pub things: [gfx.Model; 16]
     pub props: [gfx.Model; 16]
     pub chunks: [gfx.Model; 64]
+    /// The same chunks with coarser faces.
+    pub distant_chunks: [gfx.Model; 64]
+    pub distant: Distant
     pub meadows: [gfx.Model; 64]
     pub pools: [gfx.Model; 64]
     pub panes: [gfx.Model; 64]
@@ -31,10 +34,15 @@ pub struct Kit {
     pub lamps_on: [gfx.Model; 4]
     pub lamps_off: [gfx.Model; 4]
     pub pole: gfx.Model
-    pub fine: [bool; 4096]
+    /// One bit for each half-metre quarter of a cell whose floor is cut finer.
+    pub fine: [u8; 4096]
     pub nchunks: u32
+    /// 0 for full detail, up to 3 for the plainest geometry a crowded level fell back to.
+    pub thrift: u32
     pub base_verts: u32
     pub base_faces: u32
+    /// Fingerprint of the cells the loaded geometry was built from.
+    pub built_from: u32
 }
 
 /// Paints the scenery textures and builds every prop and thing. Runs once.
@@ -50,41 +58,79 @@ pub fn Kit.init(mut k: Kit, mut g: gfx.Gfx) {
     k.base_faces = g.nfaces
 }
 
-/// Replaces the previous level's geometry with this one's, lit.
+/// Replaces the previous level's geometry with this one's, lit. A level too big for the pools is
+/// built again with plainer walls and fewer shadow edges until it fits.
 pub fn Kit.load(mut k: Kit, mut g: gfx.Gfx, l: lv.Level) {
+    k.built_from = fingerprint(l)
+    k.find_shadow_edges(l, MAX_FINE[0])
+    k.thrift = 0
+    while !k.build_chunks(mut g, l) && k.thrift < 3 {
+        k.thrift += 1
+        k.find_shadow_edges(l, MAX_FINE[k.thrift.to_u64()])
+    }
+    k.relight(mut g, l)
+}
+
+@overflow(wrap)
+fn fingerprint(l: lv.Level) -> u32 {
+    let sum: u32 = l.nlamps * 31 + l.nprops
+    for c in l.cells { sum = (sum ^ c.tag().to_u32()) * 16777619 }
+    sum
+}
+
+/// Whether this level's geometry is the one now loaded.
+pub fn Kit.holds(k: Kit, l: lv.Level) -> bool { k.nchunks > 0 && k.built_from == fingerprint(l) }
+
+/// Whether the pools could hold one more chunk of the busiest kind.
+fn has_room(g: gfx.Gfx) -> bool { g.nverts + 6000 < gfx.MAX_VERTS.to_u32() && g.nfaces + 4500 < gfx.MAX_FACES.to_u32() }
+
+fn Kit.build_chunks(mut k: Kit, mut g: gfx.Gfx, l: lv.Level) -> bool {
     g.nverts = k.base_verts
     g.nfaces = k.base_faces
     k.nchunks = 0
-    k.find_shadow_edges(l)
     let z: i32 = 0
     while z < l.h.to_i32() {
         let x: i32 = 0
         while x < l.w.to_i32() {
-            let i = k.nchunks.to_u64()
-            let solid = g.pen()
-            k.lay_floor(mut g, mut solid, l, x, z)
-            build_masses(mut g, mut solid, l, x, z)
-            build_cells(mut g, mut solid, l, x, z)
-            k.plant_props(mut g, mut solid, l, x, z)
-            k.chunks[i] = g.done(solid)
-            let meadow = g.pen()
-            build_meadow(mut g, mut meadow, l, x, z)
-            k.meadows[i] = g.done(meadow)
-            let water = g.pen()
-            build_water(mut g, mut water, l, x, z)
-            k.pools[i] = g.done(water)
-            let glass = g.pen()
-            build_panes(mut g, mut glass, l, x, z)
-            k.panes[i] = g.done(glass)
-            let shade = g.pen()
-            build_shades(mut g, mut shade, l, x, z)
-            k.shades[i] = g.done(shade)
-            k.nchunks += 1
+            if !has_room(g) { return false }
+            k.build_chunk(mut g, l, x, z)
             x += CHUNK
         }
         z += CHUNK
     }
-    k.relight(mut g, l)
+    true
+}
+
+fn Kit.build_chunk(mut k: Kit, mut g: gfx.Gfx, l: lv.Level, x: i32, z: i32) {
+    let i = k.nchunks.to_u64()
+    let solid = g.pen()
+    k.distant.n = 0
+    build_masses(mut g, mut solid, mut k.distant, l, x, z, k.thrift)
+    k.lay_floor(mut g, mut solid, l, x, z)
+    let near_only = solid.model.nf
+    build_trim(mut g, mut solid, l, x, z, k.thrift)
+    build_cells(mut g, mut solid, l, x, z)
+    k.plant_props(mut g, mut solid, l, x, z)
+    let whole = g.done(solid)
+    k.chunks[i] = whole
+    for j: u64 in 0..k.distant.n.to_u64() {
+        let f = k.distant.faces[j]
+        g.face(mut solid, f.a, f.b, f.c, f.d, f.ab, f.cd, f.mat)
+    }
+    k.distant_chunks[i] = gfx.Model { f0: whole.f0 + near_only, nf: solid.model.nf - near_only, ..whole }
+    let meadow = g.pen()
+    build_meadow(mut g, mut meadow, l, x, z)
+    k.meadows[i] = g.done(meadow)
+    let water = g.pen()
+    build_water(mut g, mut water, l, x, z)
+    k.pools[i] = g.done(water)
+    let glass = g.pen()
+    build_panes(mut g, mut glass, l, x, z)
+    k.panes[i] = g.done(glass)
+    let shade = g.pen()
+    build_shades(mut g, mut shade, l, x, z)
+    k.shades[i] = g.done(shade)
+    k.nchunks += 1
 }
 
 fn in_chunk(p: m.V3, x0: i32, z0: i32) -> bool {
@@ -155,12 +201,17 @@ fn relight_vert(mut v: gfx.Vert, l: lv.Level) {
 }
 
 /// Scenery is developed a little brighter than the light the guards see by.
-pub fn exposed(c: m.V3) -> m.V3 { m.v3(c.x * 1.4 + 0.02, c.y * 1.4 + 0.03, c.z * 1.4 + 0.05) }
+pub fn exposed(c: m.V3) -> m.V3 {
+    m.v3(c.x * (1.2 + c.x * 0.7) + 0.02, c.y * (1.2 + c.y * 0.7) + 0.03, c.z * (1.2 + c.z * 0.7) + 0.05)
+}
 
+/// Distance to a chunk's middle past which its coarse faces do.
+const COARSE_FROM: f32 = 15.0
 const FAR: f32 = 34.0
 
 /// Sky, level geometry, props, lamps and lamp glow, nearest chunks only.
 pub fn Kit.draw(k: Kit, mut g: gfx.Gfx, l: lv.Level, time: f32) {
+    draw_air(mut g)
     let order: [u8; 64] = [0; 64]
     let far: [f32; 64] = [0.0; 64]
     let n: u64 = 0
@@ -182,12 +233,17 @@ pub fn Kit.draw(k: Kit, mut g: gfx.Gfx, l: lv.Level, time: f32) {
     let frame = ((time * 5.0).to_i32() & 3).to_u32()
     for i: u64 in 0..n {
         let c = order[i].to_u64()
-        g.draw_baked(k.chunks[c])
+        g.draw_baked(if far[i] > COARSE_FROM { k.distant_chunks[c] } else { k.chunks[c] })
         if k.pools[c].nf > 0 {
             ripple(mut g, k.pools[c], frame)
             g.draw_baked(k.pools[c])
         }
-        if k.meadows[c].nf > 0 { g.draw_baked(k.meadows[c]) }
+        if k.meadows[c].nf > 0 {
+            let stand = k.meadows[c]
+            sway(mut g, stand, time)
+            if far[i] > COARSE_FROM { stand.nf = stand.nf * 3 / CARDS.len().to_u32() }
+            g.draw_baked(stand)
+        }
     }
     k.draw_lamps(mut g, l)
     draw_sky(mut g, time)
@@ -199,6 +255,22 @@ pub fn Kit.draw(k: Kit, mut g: gfx.Gfx, l: lv.Level, time: f32) {
     draw_lamp_glow(mut g, l, time)
     draw_falling_water(mut g, l, time)
     moon_glitter(mut g, l, time)
+}
+
+/// Leans the top of each card downwind of its foot, in gusts that cross the garden.
+fn sway(mut g: gfx.Gfx, stand: gfx.Model, time: f32) {
+    let i = stand.v0.to_u64()
+    let end = i + stand.nv.to_u64()
+    while i < end {
+        let foot = g.verts[i + 3].p
+        let gust = std.f32.sin(time * 1.1 - foot.x * 0.35 - foot.z * 0.2) * 0.5 + 0.5
+        let lean = 0.03 + gust * 0.09 + std.f32.sin(time * 3.1 + foot.x * 2.3 + foot.z * 1.7) * 0.025
+        for (top, low) in [(i, i + 3), (i + 1, i + 2)] {
+            g.verts[top].p.x = g.verts[low].p.x + lean
+            g.verts[top].p.z = g.verts[low].p.z + lean * 0.6
+        }
+        i += 4
+    }
 }
 
 fn ripple(mut g: gfx.Gfx, w: gfx.Model, frame: u32) {

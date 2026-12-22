@@ -24,7 +24,6 @@ const LANTERN_DEAD: Sheet = sheet(5, 192, 128, 32, 32)
 const FLOOD_FACE: Sheet = sheet(5, 224, 128, 32, 32)
 const TOPIARY: Sheet = sheet(5, 0, 160, 64, 64)
 const GILT: Sheet = sheet(5, 64, 160, 32, 32)
-const SPILL: Sheet = cutout(5, 96, 160, 32, 32)
 
 fn paint_props(mut g: gfx.Gfx) {
     paint_growth(mut g)
@@ -97,7 +96,7 @@ fn paint_masonry(mut g: gfx.Gfx) {
         for x: i32 in 0..64 {
             let bend = cloudy(STATUARY, x, y, 16, 110) * 14.0 + cloudy(STATUARY, x, y, 8, 111) * 6.0
             let vein = std.f32.sin((x.to_f32() * 0.4 + y.to_f32() + bend) * std.f32.TAU / 32.0).abs()
-            put(mut g, STATUARY, x, y, ramp([0x9a9c9e, 0xbcbcb8, 0xd2d0c8, 0xe2dfd4, 0xeeebe0], 0.2 + vein * 0.9 + cloudy(STATUARY, x, y, 4, 112) * 0.16, x, y))
+            put(mut g, STATUARY, x, y, ramp([0x787a80, 0x969894, 0xaaa9a0, 0xbab7ab, 0xc8c4b6], 0.2 + vein * 0.9 + cloudy(STATUARY, x, y, 4, 112) * 0.16, x, y))
             let k = cloudy(LICHEN, x, y, 16, 113) * 0.35 + cloudy(LICHEN, x, y, 4, 114) * 0.3 + grit(x, y, 115) * 0.16
             put(mut g, LICHEN, x, y, ramp([0x6a665a, 0x868072, 0x9e9786, 0xb4ac9a, 0xc6beac], k + 0.1, x, y))
             let growth = cloudy(LICHEN, x, y, 8, 116) * 0.7 + cloudy(LICHEN, x, y, 4, 117) * 0.5
@@ -161,7 +160,7 @@ fn paint_porcelain(mut g: gfx.Gfx) {
     let blue = ink(0x2c4a94)
     for y: i32 in 0..64 {
         for x: i32 in 0..64 {
-            put(mut g, s, x, y, gfx.shade(ink(0xe8ecf0), 0.94 + cloudy(s, x, y, 8, 130) * 0.08))
+            put(mut g, s, x, y, gfx.shade(ink(0xc8ccd0), 0.94 + cloudy(s, x, y, 8, 130) * 0.08))
             let band = y < 3 || (y > 7 && y < 10) || (y > 50 && y < 53) || y > 60
             if band { put(mut g, s, x, y, blue) }
             if y >= 3 && y <= 7 && (x + y) % 6 < 2 { put(mut g, s, x, y, ink(0x5070b4)) }
@@ -309,13 +308,6 @@ fn paint_lamps(mut g: gfx.Gfx) {
             }
             let cell = (x % 8 == 0) || (y % 8 == 0)
             put(mut g, FLOOD_FACE, x, y, if cell { ink(0xa8b0b0) } else { ramp([0xd0dcdc, 0xe8f4f4, 0xffffff], 1.1 - d * 0.04, x, y) })
-        }
-    }
-    wipe(mut g, SPILL, 0)
-    for y: i32 in 0..32 {
-        let t = y.to_f32() / 31.0
-        for x: i32 in 0..32 {
-            if grit(x, y / 3, 180) > 0.45 + (t - 0.4).abs() * 0.6 { put(mut g, SPILL, x, y, gfx.shade(ink(0xa8c8d8), 0.6 + grit(x, y, 181) * 0.5)) }
         }
     }
 }

@@ -2,7 +2,7 @@ namespace lv
 
 pub const SIDE: u64 = 64
 
-@repr(C, u8) @derive(Copy, Eq)
+@repr(C, u8) @derive(Copy, Eq, std.EnumTag)
 pub enum Cell { Void, Grass, Gravel, Tile, Carpet, Water, Tall, Wall, Hedge, Planter, Crate, Glass, Fence, Burrow }
 
 pub fn Cell.of(c: u8) -> Cell {
