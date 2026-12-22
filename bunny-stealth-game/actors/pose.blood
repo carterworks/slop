@@ -4,28 +4,30 @@ pub const BONES: u64 = 24
 
 /// Joint turns are applied yaw (y), then pitch (x), then roll (z), in radians.
 @repr(C) @derive(Copy)
-pub struct Pose { pub root: m.V3, pub turn: [m.V3; 24] }
+pub struct Pose { pub root: m.V3, pub turn: [m.V3; 24], pub slip: m.V3 }
 
-pub const REST: Pose = Pose { root: m.ZERO, turn: [m.ZERO; 24] }
+pub const REST: Pose = Pose { root: m.ZERO, turn: [m.ZERO; 24], slip: m.ZERO }
 
 /// Blends through the shortest rotation, so limbs never swing the long way round.
 pub fn Pose.mix(a: Pose, b: Pose, t: f32) -> Pose {
     if t <= 0.0 { return a }
     if t >= 1.0 { return b }
-    let out = Pose { root: a.root.lerp(b.root, t), ..a }
+    let out = Pose { root: a.root.lerp(b.root, t), slip: a.slip.lerp(b.slip, t), ..a }
     for i: u64 in 0..BONES { out.turn[i] = turn_mix(a.turn[i], b.turn[i], t) }
     out
 }
 
 /// Where a bone hangs in its parent's rest space. Parents come before children; bone 0 is the root.
+/// A `loose` bone also moves by the pose's `slip`, so a tool can leave the hand.
 @derive(Copy)
-pub struct Joint { pub parent: u64, pub at: m.V3 }
+pub struct Joint { pub parent: u64, pub at: m.V3, pub loose: bool = false }
 
 pub fn Pose.bones(p: Pose, rig: [Joint], base: m.Xf) -> [m.Xf; 24] {
     let out: [m.Xf; 24] = [m.IDENT; 24]
     for i: u64 in 0..rig.len() {
         let up = if i == 0 { base.moved(p.root) } else { out[rig[i].parent] }
-        out[i] = up.moved(rig[i].at).mul(turn_xf(p.turn[i]))
+        let at = if rig[i].loose { rig[i].at.add(p.slip) } else { rig[i].at }
+        out[i] = up.moved(at).mul(turn_xf(p.turn[i]))
     }
     out
 }
