@@ -1,0 +1,15 @@
+packages:
+  - packages/*
+  - e2e
+  - infra
+minimumReleaseAgeExclude:
+  - "@types/node@26.6.9"
+overrides:
+  "@types/estree": "1.0.8"
+patchedDependencies:
+  psychoscript@0.3.0: patches/psychoscript@0.3.0.patch
+# Alchemy's esbuild/workerd postinstalls only verify binaries; local emulation works without them,
+# so deny them explicitly rather than widen what may run at install time.
+allowBuilds:
+  esbuild: false
+  workerd: false

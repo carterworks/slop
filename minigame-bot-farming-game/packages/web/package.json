@@ -1,0 +1,27 @@
+{
+  "name": "@farm/web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build": "vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc -p .",
+    "test": "vitest run --passWithNoTests",
+    "budget": "node scripts/budget.mjs"
+  },
+  "dependencies": {
+    "@farm/sim": "workspace:^",
+    "@solidjs/web": "2.0.4",
+    "@ui-sdk/core": "0.1.0-beta.17",
+    "@ui-sdk/solid": "0.1.0-beta.17",
+    "solid-js": "2.0.4"
+  },
+  "devDependencies": {
+    "@babel/core": "8.1.3",
+    "@solidjs/babel-plugin": "2.0.3",
+    "@solidjs/vite-plugin": "3.0.1",
+    "vite": "8.3.8",
+    "vitest": "5.1.1"
+  }
+}

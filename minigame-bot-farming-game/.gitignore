@@ -1,0 +1,9 @@
+node_modules/
+dist/
+e2e/test-results/
+e2e/playwright-report/
+*.log
+.farm-data/
+.celld/
+.dev.vars
+.alchemy/

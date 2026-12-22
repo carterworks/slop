@@ -1,0 +1,209 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript", "unicorn", "oxc", "import", "vitest"],
+  "categories": {
+    "correctness": "error",
+    "suspicious": "warn",
+    "perf": "warn"
+  },
+  "env": {
+    "es2024": true
+  },
+  "ignorePatterns": ["**/dist/**", "**/node_modules/**", "e2e/test-results/**", "e2e/playwright-report/**"],
+  "rules": {
+    "typescript/no-explicit-any": "error",
+    "typescript/consistent-type-imports": "error",
+    "no-unused-vars": [
+      "error",
+      {
+        "argsIgnorePattern": "^_",
+        "varsIgnorePattern": "^_"
+      }
+    ],
+    "eqeqeq": ["error", "smart"],
+    "no-var": "error",
+    "prefer-const": "error",
+    "import/no-cycle": "error",
+    "unicorn/no-array-for-each": "off",
+    "no-await-in-loop": "off",
+    "unicorn/consistent-function-scoping": "off",
+    "vitest/no-focused-tests": "error"
+  },
+  "overrides": [
+    {
+      "files": ["packages/sim/src/**/*.ts"],
+      "rules": {
+        "no-restricted-globals": [
+          "error",
+          {
+            "name": "window",
+            "message": "@farm/sim must run headless: no DOM."
+          },
+          {
+            "name": "document",
+            "message": "@farm/sim must run headless: no DOM."
+          },
+          {
+            "name": "Date",
+            "message": "Sim time is ticks. Use the tick counter, never wall clock."
+          },
+          {
+            "name": "setTimeout",
+            "message": "No timers in the sim: everything advances by ticks."
+          },
+          {
+            "name": "setInterval",
+            "message": "No timers in the sim: everything advances by ticks."
+          },
+          {
+            "name": "process",
+            "message": "@farm/sim must run in browsers too: no Node globals."
+          },
+          {
+            "name": "localStorage",
+            "message": "Persistence belongs to the web/CLI edges, via Game.save()."
+          }
+        ],
+        "no-restricted-properties": [
+          "error",
+          {
+            "object": "Math",
+            "property": "random",
+            "message": "Use the seeded Rng from rng.ts so runs are reproducible."
+          }
+        ],
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["node:*", "fs", "path", "os"],
+                "message": "@farm/sim must run in browsers: no Node built-ins."
+              },
+              {
+                "group": ["preact", "preact/*", "@preact/*", "@farm/web*", "@farm/cli*"],
+                "message": "The sim never depends on UI or CLI code."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["packages/sim/src/games/**/*.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["../farm/*", "../bots/*", "psychoscript", "effect", "effect/*"],
+                "message": "Minigames are pure rules: they may import only api.ts, rng.ts and games/*."
+              },
+              {
+                "group": ["node:*"],
+                "message": "@farm/sim must run in browsers: no Node built-ins."
+              }
+            ]
+          }
+        ],
+        "no-restricted-globals": [
+          "error",
+          {
+            "name": "performance",
+            "message": "Minigames are pure functions of ticks."
+          },
+          {
+            "name": "Date",
+            "message": "Sim time is ticks."
+          }
+        ]
+      }
+    },
+    {
+      "files": ["packages/sim/src/farm/**/*.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["psychoscript", "psychoscript/*"],
+                "message": "The farm talks to bots only through BotRuntime (bots/types.ts)."
+              },
+              {
+                "group": ["node:*"],
+                "message": "@farm/sim must run in browsers: no Node built-ins."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["packages/sim/src/bots/**/*.ts"],
+      "rules": {
+        "no-restricted-globals": [
+          "error",
+          {
+            "name": "window",
+            "message": "@farm/sim must run headless: no DOM."
+          },
+          {
+            "name": "document",
+            "message": "@farm/sim must run headless: no DOM."
+          },
+          {
+            "name": "Date",
+            "message": "Use performance.now() for CPU budgets; game time is ticks."
+          },
+          {
+            "name": "process",
+            "message": "@farm/sim must run in browsers too: no Node globals."
+          }
+        ]
+      }
+    },
+    {
+      "files": ["packages/web/src/**/*.{ts,tsx}", "packages/cli/src/**/*.ts", "e2e/**/*.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["@farm/sim/src/*", "**/sim/src/*", "**/sim/src/**"],
+                "message": "Import only the public surface: '@farm/sim' or '@farm/sim/schema'."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["packages/web/src/**/*.{ts,tsx}"],
+      "plugins": ["typescript", "unicorn", "oxc", "import", "jsx-a11y"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["preact", "preact/*", "@preact/*", "react", "react-dom", "react/*"],
+                "message": "The UI is Solid 2 + ui-sdk (@ui-sdk/solid). Use solid-js / @solidjs/web."
+              },
+              {
+                "group": ["@ui-sdk/react/*", "@ui-sdk/web*", "@ui-sdk/vue/*", "@ui-sdk/svelte/*"],
+                "message": "Use the Solid adapter: @ui-sdk/solid/<component>."
+              },
+              {
+                "group": ["@farm/sim/src/*", "**/sim/src/*", "**/sim/src/**"],
+                "message": "Import only the public surface: '@farm/sim' or '@farm/sim/schema'."
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

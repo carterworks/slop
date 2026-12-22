@@ -1,0 +1,837 @@
+/*
+ * autotap.onion — the storefront. Scoped under .site-autotap-shop so its terminal palette
+ * never leaks into the bank or the dashboard sitting in other tabs.
+ */
+
+.site-autotap-shop {
+  --shop-bg: #060908;
+  --shop-panel: #0a0f0d;
+  --shop-panel-2: #0d1512;
+  --shop-line: #1d2b26;
+  --shop-line-2: #2b3f38;
+  --shop-text: #9db3a8;
+  --shop-bright: #d8efe2;
+  --shop-green: #46f39a;
+  --shop-green-dim: #2a8a5c;
+  --shop-amber: #ffb02e;
+  --shop-red: #ff5d5d;
+  min-height: 100%;
+  background: var(--shop-bg);
+  background-image:
+    radial-gradient(circle at 18% -10%, rgba(70, 243, 154, 0.06), transparent 46%),
+    radial-gradient(circle at 92% 8%, rgba(255, 176, 46, 0.05), transparent 38%);
+  color: var(--shop-text);
+  font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.site-autotap-shop *,
+.site-autotap-shop *::before,
+.site-autotap-shop *::after {
+  box-sizing: border-box;
+}
+
+.site-autotap-shop h1,
+.site-autotap-shop h2,
+.site-autotap-shop h3,
+.site-autotap-shop p,
+.site-autotap-shop ul,
+.site-autotap-shop pre {
+  margin: 0;
+  padding: 0;
+}
+
+.site-autotap-shop ul {
+  list-style: none;
+}
+
+.site-autotap-shop button {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+.site-autotap-shop .shop-ok {
+  color: var(--shop-green);
+}
+
+.site-autotap-shop .shop-bad {
+  color: var(--shop-red);
+}
+
+.site-autotap-shop .shop-dim {
+  color: #64786f;
+}
+
+.site-autotap-shop .shop-kicker {
+  color: var(--shop-green-dim);
+  font-size: 11px;
+  letter-spacing: 0.02em;
+}
+
+.site-autotap-shop .shop-rule {
+  overflow: hidden;
+  white-space: nowrap;
+  color: var(--shop-line-2);
+  font-size: 11px;
+  user-select: none;
+}
+
+/* ------------------------------------------------------------------ head */
+
+.site-autotap-shop .shop-head {
+  border-bottom: 1px solid var(--shop-line);
+  background: linear-gradient(180deg, #0b120f, #060908);
+}
+
+.site-autotap-shop .shop-head-art {
+  position: relative;
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 16px 22px 0;
+  overflow-x: auto;
+}
+
+.site-autotap-shop .shop-art {
+  color: var(--shop-green);
+  font-size: 13px;
+  line-height: 1.02;
+  white-space: pre;
+  text-shadow: 0 0 12px rgba(70, 243, 154, 0.28);
+}
+
+.site-autotap-shop .shop-cursor {
+  display: inline-block;
+  margin-left: 2px;
+  color: var(--shop-green);
+  animation: shop-blink 1.1s steps(1) infinite;
+}
+
+@keyframes shop-blink {
+  50% {
+    opacity: 0;
+  }
+}
+
+.site-autotap-shop .shop-head-side {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 22px;
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 10px 22px 12px;
+  border-top: 1px dashed var(--shop-line);
+  margin-top: 10px;
+}
+
+.site-autotap-shop .shop-status {
+  font-size: 11.5px;
+  letter-spacing: 0.02em;
+}
+
+.site-autotap-shop .shop-status strong {
+  color: var(--shop-amber);
+  font-weight: 700;
+}
+
+.site-autotap-shop .shop-nav {
+  display: flex;
+  gap: 6px;
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 0 22px 10px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.site-autotap-shop .shop-nav-item {
+  flex: 0 0 auto;
+  min-height: 38px;
+  padding: 0 4px;
+  border: 1px solid transparent;
+  background: none;
+  color: #6f857b;
+  font-size: 12px;
+  letter-spacing: 0.02em;
+}
+
+.site-autotap-shop .shop-nav-item:hover {
+  color: var(--shop-bright);
+}
+
+.site-autotap-shop .shop-nav-item.active {
+  border-color: var(--shop-green-dim);
+  background: rgba(70, 243, 154, 0.08);
+  color: var(--shop-green);
+}
+
+/* --------------------------------------------------------------- banners */
+
+.site-autotap-shop .shop-banner {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 10px 22px 0;
+}
+
+.site-autotap-shop .shop-banner-mobile {
+  display: none;
+}
+
+/* ------------------------------------------------------------------ body */
+
+.site-autotap-shop .shop-body {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 18px 22px 40px;
+}
+
+.site-autotap-shop .shop-landing {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 310px;
+  grid-template-areas:
+    "hero aside"
+    "reviews aside";
+  gap: 22px;
+  align-items: start;
+}
+
+.site-autotap-shop .shop-hero {
+  grid-area: hero;
+  padding: 18px 20px 16px;
+  border: 1px solid var(--shop-line);
+  background: linear-gradient(180deg, rgba(70, 243, 154, 0.05), transparent 40%), var(--shop-panel);
+}
+
+.site-autotap-shop .shop-hero h1 {
+  margin-top: 8px;
+  color: var(--shop-bright);
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  line-height: 1.25;
+}
+
+.site-autotap-shop .shop-ver {
+  color: var(--shop-amber);
+}
+
+.site-autotap-shop .shop-free {
+  color: var(--shop-green);
+}
+
+.site-autotap-shop .shop-pitch {
+  margin-top: 6px;
+  color: #8ba79a;
+  font-size: 13px;
+}
+
+.site-autotap-shop .shop-bullets {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 16px;
+  margin-top: 14px;
+  font-size: 12px;
+}
+
+.site-autotap-shop .shop-bullets li::before {
+  content: "> ";
+  color: var(--shop-green-dim);
+}
+
+.site-autotap-shop .shop-hero-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 18px;
+}
+
+.site-autotap-shop .shop-install {
+  min-height: 46px;
+  padding: 0 20px;
+  border: 1px solid var(--shop-green);
+  background: rgba(70, 243, 154, 0.12);
+  color: var(--shop-green);
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  box-shadow: 0 0 18px rgba(70, 243, 154, 0.14);
+}
+
+.site-autotap-shop .shop-install:hover {
+  background: rgba(70, 243, 154, 0.2);
+}
+
+.site-autotap-shop .shop-owned {
+  color: var(--shop-green);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+
+.site-autotap-shop .shop-btn {
+  min-height: 40px;
+  padding: 0 14px;
+  border: 1px solid var(--shop-line-2);
+  background: var(--shop-panel-2);
+  color: var(--shop-bright);
+  font-size: 12px;
+}
+
+.site-autotap-shop .shop-btn:hover {
+  border-color: var(--shop-green-dim);
+}
+
+.site-autotap-shop .shop-footnote {
+  margin-top: 12px;
+  color: #5f746a;
+  font-size: 10.5px;
+}
+
+.site-autotap-shop .shop-trust {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--shop-line);
+}
+
+.site-autotap-shop .shop-badge {
+  padding: 1px 7px;
+  border: 1px solid var(--shop-line-2);
+  color: var(--shop-amber);
+  font-size: 10px;
+  letter-spacing: 0.1em;
+}
+
+/* ----------------------------------------------------------------- aside */
+
+.site-autotap-shop .shop-aside {
+  grid-area: aside;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.site-autotap-shop .shop-panel {
+  padding: 12px 14px;
+  border: 1px solid var(--shop-line);
+  background: var(--shop-panel);
+}
+
+.site-autotap-shop .shop-vendor-handle {
+  margin-top: 4px;
+  color: var(--shop-bright);
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.site-autotap-shop .shop-vendor-stars {
+  color: var(--shop-amber);
+  font-size: 12px;
+}
+
+.site-autotap-shop .shop-vendor-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 8px;
+  font-size: 11px;
+  color: #7f958a;
+}
+
+.site-autotap-shop .shop-pgp pre {
+  margin-top: 6px;
+  overflow-x: auto;
+  color: #5f8f78;
+  font-size: 9.5px;
+  line-height: 1.45;
+}
+
+/* --------------------------------------------------------------- reviews */
+
+.site-autotap-shop .shop-reviews {
+  grid-area: reviews;
+  padding: 14px 18px;
+  border: 1px solid var(--shop-line);
+  background: var(--shop-panel);
+}
+
+.site-autotap-shop .shop-review {
+  padding: 10px 0;
+  border-top: 1px dashed var(--shop-line);
+}
+
+.site-autotap-shop .shop-review-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 11.5px;
+}
+
+.site-autotap-shop .shop-review-head strong {
+  color: var(--shop-bright);
+}
+
+.site-autotap-shop .shop-stars {
+  color: var(--shop-amber);
+}
+
+.site-autotap-shop .shop-review p {
+  margin-top: 3px;
+  font-size: 12.5px;
+}
+
+.site-autotap-shop .shop-helpful {
+  color: #5f746a;
+  font-size: 10.5px;
+}
+
+/* ----------------------------------------------------------- marketplace */
+
+.site-autotap-shop .shop-market-head {
+  margin-bottom: 6px;
+}
+
+.site-autotap-shop .shop-market-head h1 {
+  color: var(--shop-bright);
+  font-size: 22px;
+}
+
+.site-autotap-shop .shop-section {
+  margin-top: 26px;
+}
+
+.site-autotap-shop .shop-section-head {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  min-width: 0;
+}
+
+.site-autotap-shop .shop-section-head h2 {
+  flex: 0 0 auto;
+  color: var(--shop-green);
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.site-autotap-shop .shop-section-count {
+  flex: 1 1 auto;
+  overflow: hidden;
+  color: var(--shop-line-2);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.site-autotap-shop .shop-section-blurb {
+  margin-top: 4px;
+  color: #7f958a;
+  font-size: 12px;
+}
+
+.site-autotap-shop .shop-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(268px, 1fr));
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.site-autotap-shop .shop-card {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 12px 13px;
+  border: 1px solid var(--shop-line);
+  background: var(--shop-panel);
+  transition: border-color 140ms ease;
+}
+
+.site-autotap-shop .shop-card:hover {
+  border-color: var(--shop-line-2);
+}
+
+.site-autotap-shop .shop-card-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.site-autotap-shop .shop-card-top h3 {
+  color: var(--shop-bright);
+  font-size: 13.5px;
+  font-weight: 700;
+}
+
+.site-autotap-shop .shop-price {
+  flex: 0 0 auto;
+  color: var(--shop-amber);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.site-autotap-shop .shop-blurb {
+  font-size: 11.5px;
+  color: #8ba79a;
+}
+
+.site-autotap-shop .shop-note {
+  padding-left: 2px;
+  color: #5f8f78;
+  font-size: 11px;
+}
+
+.site-autotap-shop .shop-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  color: #7f958a;
+  font-size: 10.5px;
+}
+
+.site-autotap-shop .shop-stats strong {
+  color: var(--shop-green);
+}
+
+.site-autotap-shop .shop-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: auto;
+  padding-top: 8px;
+  border-top: 1px dashed var(--shop-line);
+}
+
+.site-autotap-shop .shop-meta {
+  color: #5f746a;
+  font-size: 10px;
+  line-height: 1.35;
+}
+
+.site-autotap-shop .shop-buy {
+  flex: 0 0 auto;
+  min-height: 40px;
+  padding: 0 14px;
+  border: 1px solid var(--shop-green-dim);
+  background: transparent;
+  color: var(--shop-green);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+.site-autotap-shop .shop-buy:hover:not(:disabled) {
+  background: rgba(70, 243, 154, 0.12);
+  border-color: var(--shop-green);
+}
+
+.site-autotap-shop .shop-buy:disabled {
+  border-color: var(--shop-line);
+  color: #667c72;
+  cursor: not-allowed;
+}
+
+.site-autotap-shop .shop-error {
+  color: var(--shop-red);
+  font-size: 11px;
+}
+
+.site-autotap-shop .shop-empty {
+  padding: 14px 0;
+  color: #6f857b;
+  font-style: italic;
+}
+
+.site-autotap-shop .shop-link {
+  min-height: 40px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--shop-green);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* ---------------------------------------------------------------- footer */
+
+.site-autotap-shop .shop-foot {
+  border-top: 1px solid var(--shop-line);
+  padding: 14px 22px 26px;
+  background: #040706;
+  font-size: 10.5px;
+  color: #5f746a;
+}
+
+.site-autotap-shop .shop-foot p {
+  max-width: 1180px;
+  margin: 0 auto;
+}
+
+/* ------------------------------------------------------- permission dialog */
+
+.shop-perm-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 79;
+  background: rgba(0, 0, 0, 0.62);
+}
+
+.shop-perm {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(430px, calc(100% - 26px));
+  height: fit-content;
+  max-height: calc(100dvh - 30px);
+  margin: auto;
+  padding: 20px 22px 18px;
+  overflow-y: auto;
+  border-radius: 12px;
+  background: #ffffff;
+  color: #202124;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-size: 13px;
+  line-height: 1.5;
+  box-shadow: 0 26px 70px rgba(0, 0, 0, 0.6);
+}
+
+.shop-perm-origin {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid #e6e6e6;
+}
+
+.shop-perm-icon {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  background: #f1f3f4;
+  color: #5f6368;
+}
+
+.shop-perm-origin strong {
+  display: block;
+  font-size: 14px;
+  color: #202124;
+}
+
+.shop-perm-origin small {
+  display: block;
+  color: #5f6368;
+  font-size: 11.5px;
+}
+
+.shop-perm-title {
+  margin-top: 2px;
+  color: #202124;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.shop-perm-copy {
+  color: #5f6368;
+  font-size: 12.5px;
+}
+
+.shop-perm-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 4px 0 2px;
+}
+
+.shop-perm-list li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  color: #3c4043;
+  font-size: 12.5px;
+}
+
+.shop-perm-check {
+  display: grid;
+  place-items: center;
+  width: 17px;
+  height: 17px;
+  flex: 0 0 auto;
+  margin-top: 1px;
+  border-radius: 50%;
+  background: #e6f4ea;
+  color: #137333;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.shop-perm-remember {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 40px;
+  color: #5f6368;
+  font-size: 12px;
+}
+
+.shop-perm-remember input {
+  width: 15px;
+  height: 15px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  accent-color: #1a73e8;
+}
+
+.shop-perm-error {
+  color: #c5221f;
+  font-size: 12px;
+}
+
+.shop-perm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.shop-perm-btn {
+  min-height: 40px;
+  padding: 0 18px;
+  border: 1px solid #dadce0;
+  border-radius: 18px;
+  background: #fff;
+  color: #1a73e8;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.shop-perm-btn:hover {
+  background: #f8f9fa;
+}
+
+.shop-perm-add {
+  border-color: #1a73e8;
+  background: #1a73e8;
+  color: #fff;
+}
+
+.shop-perm-add:hover {
+  background: #1b66c9;
+}
+
+/* ----------------------------------------------------------------- mobile */
+
+@media (max-width: 900px) {
+  .site-autotap-shop .shop-landing {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "hero"
+      "aside"
+      "reviews";
+  }
+
+  .site-autotap-shop .shop-aside {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .site-autotap-shop {
+    font-size: 12.5px;
+  }
+
+  .site-autotap-shop .shop-head-art {
+    padding: 12px 14px 0;
+  }
+
+  .site-autotap-shop .shop-art {
+    font-size: 8.5px;
+    line-height: 1.05;
+  }
+
+  .site-autotap-shop .shop-head-side {
+    padding: 8px 14px 10px;
+    gap: 2px 14px;
+    margin-top: 8px;
+  }
+
+  .site-autotap-shop .shop-nav {
+    padding: 0 14px 8px;
+    flex-wrap: wrap;
+    overflow-x: visible;
+  }
+
+  .site-autotap-shop .shop-nav-item {
+    min-height: 40px;
+    font-size: 11px;
+  }
+
+  .site-autotap-shop .shop-banner {
+    padding: 8px 14px 0;
+  }
+
+  .site-autotap-shop .shop-banner-top {
+    display: none;
+  }
+
+  .site-autotap-shop .shop-banner-mobile {
+    display: block;
+  }
+
+  .site-autotap-shop .shop-body {
+    padding: 12px 14px 30px;
+  }
+
+  .site-autotap-shop .shop-hero {
+    padding: 14px 14px 13px;
+  }
+
+  .site-autotap-shop .shop-hero h1 {
+    font-size: 19px;
+  }
+
+  .site-autotap-shop .shop-bullets {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .site-autotap-shop .shop-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .site-autotap-shop .shop-aside {
+    display: flex;
+  }
+
+  .site-autotap-shop .shop-reviews {
+    padding: 12px 14px;
+  }
+
+  .shop-perm {
+    padding: 16px 16px 14px;
+  }
+
+  .shop-perm-actions .shop-perm-btn {
+    flex: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .site-autotap-shop .shop-cursor {
+    animation: none;
+  }
+}

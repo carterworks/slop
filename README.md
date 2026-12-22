@@ -12,6 +12,7 @@ toolchain and lockfile, and its commands run from inside it.
 | [`isometric-rally`](isometric-rally) | Comic-print rally game for phones, in Three.js |
 | [`koreader-kweb`](koreader-kweb) | KOReader plugin that serves a web UI from a Kindle |
 | [`minecraft-for-robots`](minecraft-for-robots) | Minecraft server and harness for a fleet of LLM-driven bots |
+| [`minigame-bot-farming-game`](minigame-bot-farming-game) | Browser game about running an ad-fraud bot farm |
 | [`podmaker`](podmaker) | Turns YouTube videos into private podcast feeds |
 | [`rss.carter.works`](rss.carter.works) | Cloudflare Worker with feeds for sites that lack them |
 

@@ -1,0 +1,15 @@
+diff --git a/dist/runtime/limits.js b/dist/runtime/limits.js
+index 2e60d512d469dd7050c17ce2533bc5d54302963f..49b1455c5e73fb62c2fce15af68940d9886cb116 100644
+--- a/dist/runtime/limits.js
++++ b/dist/runtime/limits.js
+@@ -10,7 +10,9 @@ export const MAX_PENDING_PROMISES = 10_000;
+ /** Deepest nesting a value may have when it crosses to or from the host. */
+ export const MAX_VALUE_DEPTH = 32;
+ /** Most bits a BigInt may have. Past about a million bits, one multiplication, division or decimal conversion can take tens of milliseconds. */
+-export const MAX_BIGINT_BITS = 1 << 20;
++// Patched: the bound below is 1n << MAX_BIGINT_BITS, which needs one more bit; WebKit and Firefox cap BigInts at
++// exactly 2^20 bits, so the stock value threw at module load and the interpreter never loaded there.
++export const MAX_BIGINT_BITS = (1 << 20) - 64;
+ // Both bounds are made once: negating a million-bit BigInt on every check would copy it each time.
+ const bigintBound = 1n << BigInt(MAX_BIGINT_BITS);
+ const negativeBigintBound = -bigintBound;

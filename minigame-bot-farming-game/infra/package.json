@@ -1,0 +1,20 @@
+{
+  "name": "@farm/infra",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "up": "alchemy deploy --stage prod",
+    "plan": "alchemy plan --stage prod",
+    "down": "alchemy destroy --stage prod",
+    "local": "alchemy dev --stage local"
+  },
+  "dependencies": {
+    "@alchemy.run/cloudflare": "2.0.0-beta.87",
+    "@alchemy.run/frontend-frameworks": "2.0.0-beta.87",
+    "@effect/platform-bun": "4.1.5",
+    "@effect/platform-node": "4.1.5",
+    "alchemy": "2.0.0-beta.87",
+    "effect": "4.1.5"
+  }
+}

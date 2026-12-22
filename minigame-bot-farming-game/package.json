@@ -1,0 +1,28 @@
+{
+  "name": "click-farm",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "pnpm --filter @farm/web dev",
+    "build": "pnpm --filter @farm/web build",
+    "lint": "oxlint --deny-warnings",
+    "fmt": "oxfmt .",
+    "fmt:check": "oxfmt --check .",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r --filter=!@farm/e2e test",
+    "e2e": "pnpm --filter @farm/e2e test",
+    "budget": "pnpm --filter @farm/web budget",
+    "check": "pnpm fmt:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build && pnpm budget && pnpm e2e",
+    "deploy:tailnet": "scripts/deploy.sh",
+    "deploy:cloudflare": "pnpm --filter @farm/infra run up",
+    "preview:cloudflare": "pnpm --filter @farm/infra run local"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.9",
+    "oxfmt": "^0.80.0",
+    "oxlint": "^1.95.0",
+    "typescript": "7.0.2",
+    "vitest": "5.1.1"
+  },
+  "packageManager": "pnpm@12.9.0"
+}

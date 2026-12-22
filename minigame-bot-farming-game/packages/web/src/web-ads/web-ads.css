@@ -1,0 +1,589 @@
+/*
+ * Fake banner ads. Scoped to `.banner-ad` (and size/theme variants) so they can sit inside
+ * any fake site without leaking. No images and no canvas: gradients, borders and type only.
+ */
+.banner-ad {
+  --banner-ink: #ffffff;
+  --banner-accent: #ffe066;
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  overflow: hidden;
+  box-sizing: border-box;
+  max-width: 100%;
+  padding: 10px 12px;
+  border: 2px solid #1a1200;
+  border-radius: 3px;
+  background:
+    repeating-linear-gradient(135deg, rgba(255, 255, 255, 0.14) 0 8px, transparent 8px 16px),
+    linear-gradient(160deg, #ff5a00, #ff004d 55%, #7a0030);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.55),
+    inset 0 -2px 0 rgba(0, 0, 0, 0.28);
+  color: var(--banner-ink);
+  font-family: Verdana, Tahoma, "DejaVu Sans", sans-serif;
+  line-height: 1.15;
+  text-align: left;
+}
+.banner-ad *,
+.banner-ad *::before,
+.banner-ad *::after {
+  box-sizing: border-box;
+}
+.banner-ad[data-closed="true"] {
+  background: #eceff4;
+  border-color: #b9c3d1;
+  color: #59657a;
+  justify-content: center;
+}
+
+.banner-ad.banner-leaderboard {
+  width: 728px;
+  height: 90px;
+}
+.banner-ad.banner-rectangle {
+  width: 300px;
+  height: 250px;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 6px;
+  padding: 16px 14px 12px;
+  text-align: center;
+}
+.banner-ad.banner-skyscraper {
+  width: 160px;
+  height: 600px;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 10px;
+  padding: 18px 12px 14px;
+  text-align: center;
+}
+.banner-ad.banner-mobile {
+  width: 320px;
+  height: 50px;
+  padding: 5px 36px 5px 8px;
+  gap: 7px;
+  border-width: 1px;
+}
+
+.banner-tag {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 3;
+  padding: 1px 4px 2px;
+  background: rgba(0, 0, 0, 0.62);
+  color: #fff;
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.banner-badge {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 46px;
+  height: 46px;
+  border: 2px solid rgba(0, 0, 0, 0.32);
+  border-radius: 50%;
+  background: radial-gradient(circle at 34% 26%, #fff8b0, #ffd400 42%, #ff8a00 78%, #b34b00);
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.6),
+    0 2px 0 rgba(0, 0, 0, 0.28);
+  color: #3a1600;
+  font-size: 25px;
+  font-weight: 900;
+  line-height: 1;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.6);
+}
+.banner-badge-warning {
+  background: radial-gradient(circle at 34% 26%, #fff3b0, #ffd400 42%, #ff5a00 78%, #a31400);
+  border-radius: 6px;
+}
+.banner-badge-heart {
+  background: radial-gradient(circle at 34% 26%, #ffd3e2, #ff4d8d 46%, #b4004d 82%, #6d002e);
+  color: #fff;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.35);
+}
+.banner-badge-cross {
+  background: radial-gradient(circle at 34% 26%, #d6ffef, #19c37d 46%, #087a4a 82%, #02442a);
+  color: #fff;
+}
+.banner-badge-arrow {
+  background: radial-gradient(circle at 34% 26%, #d7f0ff, #2aa8ff 46%, #0047c7 82%, #001f66);
+  color: #fff;
+}
+.banner-rectangle .banner-badge {
+  width: 54px;
+  height: 54px;
+  align-self: center;
+  font-size: 30px;
+}
+.banner-skyscraper .banner-badge {
+  width: 62px;
+  height: 62px;
+  align-self: center;
+  font-size: 34px;
+}
+.banner-mobile .banner-badge {
+  width: 28px;
+  height: 28px;
+  border-width: 1px;
+  font-size: 15px;
+}
+.banner-mobile .banner-cta {
+  display: none;
+}
+
+.banner-copy {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.banner-rectangle .banner-copy,
+.banner-skyscraper .banner-copy {
+  flex: 0 1 auto;
+}
+.banner-headline {
+  display: block;
+  font-size: 17px;
+  font-weight: 900;
+  letter-spacing: 0.01em;
+  line-height: 1.08;
+  text-transform: uppercase;
+  text-shadow:
+    0 1px 0 rgba(0, 0, 0, 0.45),
+    0 0 12px rgba(255, 255, 255, 0.22);
+}
+.banner-rectangle .banner-headline {
+  font-size: 22px;
+}
+.banner-skyscraper .banner-headline {
+  font-size: 16px;
+}
+.banner-mobile .banner-headline {
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.banner-skyscraper .banner-headline {
+  text-wrap: balance;
+}
+.banner-skyscraper::after {
+  content: "CLICK";
+  position: absolute;
+  top: 210px;
+  left: 50%;
+  z-index: 0;
+  transform: translateX(-50%) rotate(-90deg);
+  color: rgba(255, 255, 255, 0.14);
+  font-size: 54px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  pointer-events: none;
+}
+.banner-skyscraper .banner-badge,
+.banner-skyscraper .banner-copy,
+.banner-skyscraper .banner-cta {
+  position: relative;
+  z-index: 1;
+}
+
+.banner-sub {
+  display: block;
+  overflow: hidden;
+  color: rgba(255, 255, 255, 0.88);
+  font-size: 10px;
+  font-weight: 600;
+  white-space: normal;
+}
+.banner-mobile .banner-sub,
+.banner-mobile .banner-brand,
+.banner-mobile .banner-sub[data-marquee="true"] {
+  display: none;
+}
+.banner-brand {
+  color: rgba(255, 255, 255, 0.62);
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+.banner-stars {
+  display: none;
+  color: #fff8b0;
+  font-size: 13px;
+  letter-spacing: 3px;
+  line-height: 1;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.4);
+}
+.banner-rectangle .banner-stars,
+.banner-skyscraper .banner-stars {
+  display: block;
+}
+.banner-darkweb .banner-stars {
+  color: #55ff9a;
+  letter-spacing: 2px;
+}
+
+.banner-cta {
+  flex: 0 0 auto;
+  padding: 6px 10px;
+  border: 2px solid #2b1400;
+  border-radius: 4px;
+  background: linear-gradient(#fff9c4, #ffdf4d 45%, #ffb300);
+  box-shadow:
+    inset 0 1px 0 #fffef0,
+    0 2px 0 #7a3c00;
+  color: #2b1400;
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.03em;
+  text-align: center;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.banner-rectangle .banner-cta {
+  margin-top: auto;
+  padding: 9px 10px;
+  font-size: 14px;
+  animation: banner-pulse 1.8s ease-in-out infinite;
+}
+.banner-skyscraper .banner-cta {
+  margin-top: auto;
+  padding: 10px 6px;
+  font-size: 13px;
+  line-height: 1.2;
+  animation: banner-pulse 1.8s ease-in-out infinite;
+}
+.banner-mobile .banner-cta {
+  padding: 3px 5px;
+  border-width: 1px;
+  box-shadow: 0 1px 0 #7a3c00;
+  font-size: 8px;
+}
+
+.banner-close {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  z-index: 4;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.55);
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.38);
+  color: #fff;
+  font:
+    700 15px/1 Verdana,
+    sans-serif;
+  cursor: pointer;
+  transition:
+    transform 140ms ease,
+    background 140ms ease;
+}
+.banner-close:hover {
+  background: rgba(0, 0, 0, 0.62);
+}
+.banner-close:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 1px;
+}
+.banner-jump-1 .banner-close {
+  right: auto;
+  left: 2px;
+}
+.banner-jump-2 .banner-close {
+  top: auto;
+  bottom: 2px;
+}
+.banner-jump-3 .banner-close {
+  top: auto;
+  right: auto;
+  bottom: 2px;
+  left: 2px;
+}
+
+.banner-closed {
+  margin: 0;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-align: center;
+}
+
+/* --- marquee ------------------------------------------------------------ */
+.banner-leaderboard .banner-sub[data-marquee="true"],
+.banner-mobile .banner-sub[data-marquee="true"] {
+  display: block;
+  width: 100%;
+  white-space: nowrap;
+}
+.banner-sub-track {
+  display: inline-flex;
+  width: max-content;
+}
+.banner-sub-track > span {
+  padding-right: 26px;
+}
+.banner-leaderboard .banner-sub[data-marquee="true"] .banner-sub-track,
+.banner-mobile .banner-sub[data-marquee="true"] .banner-sub-track {
+  animation: banner-marquee 12s linear infinite;
+}
+.banner-rectangle .banner-sub-track,
+.banner-skyscraper .banner-sub-track {
+  display: block;
+  width: auto;
+}
+.banner-rectangle .banner-sub[data-marquee="true"],
+.banner-skyscraper .banner-sub[data-marquee="true"] {
+  white-space: normal;
+}
+.banner-rectangle .banner-sub[data-marquee="true"] .banner-sub-track,
+.banner-skyscraper .banner-sub[data-marquee="true"] .banner-sub-track {
+  animation: none;
+  transform: none;
+}
+/* Single line on mobile: the marquee selector above would otherwise win the display tie. */
+.banner-mobile .banner-sub,
+.banner-mobile .banner-sub[data-marquee="true"],
+.banner-mobile .banner-brand {
+  display: none;
+}
+.banner-rectangle .banner-sub-track > span,
+.banner-skyscraper .banner-sub-track > span {
+  display: block;
+  padding-right: 0;
+}
+.banner-rectangle .banner-sub-track > span + span,
+.banner-skyscraper .banner-sub-track > span + span {
+  display: none;
+}
+
+@keyframes banner-marquee {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-50%);
+  }
+}
+@keyframes banner-pulse {
+  50% {
+    transform: scale(1.045);
+  }
+}
+@keyframes banner-blink {
+  50% {
+    opacity: 0.22;
+  }
+}
+@keyframes banner-flicker {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  92% {
+    opacity: 1;
+  }
+  93% {
+    opacity: 0.55;
+  }
+  94% {
+    opacity: 1;
+  }
+  97% {
+    opacity: 0.75;
+  }
+  98% {
+    opacity: 1;
+  }
+}
+
+.banner-blink {
+  animation: banner-blink 1.4s steps(1, end) infinite;
+}
+
+/* --- palettes (portal) -------------------------------------------------- */
+.banner-portal.banner-palette-0 {
+  background:
+    repeating-linear-gradient(135deg, rgba(255, 255, 255, 0.13) 0 8px, transparent 8px 16px),
+    linear-gradient(160deg, #ff8a00, #ff2d6f 55%, #8c0036);
+}
+.banner-portal.banner-palette-1 {
+  background:
+    repeating-linear-gradient(135deg, rgba(255, 255, 255, 0.13) 0 8px, transparent 8px 16px),
+    linear-gradient(160deg, #24c8ff, #0057ff 58%, #001d7a);
+}
+.banner-portal.banner-palette-2 {
+  background:
+    repeating-linear-gradient(135deg, rgba(255, 255, 255, 0.2) 0 8px, transparent 8px 16px),
+    linear-gradient(160deg, #fff06a, #ffb300 52%, #ff5a00);
+  color: #2b1400;
+}
+.banner-portal.banner-palette-2 .banner-sub,
+.banner-portal.banner-palette-2 .banner-brand {
+  color: rgba(43, 20, 0, 0.78);
+}
+.banner-portal.banner-palette-2 .banner-headline {
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.55);
+}
+.banner-portal.banner-palette-2 .banner-close {
+  border-color: rgba(43, 20, 0, 0.4);
+  background: rgba(43, 20, 0, 0.25);
+  color: #2b1400;
+}
+.banner-portal.banner-palette-3 {
+  background:
+    repeating-linear-gradient(135deg, rgba(255, 255, 255, 0.12) 0 8px, transparent 8px 16px),
+    linear-gradient(160deg, #57e389, #0e9f4d 55%, #045a28);
+}
+.banner-portal.banner-palette-4 {
+  background:
+    repeating-linear-gradient(135deg, rgba(255, 255, 255, 0.12) 0 8px, transparent 8px 16px),
+    linear-gradient(160deg, #c084fc, #7c3aed 55%, #2e1065);
+}
+.banner-portal.banner-palette-5 {
+  background:
+    repeating-linear-gradient(135deg, rgba(255, 255, 255, 0.12) 0 8px, transparent 8px 16px),
+    linear-gradient(160deg, #ff6b6b, #d90429 56%, #6a0014);
+}
+
+/* --- darkweb ------------------------------------------------------------ */
+.banner-darkweb {
+  border: 1px solid #2bff88;
+  border-radius: 0;
+  background: repeating-linear-gradient(0deg, rgba(43, 255, 136, 0.06) 0 1px, transparent 1px 4px), #030a04;
+  box-shadow: inset 0 0 28px rgba(43, 255, 136, 0.09);
+  color: #55ff9a;
+  font-family: ui-monospace, "Courier New", monospace;
+  animation: banner-flicker 9s steps(1, end) infinite;
+}
+.banner-darkweb .banner-tag {
+  background: #0c2a14;
+  color: #55ff9a;
+}
+.banner-darkweb .banner-headline {
+  color: #7dffb2;
+  letter-spacing: 0;
+  text-transform: none;
+  text-shadow:
+    1px 0 rgba(255, 40, 40, 0.45),
+    -1px 0 rgba(43, 255, 136, 0.4);
+}
+.banner-darkweb .banner-sub {
+  color: #35c46f;
+}
+.banner-darkweb .banner-brand {
+  color: #1f7a45;
+}
+.banner-darkweb .banner-badge {
+  border-radius: 0;
+  border-color: #2bff88;
+  background: #06170b;
+  color: #55ff9a;
+  text-shadow: none;
+  box-shadow: inset 0 0 14px rgba(43, 255, 136, 0.25);
+}
+.banner-darkweb .banner-cta {
+  border: 1px solid #2bff88;
+  border-radius: 0;
+  background: #0a2312;
+  box-shadow: none;
+  color: #a8ffca;
+  text-transform: lowercase;
+}
+.banner-darkweb .banner-close {
+  border-color: #2bff88;
+  border-radius: 0;
+  background: #06170b;
+  color: #55ff9a;
+}
+.banner-darkweb.banner-palette-1 {
+  border-color: #ffb000;
+  color: #ffc64d;
+  background: repeating-linear-gradient(0deg, rgba(255, 176, 0, 0.06) 0 1px, transparent 1px 4px), #0a0702;
+  box-shadow: inset 0 0 28px rgba(255, 176, 0, 0.09);
+}
+.banner-darkweb.banner-palette-1 .banner-headline {
+  color: #ffd166;
+  text-shadow:
+    1px 0 rgba(255, 60, 0, 0.5),
+    -1px 0 rgba(255, 200, 0, 0.35);
+}
+.banner-darkweb.banner-palette-1 .banner-tag,
+.banner-darkweb.banner-palette-1 .banner-cta,
+.banner-darkweb.banner-palette-1 .banner-badge,
+.banner-darkweb.banner-palette-1 .banner-close {
+  border-color: #ffb000;
+  color: #ffd166;
+  background: #1a1103;
+}
+.banner-darkweb.banner-palette-1 .banner-sub {
+  color: #c98f1f;
+}
+.banner-darkweb.banner-palette-2 {
+  border-color: #ff4545;
+  color: #ff8a8a;
+  background: repeating-linear-gradient(0deg, rgba(255, 69, 69, 0.07) 0 1px, transparent 1px 4px), #0c0303;
+  box-shadow: inset 0 0 28px rgba(255, 69, 69, 0.12);
+}
+.banner-darkweb.banner-palette-2 .banner-headline {
+  color: #ff9c9c;
+}
+.banner-darkweb.banner-palette-2 .banner-tag,
+.banner-darkweb.banner-palette-2 .banner-cta,
+.banner-darkweb.banner-palette-2 .banner-badge,
+.banner-darkweb.banner-palette-2 .banner-close {
+  border-color: #ff4545;
+  color: #ffb3b3;
+  background: #1c0606;
+}
+.banner-darkweb.banner-palette-2 .banner-sub {
+  color: #c43c3c;
+}
+
+@media (max-width: 640px) {
+  .banner-leaderboard {
+    display: none;
+  }
+}
+@media (max-width: 640px) {
+  .banner-ad.banner-mobile {
+    width: 320px;
+    padding-right: 42px;
+  }
+  .banner-mobile .banner-close {
+    width: 40px;
+    height: 40px;
+    top: 4px;
+    right: 4px;
+    font-size: 18px;
+  }
+  .banner-rectangle,
+  .banner-skyscraper {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .banner-ad,
+  .banner-ad * {
+    animation: none !important;
+  }
+  .banner-blink {
+    opacity: 1;
+  }
+}

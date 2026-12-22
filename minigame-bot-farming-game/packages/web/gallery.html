@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Click Farm — minigame gallery</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        font-family: system-ui, -apple-system, sans-serif;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        padding: 24px;
+        background: #0e1016;
+        color: #e8edf7;
+      }
+      header {
+        max-width: 1100px;
+        margin: 0 auto 20px;
+      }
+      h1 {
+        margin: 0 0 6px;
+        font-size: 20px;
+        letter-spacing: -0.01em;
+      }
+      p {
+        margin: 0;
+        color: #8b93a7;
+        font-size: 13px;
+      }
+      main {
+        max-width: 1100px;
+        margin: 0 auto;
+        display: grid;
+        gap: 18px;
+      }
+      section {
+        padding: 14px;
+        border: 1px solid #232838;
+        border-radius: 16px;
+        background: #131722;
+      }
+      h2 {
+        margin: 0 0 12px;
+        font-size: 14px;
+        font-weight: 600;
+      }
+      .row {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 10px;
+      }
+      figure {
+        margin: 0;
+      }
+      canvas {
+        display: block;
+        width: 100%;
+        aspect-ratio: 9 / 16;
+        border-radius: 10px;
+        background: #0b0d12;
+      }
+      figcaption {
+        margin-top: 6px;
+        color: #8b93a7;
+        font-size: 11px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      @media (max-width: 640px) {
+        body {
+          padding: 14px;
+        }
+        .row {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>Minigame gallery</h1>
+      <p>Dev-only playground. Every tile is a live simulation, driven by a tiny inline policy.</p>
+    </header>
+    <main id="gallery"></main>
+    <script type="module" src="/src/gallery/main.ts"></script>
+  </body>
+</html>
