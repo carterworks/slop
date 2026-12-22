@@ -96,25 +96,55 @@ pub fn play(keys: [Key], t: f32) -> Stance {
     keys[keys.len() - 1].to
 }
 
-/// Plays keyframes spaced over one cycle, passing smoothly through each.
+/// Plays keyframes spaced over one cycle on a curve, so nothing stops at a key.
 pub fn cycle(keys: [Key], t: f32) -> Stance {
-    let u = t - t.floor()
     let n = keys.len()
-    for i: u64 in 0..n {
-        let a = keys[i]
-        let last = i + 1 == n
-        let b = keys[if last { 0 } else { i + 1 }]
-        let end = if last { 1.0f32 } else { b.t }
-        if u >= a.t && u < end {
-            let k = (u - a.t) / (end - a.t)
-            return match b.ease {
-                .Smooth => a.to.lerp(b.to, m.smooth(k)),
-                .Strike => a.to.lerp(b.to, k * k),
-                .Settle => a.to.lerp(b.to, k * (2.0 - k)),
-            }
-        }
+    let u = t - t.floor()
+    let i: u64 = 0
+    while i + 1 < n && keys[i + 1].t <= u { i += 1 }
+    let before = keys[(i + n - 1) % n]
+    let a = keys[i]
+    let b = keys[(i + 1) % n]
+    let after = keys[(i + 2) % n]
+    let t0 = before.t - if i == 0 { 1.0f32 } else { 0.0f32 }
+    let t2 = b.t + if i + 1 >= n { 1.0f32 } else { 0.0f32 }
+    let t3 = after.t + if i + 2 >= n { 1.0f32 } else { 0.0f32 }
+    let mid = a.to.lerp(b.to, (u - a.t) / (t2 - a.t))
+    let into = before.to.lerp(a.to, (u - t0) / (a.t - t0)).lerp(mid, (u - t0) / (t2 - t0))
+    let out = mid.lerp(b.to.lerp(after.to, (u - t2) / (t3 - t2)), (u - a.t) / (t3 - a.t))
+    into.lerp(out, (u - a.t) / (t2 - a.t))
+}
+
+/// Rises to 1 and falls back to 0 between `from` and `to`.
+pub fn swell(t: f32, from: f32, to: f32) -> f32 {
+    if t <= from || t >= to { 0.0 } else { std.f32.sin((t - from) / (to - from) * std.f32.PI) }
+}
+
+/// Eases up to 1 after `from` and back to 0 before `to`.
+pub fn hold(t: f32, from: f32, to: f32, ramp: f32) -> f32 {
+    m.smooth((t - from) / ramp) * m.smooth((to - t) / ramp)
+}
+
+pub fn wave(t: f32) -> f32 { std.f32.sin(t * std.f32.TAU) }
+
+/// One foot's path: planted for `duty` of the cycle while the ground slides `len` under it.
+@derive(Copy)
+pub struct Gait { pub len: f32, pub duty: f32, pub lift: f32, pub width: f32, pub ahead: f32, pub roll: f32 }
+
+pub fn Gait.foot(s: Gait, phase: f32, side: f32) -> Foot {
+    let u = phase - phase.floor()
+    let x = side * s.width
+    if u < s.duty {
+        let k = u / s.duty
+        let pitch = if k < 0.2 { -0.4 * (1.0 - k * 5.0) } else { m.smooth((k - 0.55) / 0.45) }
+        return Foot { at: m.v3(x, 0.0, s.ahead + s.len * (0.5 - k)), pitch: pitch * s.roll, yaw: side * 0.1 }
     }
-    keys[0].to
+    let k = (u - s.duty) / (1.0 - s.duty)
+    let pitch = m.mix(1.0, -0.4, m.smooth(k)) + wave(k * 0.5) * 0.35
+    Foot {
+        at: m.v3(x, wave(k * 0.5) * s.lift, s.ahead + s.len * (m.smooth(k) - 0.5)),
+        pitch: pitch * s.roll, toe: wave(k * 0.5) * 0.5 * s.roll, yaw: side * 0.1,
+    }
 }
 
 fn basis(along: m.V3, hinge: m.V3) -> m.Xf {

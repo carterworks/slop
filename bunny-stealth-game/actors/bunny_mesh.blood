@@ -158,6 +158,6 @@ fn bunny_goggles_mesh(mut g: gfx.Gfx, mut pen: gfx.Pen) {
     }
     for l in lenses {
         pen.xf = l.moved(m.v3(0.0, 0.0, 0.042))
-        g.quad(mut pen, m.v3(0.09, 0.09, 0.0), m.v3(-0.09, 0.09, 0.0), m.v3(-0.09, -0.09, 0.0), m.v3(0.09, -0.09, 0.0), B_GLOW)
+        g.quad(mut pen, m.v3(0.075, 0.075, 0.0), m.v3(-0.075, 0.075, 0.0), m.v3(-0.075, -0.075, 0.0), m.v3(0.075, -0.075, 0.0), B_GLOW)
     }
 }

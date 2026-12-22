@@ -56,8 +56,8 @@ pub fn bunny_goggles(mut p: Pose, down: f32) { p.turn[GOGGLES].x = GOGGLES_UP * 
 /// -1 lays the ears flat along the back, 0 leaves them, 1 stands them straight up.
 pub fn bunny_ears(mut p: Pose, perk: f32) {
     let k = perk.abs()
-    let ear = if perk < 0.0 { m.v3(-1.75, 0.0, 0.0) } else { m.v3(0.04, 0.0, -0.08) }
-    let tip = if perk < 0.0 { m.v3(-0.25, 0.0, 0.0) } else { m.v3(0.0, 0.0, 0.0) }
+    let ear = if perk < 0.0 { m.v3(-1.9, 0.0, -0.14) } else { m.v3(0.04, 0.0, -0.08) }
+    let tip = if perk < 0.0 { m.v3(-0.3, 0.0, 0.0) } else { m.ZERO }
     p.turn[EAR_R] = p.turn[EAR_R].lerp(ear, k)
     p.turn[EAR_L] = p.turn[EAR_L].lerp(m.v3(ear.x, -ear.y, -ear.z), k)
     p.turn[EAR_TIP_R] = p.turn[EAR_TIP_R].lerp(tip, k)
