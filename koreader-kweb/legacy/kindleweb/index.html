@@ -1,0 +1,326 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kindle</title>
+<style>
+  :root {
+    --bg: #f7f5f0;
+    --card: #fff;
+    --ink: #1c1a17;
+    --muted: #7a736a;
+    --line: #e2ddd4;
+    --accent: #2f5d50;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font: 15px/1.45 -apple-system, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--ink);
+  }
+  header {
+    display: flex; align-items: center; gap: 24px; flex-wrap: wrap;
+    padding: 18px 28px; border-bottom: 1px solid var(--line); background: var(--card);
+    position: sticky; top: 0; z-index: 10;
+  }
+  h1 { font-size: 17px; margin: 0; letter-spacing: .02em; }
+  h1 span { color: var(--muted); font-weight: 400; }
+  .stats { display: flex; gap: 18px; font-size: 13px; color: var(--muted); margin-left: auto; flex-wrap: wrap; }
+  .stats b { color: var(--ink); font-weight: 600; }
+  nav { display: flex; gap: 4px; }
+  nav button {
+    border: 0; background: none; padding: 8px 14px; border-radius: 8px;
+    font: inherit; color: var(--muted); cursor: pointer;
+  }
+  nav button[aria-selected=true] { background: #efebe3; color: var(--ink); font-weight: 600; }
+  main { padding: 26px 28px 80px; max-width: 1200px; margin: 0 auto; }
+
+  .grid { display: grid; gap: 20px; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+  .book { position: relative; }
+  .cover {
+    aspect-ratio: 2/3; width: 100%; border-radius: 4px; overflow: hidden;
+    background: #eae5db; box-shadow: 0 1px 3px rgba(0,0,0,.14); display: flex;
+  }
+  .cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .cover .fallback {
+    padding: 12px; font: 13px/1.35 Georgia, serif; color: #4a443c;
+    display: flex; flex-direction: column; justify-content: space-between; width: 100%;
+  }
+  .cover .fallback small { color: var(--muted); font-family: inherit; font-size: 10px; text-transform: uppercase; letter-spacing: .08em; }
+  .book h3 { font-size: 13px; margin: 8px 0 1px; font-weight: 600; line-height: 1.3; }
+  .book p { margin: 0; font-size: 12px; color: var(--muted); }
+  .del {
+    position: absolute; top: -6px; right: -6px; width: 24px; height: 24px; border-radius: 50%;
+    border: 1px solid var(--line); background: var(--card); color: var(--muted); cursor: pointer;
+    font-size: 14px; line-height: 1; display: none;
+  }
+  .book:hover .del { display: block; }
+  .del:hover { color: #a33; border-color: #d9b8b0; }
+
+  .drop {
+    border: 2px dashed var(--line); border-radius: 14px; padding: 60px 24px; text-align: center;
+    background: var(--card); transition: .15s;
+  }
+  .drop.over { border-color: var(--accent); background: #f1f7f4; }
+  .drop h2 { margin: 0 0 6px; font-size: 16px; }
+  .drop p { margin: 0 0 18px; color: var(--muted); font-size: 13px; }
+  .btn {
+    font: inherit; border: 1px solid var(--line); background: var(--card); color: var(--ink);
+    padding: 9px 18px; border-radius: 9px; cursor: pointer;
+  }
+  .btn:hover { border-color: #c9c1b4; }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn.danger { color: #a33; border-color: #d9b8b0; }
+  #queue { margin-top: 18px; font-size: 13px; color: var(--muted); }
+  #queue div { padding: 3px 0; }
+
+  .panel { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 4px 22px; margin-bottom: 18px; }
+  .row { display: flex; align-items: center; gap: 18px; padding: 16px 0; border-bottom: 1px solid var(--line); }
+  .row:last-child { border-bottom: 0; }
+  .row .label { min-width: 190px; }
+  .row .label b { display: block; font-size: 14px; font-weight: 600; }
+  .row .label small { color: var(--muted); font-size: 12px; }
+  .row .control { margin-left: auto; display: flex; align-items: center; gap: 12px; }
+  input[type=range] { width: 240px; accent-color: var(--accent); }
+  .pill { font-variant-numeric: tabular-nums; color: var(--muted); min-width: 2.5em; text-align: right; }
+  .switch { position: relative; width: 44px; height: 25px; }
+  .switch input { opacity: 0; width: 0; height: 0; }
+  .switch span { position: absolute; inset: 0; background: #d9d3c8; border-radius: 25px; transition: .15s; cursor: pointer; }
+  .switch span::before { content: ""; position: absolute; width: 19px; height: 19px; left: 3px; top: 3px; background: #fff; border-radius: 50%; transition: .15s; }
+  .switch input:checked + span { background: var(--accent); }
+  .switch input:checked + span::before { transform: translateX(19px); }
+  #toast {
+    position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%) translateY(80px);
+    background: #23201c; color: #fff; padding: 10px 18px; border-radius: 10px; font-size: 13px;
+    transition: .2s; opacity: 0; pointer-events: none;
+  }
+  #toast.show { transform: translateX(-50%); opacity: 1; }
+  .empty { color: var(--muted); padding: 40px 0; text-align: center; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Kindle <span id="hostname">paperwhite</span></h1>
+  <nav>
+    <button data-tab="library" aria-selected="true">Library</button>
+    <button data-tab="upload" aria-selected="false">Add books</button>
+    <button data-tab="settings" aria-selected="false">Settings</button>
+  </nav>
+  <div class="stats">
+    <span>battery <b id="battery">–</b></span>
+    <span>wi-fi <b id="wifi">–</b></span>
+    <span>light <b id="fl">–</b></span>
+    <span><b id="count">–</b> books · <b id="free">–</b> free</span>
+  </div>
+</header>
+
+<main>
+  <section id="library">
+    <div class="grid" id="books"></div>
+    <p class="empty" id="empty" hidden>No books yet. Drop some EPUBs in.</p>
+  </section>
+
+  <section id="upload" hidden>
+    <div class="drop" id="drop">
+      <h2>Drop books here</h2>
+      <p>EPUB, PDF, MOBI, AZW3, CBZ, FB2, TXT</p>
+      <button class="btn primary" id="pick">Choose files</button>
+      <input type="file" id="file" multiple hidden accept=".epub,.pdf,.mobi,.azw3,.azw,.cbz,.fb2,.txt">
+    </div>
+    <div id="queue"></div>
+  </section>
+
+  <section id="settings" hidden>
+    <div class="panel">
+      <div class="row">
+        <div class="label"><b>Frontlight</b><small>Screen brightness, 0–24</small></div>
+        <div class="control">
+          <input type="range" id="flRange" min="0" max="24" step="1">
+          <span class="pill" id="flValue">–</span>
+        </div>
+      </div>
+      <div class="row">
+        <div class="label"><b>Wi-Fi</b><small>Turning this off drops your connection</small></div>
+        <div class="control">
+          <label class="switch"><input type="checkbox" id="wifiToggle"><span></span></label>
+        </div>
+      </div>
+      <div class="row">
+        <div class="label"><b>Full screen refresh</b><small>Clears ghosting</small></div>
+        <div class="control"><button class="btn" data-action="refresh">Refresh</button></div>
+      </div>
+      <div class="row">
+        <div class="label"><b>KOReader</b><small>Launch or return to the reader</small></div>
+        <div class="control"><button class="btn" data-action="koreader">Open</button></div>
+      </div>
+      <div class="row">
+        <div class="label"><b>Restart device</b><small>Reboots the Kindle</small></div>
+        <div class="control"><button class="btn danger" data-action="reboot">Restart</button></div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<div id="toast"></div>
+
+<script>
+const $ = (s, el = document) => el.querySelector(s);
+const fmtBytes = n => n > 1e9 ? (n/1e9).toFixed(1) + " GB" : (n/1e6).toFixed(0) + " MB";
+let toastTimer;
+function toast(msg) {
+  const el = $("#toast");
+  el.textContent = msg;
+  el.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove("show"), 2400);
+}
+async function api(path, opts) {
+  const r = await fetch(path, opts);
+  if (!r.ok) throw new Error((await r.text()).trim() || r.status)
+  return r.status === 204 ? null : r.json();
+}
+
+function setTab(name) {
+  for (const b of document.querySelectorAll("nav button")) b.setAttribute("aria-selected", b.dataset.tab === name);
+  for (const id of ["library", "upload", "settings"]) $("#" + id).hidden = id !== name;
+  if (name === "settings") loadSettings();
+}
+
+for (const btn of document.querySelectorAll("nav button")) {
+  btn.onclick = () => { location.hash = btn.dataset.tab; setTab(btn.dataset.tab); };
+}
+setTab(["library", "upload", "settings"].includes(location.hash.slice(1)) ? location.hash.slice(1) : "library");
+
+function makeFallback(b) {
+  const fb = document.createElement("div");
+  fb.className = "fallback";
+  const t = document.createElement("span");
+  t.textContent = b.title;
+  const f = document.createElement("small");
+  f.textContent = b.format;
+  fb.append(t, f);
+  return fb;
+}
+
+async function loadBooks() {
+  const books = await api("/api/books");
+  const grid = $("#books");
+  grid.innerHTML = "";
+  $("#empty").hidden = books.length > 0;
+  for (const b of books) {
+    const el = document.createElement("div");
+    el.className = "book";
+    const cover = document.createElement("div");
+    cover.className = "cover";
+    if (b.cover) {
+      const img = document.createElement("img");
+      img.loading = "lazy";
+      img.src = "/api/cover?p=" + encodeURIComponent(b.path);
+      img.alt = "";
+      const fallback = () => cover.replaceChildren(makeFallback(b));
+      img.onerror = fallback;
+      cover.append(img);
+    } else {
+      cover.append(makeFallback(b));
+    }
+    const del = document.createElement("button");
+    del.className = "del";
+    del.textContent = "×";
+    del.title = "Delete";
+    del.onclick = async () => {
+      if (!confirm(`Delete "${b.title}"?`)) return;
+      await api("/api/delete", { method: "POST", body: JSON.stringify({ path: b.path }) });
+      toast("Deleted " + b.name);
+      loadBooks(); loadStatus();
+    };
+    const h = document.createElement("h3");
+    h.textContent = b.title;
+    const p = document.createElement("p");
+    p.textContent = [b.author, b.series].filter(Boolean).join(" · ") || b.format.toUpperCase();
+    el.append(cover, del, h, p);
+    grid.append(el);
+  }
+  return books;
+}
+
+async function loadStatus() {
+  try {
+    const s = await api("/api/status");
+    $("#battery").textContent = s.battery + "%" + (s.charging ? " ⚡" : "");
+    $("#wifi").textContent = s.wifi || "off";
+    $("#fl").textContent = s.frontlight;
+    $("#count").textContent = s.bookCount;
+    $("#free").textContent = fmtBytes(s.freeBytes);
+    $("#hostname").textContent = s.ip || "paperwhite";
+  } catch (e) { /* device asleep */ }
+}
+
+async function loadSettings() {
+  const s = await api("/api/status");
+  $("#flRange").value = s.frontlight;
+  $("#flValue").textContent = s.frontlight;
+  const w = await api("/api/wifi");
+  $("#wifiToggle").checked = w.enabled;
+}
+
+$("#flRange").oninput = e => $("#flValue").textContent = e.target.value;
+$("#flRange").onchange = async e => {
+  await api("/api/frontlight", { method: "POST", body: JSON.stringify({ level: +e.target.value }) });
+  toast("Frontlight " + e.target.value);
+};
+
+$("#wifiToggle").onchange = async e => {
+  const on = e.target.checked;
+  if (!on && !confirm("Turn off Wi-Fi? You'll lose the connection to this page.")) {
+    e.target.checked = true; return;
+  }
+  try {
+    await api("/api/wifi", { method: "POST", body: JSON.stringify({ enabled: on }) });
+    toast(on ? "Wi-Fi on" : "Wi-Fi off");
+  } catch (err) { e.target.checked = !on; toast("Failed: " + err.message); }
+};
+
+for (const b of document.querySelectorAll("[data-action]")) {
+  b.onclick = async () => {
+    const a = b.dataset.action;
+    if (a === "reboot" && !confirm("Restart the Kindle?")) return;
+    try { await api("/api/action", { method: "POST", body: JSON.stringify({ action: a }) }); toast("Sent"); }
+    catch (e) { toast("Failed: " + e.message); }
+  };
+}
+
+const drop = $("#drop"), input = $("#file");
+$("#pick").onclick = () => input.click();
+input.onchange = () => upload([...input.files]);
+["dragenter", "dragover"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add("over"); }));
+["dragleave", "drop"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove("over"); }));
+drop.addEventListener("drop", e => upload([...e.dataTransfer.files]));
+
+async function upload(files) {
+  if (!files.length) return;
+  const queue = $("#queue");
+  const form = new FormData();
+  for (const f of files) form.append("files", f, f.name);
+  const row = document.createElement("div");
+  row.textContent = `Uploading ${files.length} file${files.length > 1 ? "s" : ""}…`;
+  queue.prepend(row);
+  try {
+    const res = await api("/api/upload", { method: "POST", body: form });
+    row.textContent = `Added ${res.saved.length} of ${files.length}` + (res.errors.length ? ` — ${res.errors.join("; ")}` : "");
+    toast(`Added ${res.saved.length} book${res.saved.length === 1 ? "" : "s"}`);
+    loadBooks(); loadStatus();
+  } catch (e) {
+    row.textContent = "Upload failed: " + e.message;
+  }
+  input.value = "";
+}
+
+loadBooks();
+loadStatus();
+setInterval(loadStatus, 15000);
+</script>
+</body>
+</html>

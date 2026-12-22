@@ -1,0 +1,18 @@
+{
+  "items": [
+    {
+      "name": "Start book server",
+      "priority": 1,
+      "action": "start.sh",
+      "status": "true",
+      "refresh": true
+    },
+    {
+      "name": "Stop book server",
+      "priority": 2,
+      "action": "stop.sh",
+      "status": "true",
+      "refresh": true
+    }
+  ]
+}

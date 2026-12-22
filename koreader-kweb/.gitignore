@@ -1,0 +1,10 @@
+# compiled ARM binary from the legacy Go server
+legacy/kindleweb/kindleweb-arm
+kindleweb-arm
+
+# local build output
+*.tar.xz
+*.log
+
+# nix build symlink
+/result
