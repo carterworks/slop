@@ -2,22 +2,42 @@ namespace app
 
 /// Lives in the audio worklet's own copy of the module, apart from `App`.
 @repr(C) @derive(Copy)
-pub struct Sound { pub rate: f32, pub clock: u64 }
+pub struct Sound { pub synth: snd.Synth }
 
 @export("snd_size") pub fn snd_size() -> u32 { std.mem.size_of<Sound>().to_u32() }
 
-@export("snd_init") pub fn snd_init(mut s: Sound, rate: f32) { s.rate = rate }
+@export("snd_init") pub fn snd_init(mut s: Sound, rate: f32) { s.synth.init(rate) }
+
+/// Gives each session its own night: the quiet moods improvise.
+@export("snd_seed") pub fn snd_seed(mut s: Sound, seed: u32) { s.synth.seed(seed) }
 
 /// `cue` is the `snd.Cue` tag. `pan` runs from -1 to 1.
-@export("snd_cue") pub fn snd_cue(mut s: Sound, cue: u32, gain: f32, pan: f32, pitch: f32) {}
+@export("snd_cue") pub fn snd_cue(mut s: Sound, cue: u32, gain: f32, pan: f32, pitch: f32) {
+    if cue.to_u64() >= CUES.len() { return }
+    s.synth.cue(CUES[cue.to_u64()], gain, pan, pitch)
+}
 
 /// `mood` is the `snd.Mood` tag. `tension` from 0 to 1 colours it.
-@export("snd_mood") pub fn snd_mood(mut s: Sound, mood: u32, tension: f32) {}
-
-@export("snd_render") pub fn snd_render(mut s: Sound, mut left: [f32], mut right: [f32]) {
-    for i: u64 in 0..left.len() {
-        left[i] = 0.0
-        right[i] = 0.0
-    }
-    s.clock += left.len()
+@export("snd_mood") pub fn snd_mood(mut s: Sound, mood: u32, tension: f32) {
+    if mood.to_u64() >= MOODS.len() { return }
+    s.synth.set_mood(MOODS[mood.to_u64()], tension)
 }
+
+/// Renders whole blocks of 32 frames.
+@export("snd_render") pub fn snd_render(mut s: Sound, mut left: [f32], mut right: [f32]) {
+    s.synth.render(mut left, mut right)
+}
+
+const CUES: [snd.Cue; 41] = [
+    .StepGrass, .StepGravel, .StepTile, .StepCarpet, .StepWater, .FoxStep,
+    .Leap, .Land, .Thump, .KickHit, .KickMiss, .Body, .Snore, .Drag,
+    .Throw, .PebbleHit, .LampBreak,
+    .PickFlower, .PlaceFlower, .AllPlaced, .ExitOpen, .Eat, .Hurt, .Caught,
+    .GogglesOn, .GogglesOff,
+    .Spotted, .Curious, .AllClear,
+    .FoxHuh, .FoxHey, .FoxRadio, .FoxYawn,
+    .Dart, .DartHit, .LaserTrip, .CameraTurn, .CameraLock,
+    .MenuMove, .MenuPick, .Rank,
+]
+
+const MOODS: [snd.Mood; 8] = [.Silent, .Title, .Sneak, .Caution, .Evade, .Alert, .Win, .Lose]

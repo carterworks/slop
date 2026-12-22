@@ -1,0 +1,394 @@
+namespace snd
+
+fn thud(hz: f32, hz_end: f32, decay: f32, gain: f32) -> Patch {
+    Patch { hz, hz_end, bend: 0.03, decay, gain, attack: 0.0015, send: 0.1 }
+}
+
+fn puff(cut: f32, q: f32, attack: f32, decay: f32, gain: f32) -> Patch {
+    Patch { source: .Noise, filter: .Band, cut, q, attack, decay, gain, send: 0.1 }
+}
+
+fn bell(note: f32, decay: f32, gain: f32) -> Patch {
+    Patch { source: .Fm, hz: note_hz(note), ratio: 3.51, index: 1.7, index_fall: 0.05, decay, gain, attack: 0.001, send: 0.45 }
+}
+
+fn throat(hz: f32, hz_end: f32, bend: f32, vowel: Vowel, vowel_end: Vowel, attack: f32, decay: f32, gain: f32) -> Patch {
+    Patch { source: .Throat, hz, hz_end, bend, vowel, vowel_end, morph: bend, attack, decay, gain, hiss: 0.25, vib_hz: 27.0, vib: 0.02, send: 0.14 }
+}
+
+fn stab(note: f32, decay: f32, gain: f32, pan: f32) -> Patch {
+    Patch {
+        wave: BRASS, hz: note_hz(note - 0.9), hz_end: note_hz(note), bend: 0.009, detune: 0.0065,
+        attack: 0.0008, decay, gain, pan, send: 0.2, drive: 0.6,
+    }
+}
+
+/// A stab that holds its breath before it falls.
+fn blare(note: f32, hold: f32, gain: f32, pan: f32) -> Patch {
+    Patch { decay: 0.7, sustain: 0.6, hold, release: 0.4, trem_hz: 23.0, trem: 0.18, drive: 1.2, send: 0.14, ..stab(note, 0.7, gain, pan) }
+}
+
+/// Cues heard over and over drift a little, so no two steps match.
+fn Cue.drift(cue: Cue) -> f32 {
+    match cue {
+        .StepGrass | .StepGravel | .StepTile | .StepCarpet | .StepWater | .FoxStep | .Drag | .PebbleHit => 0.09,
+        .Leap | .Land | .Body | .Snore | .Throw | .KickHit | .KickMiss | .Eat | .Hurt | .PickFlower | .Dart | .DartHit => 0.05,
+        .FoxHuh | .FoxHey | .FoxRadio | .FoxYawn => 0.07,
+        .CameraTurn | .LampBreak => 0.03,
+        _ => 0.0,
+    }
+}
+
+/// The mix, set against measured loudness: `Spotted` on top, footsteps at the bottom.
+fn Cue.level(cue: Cue) -> f32 {
+    match cue {
+        .StepCarpet => 1.4,
+        .FoxHey => 0.75,
+        .AllPlaced => 0.55,
+        .Rank | .Caught => 0.7,
+        .CameraLock | .LaserTrip => 0.75,
+        .LampBreak => 0.85,
+        .FoxHuh | .GogglesOn | .GogglesOff => 1.2,
+        .FoxRadio => 1.5,
+        .CameraTurn => 1.4,
+        .MenuMove => 1.5,
+        _ => 1.0,
+    }
+}
+
+pub fn Synth.cue(mut s: Synth, cue: Cue, gain: f32, pan: f32, pitch: f32) {
+    if !(gain > 0.001) { return }
+    let drift = cue.drift()
+    let level = if drift > 0.0 { 1.0 + 0.12 * s.rng.swing() } else { 1.0 }
+    s.shot = Shot {
+        gain: std.f32.clamp(gain, 0.0, 2.0) * cue.level() * level,
+        pan: std.f32.clamp(pan, -1.0, 1.0),
+        pitch: std.f32.clamp(pitch, 0.25, 4.0) * (1.0 + drift * s.rng.swing()),
+    }
+    match cue {
+        .StepGrass | .StepGravel | .StepTile | .StepCarpet | .StepWater | .FoxStep => s.step_cue(cue),
+        .Leap | .Land | .Thump | .KickHit | .KickMiss | .Body | .Snore | .Drag | .Throw | .Eat | .Hurt => s.body_cue(cue),
+        .FoxHuh | .FoxHey | .FoxRadio | .FoxYawn => s.fox_cue(cue),
+        .Spotted | .Curious | .AllClear | .Caught | .AllPlaced | .Rank => s.sting_cue(cue),
+        _ => s.thing_cue(cue),
+    }
+}
+
+fn Synth.step_cue(mut s: Synth, cue: Cue) {
+    match cue {
+        .StepGrass => {
+            s.hit(0.0, Patch { hiss_hz: 7000.0, ..puff(2600.0, 0.6, 0.008, 0.09, 0.3) })
+            s.hit(0.032 + 0.012 * s.rng.unit(), Patch { hiss_hz: 5200.0, ..puff(3900.0, 0.8, 0.006, 0.11, 0.2) })
+            s.hit(0.0, thud(130.0, 80.0, 0.07, 0.16))
+        }
+        .StepGravel => {
+            let at: f32 = 0.0
+            for i in 0u32..7 {
+                let grain = 1500.0 + 2900.0 * s.rng.unit()
+                let size = 0.35 + 0.5 * s.rng.unit()
+                s.hit(at, Patch { pan: s.rng.swing(), ..puff(grain, 2.2, 0.0007, 0.03 + 0.03 * s.rng.unit(), size) })
+                at += 0.005 + 0.018 * s.rng.unit()
+            }
+            s.hit(0.0, thud(150.0, 90.0, 0.06, 0.14))
+        }
+        .StepTile => {
+            s.hit(0.0, Patch { source: .Fm, hz: 1650.0, hz_end: 1500.0, ratio: 2.31, index: 1.4, index_fall: 0.008, decay: 0.05, gain: 0.22, send: 0.55 })
+            s.hit(0.0, Patch { send: 0.4, ..puff(4200.0, 1.0, 0.0007, 0.022, 0.3) })
+            s.hit(0.0, thud(240.0, 170.0, 0.05, 0.12))
+        }
+        .StepCarpet => {
+            s.hit(0.0, Patch { source: .Noise, filter: .Low, cut: 520.0, attack: 0.006, decay: 0.09, gain: 0.17, send: 0.02 })
+            s.hit(0.0, Patch { send: 0.02, ..thud(105.0, 70.0, 0.07, 0.09) })
+        }
+        .StepWater => {
+            s.hit(0.0, Patch { cut_end: 2300.0, sweep: 0.05, ..puff(850.0, 0.9, 0.005, 0.16, 0.34) })
+            s.hit(0.028, Patch { hz: 480.0, hz_end: 1250.0, bend: 0.045, attack: 0.004, decay: 0.08, gain: 0.13, send: 0.25 })
+            s.hit(0.085 + 0.03 * s.rng.unit(), Patch { hz: 720.0, hz_end: 1700.0, bend: 0.04, attack: 0.003, decay: 0.06, gain: 0.08, send: 0.25, pan: 0.3 })
+        }
+        _ => {
+            s.hit(0.0, Patch { drive: 1.5, ..thud(150.0, 62.0, 0.12, 0.3) })
+            s.hit(0.0, Patch { source: .Fm, hz: 340.0, hz_end: 230.0, ratio: 1.63, index: 1.8, index_fall: 0.012, decay: 0.07, gain: 0.34, send: 0.2 })
+            s.hit(0.0, puff(1150.0, 1.1, 0.001, 0.06, 0.6))
+            s.hit(0.066, puff(2100.0, 0.9, 0.002, 0.07, 0.34))
+            s.hit(0.066, thud(130.0, 75.0, 0.08, 0.18))
+        }
+    }
+}
+
+fn Synth.body_cue(mut s: Synth, cue: Cue) {
+    match cue {
+        .Leap => {
+            s.hit(0.0, thud(165.0, 75.0, 0.12, 0.42))
+            s.hit(0.0, Patch { cut_end: 2100.0, sweep: 0.12, ..puff(420.0, 1.2, 0.07, 0.3, 0.42) })
+            s.hit(0.01, puff(3400.0, 0.7, 0.004, 0.07, 0.14))
+        }
+        .Land => {
+            s.hit(0.0, thud(140.0, 55.0, 0.18, 0.6))
+            s.hit(0.0, puff(1900.0, 0.6, 0.002, 0.1, 0.3))
+            s.hit(0.045, puff(3300.0, 0.7, 0.008, 0.12, 0.14))
+        }
+        .Thump => {
+            for i in 0u32..2 {
+                let at = i.to_f32() * 0.135
+                let force = 0.72 + 0.28 * i.to_f32()
+                s.hit(at, Patch { hz: 185.0, hz_end: 50.0, bend: 0.03, decay: 0.42, gain: 0.8 * force, drive: 3.0, send: 0.3 })
+                s.hit(at, Patch { source: .Fm, hz: 300.0, hz_end: 150.0, bend: 0.03, ratio: 1.41, index: 2.0, index_fall: 0.02, decay: 0.12, gain: 0.5 * force, send: 0.3 })
+                s.hit(at, Patch { source: .Noise, filter: .Low, cut: 900.0, cut_end: 140.0, sweep: 0.03, decay: 0.16, gain: 0.8 * force, send: 0.25 })
+                s.hit(at, puff(2300.0, 0.8, 0.0007, 0.025, 0.4 * force))
+            }
+        }
+        .KickHit => {
+            s.hit(0.0, Patch { hz: 260.0, hz_end: 62.0, bend: 0.022, decay: 0.2, gain: 1.0, drive: 2.5, send: 0.14 })
+            s.hit(0.0, Patch { drive: 2.0, ..puff(1500.0, 0.8, 0.0007, 0.06, 0.95) })
+            s.hit(0.012, Patch { source: .Noise, filter: .Low, cut: 700.0, decay: 0.12, gain: 0.7 })
+            s.hit(0.03, puff(3600.0, 1.0, 0.001, 0.05, 0.22))
+        }
+        .KickMiss => {
+            s.hit(0.0, Patch { cut_end: 2800.0, sweep: 0.05, ..puff(620.0, 1.8, 0.055, 0.13, 0.55) })
+            s.hit(0.05, puff(1100.0, 1.3, 0.03, 0.14, 0.24))
+        }
+        .Body => {
+            s.hit(0.0, Patch { hz: 120.0, hz_end: 48.0, bend: 0.03, decay: 0.25, gain: 0.8, drive: 0.8, send: 0.15 })
+            s.hit(0.0, puff(800.0, 0.7, 0.002, 0.16, 0.85))
+            s.hit(0.13, thud(98.0, 52.0, 0.2, 0.45))
+            s.hit(0.14, puff(1500.0, 0.6, 0.01, 0.2, 0.22))
+            s.hit(0.02, Patch { source: .Metal, hz: 910.0, filter: .Band, cut: 5200.0, q: 1.5, decay: 0.09, gain: 0.12 })
+        }
+        .Snore => {
+            s.hit(0.0, Patch { source: .Throat, hz: 68.0, hz_end: 82.0, bend: 0.5, vowel: .Uh, vowel_end: .Oh, morph: 0.6, hiss: 0.8, attack: 0.5, decay: 0.45, gain: 0.3, trem_hz: 23.0, trem: 0.75, send: 0.08 })
+            s.hit(0.95, Patch { source: .Noise, filter: .Band, cut: 900.0, cut_end: 520.0, sweep: 0.3, q: 2.2, attack: 0.2, decay: 0.75, gain: 0.2, send: 0.08 })
+            s.hit(0.97, Patch { source: .Throat, hz: 150.0, hz_end: 105.0, bend: 0.4, vowel: .Oo, vowel_end: .Mm, hiss: 0.5, attack: 0.18, decay: 0.5, gain: 0.07, send: 0.08 })
+        }
+        .Drag => {
+            s.hit(0.0, Patch { cut_end: 560.0, sweep: 0.2, hiss_hz: 3800.0, trem_hz: 17.0, trem: 0.55, ..puff(880.0, 0.8, 0.09, 0.42, 0.34) })
+            s.hit(0.05, Patch { hiss_hz: 6000.0, trem_hz: 11.0, trem: 0.7, ..puff(2700.0, 0.8, 0.1, 0.32, 0.12) })
+            s.hit(0.02, Patch { source: .Noise, filter: .Low, cut: 160.0, attack: 0.08, decay: 0.35, gain: 0.45 })
+        }
+        .Throw => {
+            s.hit(0.0, Patch { cut_end: 3300.0, sweep: 0.06, ..puff(900.0, 2.0, 0.05, 0.1, 0.42) })
+            s.hit(0.0, puff(1300.0, 0.7, 0.012, 0.07, 0.2))
+        }
+        .Eat => {
+            for i in 0u32..3 {
+                let at = i.to_f32() * 0.21
+                let bite = 1.0 - 0.15 * i.to_f32()
+                s.hit(at, Patch { hiss_hz: 2600.0, ..puff(1700.0, 1.1, 0.002, 0.07, 0.6 * bite) })
+                s.hit(at + 0.035, Patch { hiss_hz: 1700.0, ..puff(1150.0, 1.3, 0.004, 0.1, 0.5 * bite) })
+                s.hit(at, thud(210.0, 120.0, 0.06, 0.24))
+            }
+            s.hit(0.74, Patch { source: .Throat, hz: 190.0, hz_end: 120.0, bend: 0.06, vowel: .Mm, vowel_end: .Oo, attack: 0.02, decay: 0.16, gain: 0.16 })
+        }
+        _ => {
+            s.hit(0.0, Patch { hz: 210.0, hz_end: 60.0, bend: 0.025, decay: 0.2, gain: 0.8, drive: 1.5 })
+            s.hit(0.0, Patch { drive: 1.0, ..puff(1300.0, 0.9, 0.0007, 0.06, 0.6) })
+            s.hit(0.02, Patch { hiss: 0.4, ..throat(1080.0, 560.0, 0.09, .Ee, .Ah, 0.006, 0.3, 0.5) })
+            s.hit(0.0, Patch { wave: BRASS, hz: note_hz(50.0), detune: 0.06, filter: .Low, cut: 1600.0, cut_end: 300.0, sweep: 0.12, decay: 0.45, gain: 0.32, send: 0.3 })
+        }
+    }
+}
+
+fn Synth.fox_cue(mut s: Synth, cue: Cue) {
+    match cue {
+        .FoxHuh => {
+            s.hit(0.0, throat(215.0, 190.0, 0.04, .Mm, .Uh, 0.012, 0.13, 0.5))
+            s.hit(0.13, Patch { morph: 0.07, ..throat(205.0, 370.0, 0.13, .Uh, .Eh, 0.02, 0.3, 0.62) })
+        }
+        .FoxHey => {
+            s.hit(0.0, Patch { hiss_hz: 9000.0, ..puff(1900.0, 0.8, 0.012, 0.05, 0.3) })
+            s.hit(0.018, Patch { drive: 1.4, hiss: 0.55, ..throat(620.0, 395.0, 0.07, .Eh, .Ah, 0.006, 0.3, 0.75) })
+            s.hit(0.018, Patch { drive: 1.4, hiss: 0.2, ..throat(309.0, 196.0, 0.07, .Snarl, .Ah, 0.008, 0.24, 0.35) })
+        }
+        .FoxRadio => {
+            let radio = Patch { source: .Throat, filter: .Band, cut: 1750.0, q: 1.0, crush: 7800.0, drive: 4.0, hiss: 0.3, vib_hz: 9.0, vib: 0.03, send: 0.06 }
+            s.hit(0.0, Patch { source: .Noise, filter: .Band, cut: 2300.0, q: 0.7, crush: 9000.0, decay: 0.07, gain: 0.4, send: 0.05 })
+            s.hit(0.0, Patch { source: .Noise, filter: .Band, cut: 2600.0, q: 0.8, crush: 9000.0, attack: 0.02, decay: 0.2, sustain: 0.35, hold: 0.85, release: 0.03, gain: 0.09, send: 0.02 })
+            let mouths: [Vowel; 6] = [.Eh, .Oh, .Ah, .Ee, .Uh, .Oo]
+            let at: f32 = 0.09
+            for i in 0u32..5 {
+                let length = 0.09 + 0.09 * s.rng.unit()
+                let hz = 185.0 + 95.0 * s.rng.unit()
+                let from = mouths[s.rng.below(6).to_u64()]
+                let to = mouths[s.rng.below(6).to_u64()]
+                s.hit(at, Patch { hz, hz_end: hz * 0.86, bend: 0.1, vowel: from, vowel_end: to, morph: 0.05, attack: 0.012, decay: length * 1.6, gain: 0.5, ..radio })
+                at += length + 0.02
+            }
+            s.hit(at + 0.02, Patch { source: .Noise, filter: .Band, cut: 1500.0, cut_end: 3200.0, sweep: 0.05, q: 0.8, crush: 9000.0, decay: 0.14, gain: 0.45, send: 0.08 })
+            s.hit(at + 0.1, Patch { wave: PULSE, hz: 1180.0, attack: 0.002, sustain: 0.9, hold: 0.05, release: 0.02, gain: 0.07, send: 0.08 })
+        }
+        _ => {
+            s.hit(0.0, Patch { source: .Noise, filter: .Band, cut: 700.0, cut_end: 1500.0, sweep: 0.3, q: 1.2, attack: 0.35, decay: 0.3, gain: 0.16 })
+            s.hit(0.32, Patch { hiss: 0.35, vib: 0.03, vib_hz: 6.0, morph: 0.3, ..throat(430.0, 165.0, 0.42, .Ah, .Oh, 0.16, 1.5, 0.5) })
+            s.hit(1.15, throat(170.0, 135.0, 0.1, .Mm, .Mm, 0.05, 0.3, 0.3))
+        }
+    }
+}
+
+fn Synth.thing_cue(mut s: Synth, cue: Cue) {
+    match cue {
+        .PebbleHit => {
+            let at: f32 = 0.0
+            let force: f32 = 0.55
+            for i in 0u32..3 {
+                s.hit(at, Patch { source: .Fm, hz: 2350.0 + 260.0 * i.to_f32(), ratio: 1.73, index: 2.2, index_fall: 0.006, decay: 0.045, gain: force, send: 0.35 })
+                s.hit(at, puff(5200.0, 1.0, 0.0007, 0.014, force))
+                at += 0.115 - 0.04 * i.to_f32()
+                force *= 0.45
+            }
+        }
+        .LampBreak => {
+            s.hit(0.0, Patch { source: .Noise, filter: .High, cut: 3200.0, decay: 0.16, gain: 0.75, send: 0.3 })
+            s.hit(0.0, Patch { hz: 320.0, hz_end: 90.0, bend: 0.015, decay: 0.1, gain: 0.7 })
+            s.hit(0.0, Patch { source: .Metal, hz: 1900.0, filter: .High, cut: 5000.0, decay: 0.3, gain: 0.3, send: 0.3 })
+            for i in 0u32..10 {
+                let at = 0.004 + 0.05 * i.to_f32() * s.rng.unit()
+                s.hit(at, Patch {
+                    source: .Fm, hz: 2300.0 + 4300.0 * s.rng.unit(), ratio: 1.59, index: 1.2, index_fall: 0.03,
+                    decay: 0.1 + 0.32 * s.rng.unit(), gain: 0.1 + 0.12 * s.rng.unit(), pan: s.rng.swing(), send: 0.35,
+                })
+            }
+            s.hit(0.03, Patch { wave: PULSE, hz: 98.0, hiss: 0.8, filter: .High, cut: 1800.0, trem_hz: 41.0, trem: 0.9, decay: 0.3, gain: 0.2 })
+        }
+        .PickFlower => {
+            s.hit(0.0, puff(2300.0, 1.6, 0.0007, 0.022, 0.8))
+            s.hit(0.018, puff(1300.0, 1.8, 0.0007, 0.03, 0.55))
+            s.hit(0.0, Patch { hiss_hz: 6000.0, ..puff(4200.0, 0.7, 0.03, 0.14, 0.12) })
+            s.hit(0.07, bell(86.0, 0.7, 0.11))
+            s.hit(0.13, Patch { pan: -0.5, ..bell(93.0, 0.8, 0.1) })
+            s.hit(0.19, Patch { pan: 0.5, ..bell(100.0, 1.0, 0.075) })
+        }
+        .PlaceFlower => {
+            s.hit(0.0, Patch { hz: 1870.0, decay: 0.16, gain: 0.26, send: 0.4 })
+            s.hit(0.0, Patch { hz: 3010.0, decay: 0.11, gain: 0.18, send: 0.4 })
+            s.hit(0.0, Patch { hz: 4830.0, decay: 0.07, gain: 0.13, send: 0.4 })
+            s.hit(0.0, puff(3600.0, 1.0, 0.0007, 0.012, 0.35))
+            s.hit(0.04, Patch { wave: AH, hz: note_hz(62.0), detune: 0.005, attack: 0.05, decay: 1.1, gain: 0.17, send: 0.5 })
+            s.hit(0.04, Patch { index: 0.9, ..bell(69.0, 1.1, 0.18) })
+            s.hit(0.1, Patch { index: 0.9, ..bell(74.0, 1.2, 0.15) })
+        }
+        .ExitOpen => {
+            s.hit(0.0, Patch { source: .Metal, hz: 310.0, filter: .Band, cut: 1500.0, q: 1.4, decay: 0.2, gain: 1.4, send: 0.35 })
+            s.hit(0.0, thud(150.0, 60.0, 0.2, 0.5))
+            s.hit(0.16, Patch { wave: SAW, hz: 61.0, hz_end: 88.0, bend: 0.4, vib_hz: 7.3, vib: 0.06, filter: .Band, cut: 720.0, cut_end: 1300.0, sweep: 0.4, q: 4.0, attack: 0.09, decay: 1.2, gain: 1.5, trem_hz: 13.0, trem: 0.4, send: 0.35 })
+            s.hit(0.16, Patch { source: .Noise, filter: .Low, cut: 210.0, attack: 0.2, decay: 0.9, gain: 0.6, send: 0.2 })
+            s.hit(1.0, Patch { source: .Metal, hz: 230.0, filter: .Band, cut: 1000.0, q: 1.2, decay: 0.3, gain: 1.4, send: 0.45 })
+            s.hit(1.0, thud(120.0, 48.0, 0.3, 0.6))
+        }
+        .GogglesOn => {
+            s.hit(0.0, puff(2700.0, 2.0, 0.0007, 0.02, 0.8))
+            s.hit(0.012, thud(420.0, 230.0, 0.03, 0.4))
+            s.hit(0.045, Patch { source: .Fm, hz: 640.0, hz_end: 5150.0, bend: 0.19, ratio: 1.004, index: 0.9, trem_hz: 31.0, trem: 0.3, attack: 0.02, decay: 0.35, sustain: 0.35, hold: 0.62, release: 0.4, gain: 0.23, send: 0.22 })
+            s.hit(0.045, Patch { source: .Fm, hz: 320.0, hz_end: 2575.0, bend: 0.23, ratio: 3.0, index: 1.1, index_end: 0.2, index_fall: 0.2, attack: 0.02, decay: 0.45, gain: 0.17, pan: 0.4, send: 0.22 })
+            s.hit(0.045, Patch { cut_end: 6200.0, sweep: 0.2, ..puff(900.0, 5.0, 0.03, 0.6, 0.3) })
+            s.hit(0.56, Patch { hz: 3090.0, sustain: 0.9, hold: 0.03, release: 0.05, gain: 0.12, send: 0.2 })
+        }
+        .GogglesOff => {
+            s.hit(0.0, Patch { source: .Fm, hz: 4300.0, hz_end: 260.0, bend: 0.07, ratio: 1.004, index: 0.9, attack: 0.004, decay: 0.4, gain: 0.25, send: 0.2 })
+            s.hit(0.17, puff(1900.0, 2.0, 0.0007, 0.02, 0.65))
+            s.hit(0.17, thud(330.0, 170.0, 0.035, 0.35))
+        }
+        .Dart => {
+            s.hit(0.0, Patch { cut_end: 700.0, sweep: 0.03, ..puff(2600.0, 1.1, 0.001, 0.1, 0.8) })
+            s.hit(0.0, Patch { hz: 720.0, hz_end: 190.0, bend: 0.018, decay: 0.08, gain: 0.45 })
+            s.hit(0.03, Patch { cut_end: 5200.0, sweep: 0.08, ..puff(3000.0, 3.0, 0.02, 0.12, 0.18) })
+        }
+        .DartHit => {
+            s.hit(0.0, thud(290.0, 120.0, 0.07, 0.6))
+            s.hit(0.0, puff(1900.0, 1.3, 0.0007, 0.03, 0.6))
+            s.hit(0.004, Patch { source: .Plucked, hz: 207.0, index: 0.8, ratio: 0.35, index_fall: 0.25, vib: 0.05, vib_hz: 24.0, decay: 0.3, gain: 0.35 })
+        }
+        .LaserTrip => {
+            s.hit(0.0, Patch { source: .Noise, filter: .High, cut: 4000.0, decay: 0.04, gain: 0.4 })
+            s.hit(0.0, Patch { source: .Fm, hz: 3400.0, hz_end: 880.0, bend: 0.03, ratio: 1.5, index: 3.0, index_fall: 0.05, decay: 0.16, gain: 0.5 })
+            for i in 0u32..3 {
+                s.hit(0.1 + 0.13 * i.to_f32(), Patch { wave: PULSE, hz: 1397.0, hz_end: 1319.0, bend: 0.02, filter: .Low, cut: 5200.0, attack: 0.002, sustain: 0.95, hold: 0.06, release: 0.02, gain: 0.4, send: 0.25 })
+            }
+        }
+        .CameraTurn => {
+            s.hit(0.0, puff(2200.0, 2.0, 0.001, 0.014, 0.22))
+            s.hit(0.01, Patch { wave: SAW, hz: 148.0, hz_end: 236.0, bend: 0.05, filter: .Band, cut: 1250.0, q: 2.6, attack: 0.04, decay: 0.2, sustain: 0.8, hold: 0.36, release: 0.09, gain: 0.2, hiss: 0.1 })
+            s.hit(0.42, puff(1700.0, 2.0, 0.001, 0.018, 0.25))
+        }
+        .CameraLock => {
+            for i in 0u32..3 {
+                let blip = note_hz(86.0 + (if i == 2 { 6.0 } else { 0.0 }))
+                s.hit(0.085 * i.to_f32(), Patch { wave: PULSE, hz: blip, filter: .Low, cut: 6000.0, attack: 0.002, sustain: 0.9, hold: if i == 2 { 0.13 } else { 0.03 }, release: 0.02, gain: 0.26, send: 0.18 })
+            }
+            s.hit(0.0, Patch { wave: SAW, hz: 300.0, hz_end: 720.0, bend: 0.08, filter: .Band, cut: 1900.0, q: 3.0, attack: 0.01, decay: 0.25, gain: 0.2 })
+        }
+        .MenuMove => {
+            s.hit(0.0, Patch { source: .Fm, hz: 1244.5, ratio: 2.0, index: 1.2, index_fall: 0.01, decay: 0.07, gain: 0.24, send: 0.16 })
+            s.hit(0.0, puff(5000.0, 1.2, 0.0007, 0.01, 0.14))
+        }
+        _ => {
+            s.hit(0.0, Patch { source: .Metal, hz: 620.0, filter: .Band, cut: 3000.0, q: 1.2, decay: 0.12, gain: 0.38, send: 0.35 })
+            s.hit(0.0, thud(170.0, 62.0, 0.2, 0.6))
+            s.hit(0.0, Patch { source: .Fm, hz: note_hz(81.0), ratio: 1.414, index: 2.0, index_fall: 0.04, decay: 0.3, gain: 0.24, send: 0.35 })
+            s.hit(0.06, Patch { source: .Fm, hz: note_hz(86.0), ratio: 1.414, index: 1.6, index_fall: 0.05, decay: 0.55, gain: 0.24, send: 0.4 })
+        }
+    }
+}
+
+fn Synth.sting_cue(mut s: Synth, cue: Cue) {
+    match cue {
+        .Spotted => {
+            s.make_room(0.08, 0.45)
+            s.hit(0.0, Patch { source: .Noise, filter: .High, cut: 2200.0, attack: 0.0005, decay: 0.09, gain: 0.9, send: 0.12 })
+            s.hit(0.0, Patch { hz: 210.0, hz_end: 52.0, bend: 0.025, attack: 0.0005, decay: 0.3, gain: 0.6, drive: 2.5, send: 0.08 })
+            s.hit(0.0, blare(62.0, 0.26, 0.2, 0.0))
+            s.hit(0.0, blare(74.0, 0.26, 0.4, -0.35))
+            s.hit(0.0, blare(75.0, 0.26, 0.4, 0.35))
+            s.hit(0.0, blare(80.0, 0.26, 0.36, 0.0))
+            s.hit(0.0, Patch { source: .Metal, hz: 830.0, filter: .Band, cut: 3700.0, q: 0.7, attack: 0.0005, decay: 0.6, gain: 0.9, send: 0.2 })
+            s.hit(0.09, blare(86.0, 0.2, 0.42, -0.5))
+            s.hit(0.09, blare(87.0, 0.2, 0.42, 0.5))
+            s.hit(0.09, Patch { source: .Fm, hz: note_hz(80.0), ratio: 1.414, index: 7.0, index_end: 1.5, index_fall: 0.15, attack: 0.0005, decay: 0.8, gain: 0.6, send: 0.2 })
+        }
+        .Curious => {
+            s.hit(0.0, Patch { source: .Plucked, hz: note_hz(46.0), index: 0.45, ratio: 0.45, index_fall: 0.7, decay: 0.7, gain: 0.7, send: 0.35 })
+            s.hit(0.0, Patch { wave: BOWED, hz: note_hz(46.0), filter: .Low, cut: 900.0, attack: 0.012, decay: 0.28, gain: 0.36, send: 0.3 })
+            s.hit(0.15, Patch { wave: BOWED, hz: note_hz(51.6), hz_end: note_hz(52.7), bend: 0.16, detune: 0.004, filter: .Low, cut: 700.0, cut_end: 1700.0, sweep: 0.2, attack: 0.03, decay: 0.65, gain: 0.46, send: 0.4 })
+            s.hit(0.15, Patch { source: .Fm, hz: note_hz(64.0), hz_end: note_hz(64.7), bend: 0.16, ratio: 2.0, index: 0.8, attack: 0.02, decay: 0.55, gain: 0.13, send: 0.5 })
+        }
+        .AllClear => {
+            s.hit(0.0, Patch { index: 1.0, ..bell(81.0, 0.6, 0.2) })
+            s.hit(0.16, Patch { index: 1.0, ..bell(74.0, 1.0, 0.2) })
+            s.hit(0.1, Patch { wave: OO, hz: note_hz(62.0), detune: 0.004, attack: 0.18, decay: 1.4, gain: 0.26, pan: -0.4, send: 0.5 })
+            s.hit(0.1, Patch { wave: OO, hz: note_hz(57.0), detune: 0.005, attack: 0.18, decay: 1.5, gain: 0.28, pan: 0.4, send: 0.5 })
+        }
+        .Caught => {
+            s.make_room(0.0, 1.4)
+            s.hit(0.0, Patch { source: .Metal, hz: 270.0, filter: .Band, cut: 1300.0, q: 0.7, decay: 0.9, gain: 0.95, send: 0.4 })
+            s.hit(0.0, Patch { hz: 150.0, hz_end: 41.0, bend: 0.04, decay: 0.8, gain: 1.1, drive: 1.5, send: 0.3 })
+            let falling: [f32; 4] = [62.0, 61.0, 56.0, 50.0]
+            for i in 0u64..4 {
+                let note = falling[i]
+                s.hit(0.0, Patch {
+                    wave: BRASS, hz: note_hz(note), hz_end: note_hz(note - 5.0), bend: 0.9, detune: 0.008,
+                    filter: .Low, cut: 3600.0, cut_end: 380.0, sweep: 0.5, decay: 1.9, gain: 0.42, pan: 0.5 - 0.3 * i.to_f32(), send: 0.4,
+                })
+            }
+            s.hit(0.62, Patch { hz: 105.0, hz_end: 38.0, bend: 0.04, decay: 1.0, gain: 1.0, drive: 1.0, send: 0.4 })
+        }
+        .AllPlaced => {
+            let before: [f32; 3] = [57.0, 62.0, 64.0]
+            let after: [f32; 4] = [50.0, 62.0, 66.0, 69.0]
+            for i in 0u64..3 {
+                s.hit(0.0, Patch { wave: AH, hz: note_hz(before[i]), detune: 0.005, attack: 0.12, sustain: 0.7, hold: 0.62, release: 0.5, gain: 0.24, pan: i.to_f32() * 0.6 - 0.6, send: 0.45 })
+            }
+            s.hit(0.0, bell(73.0, 0.8, 0.22))
+            for i in 0u64..4 {
+                s.hit(0.66, Patch { wave: AH, hz: note_hz(after[i]), detune: 0.005, attack: 0.09, decay: 3.2, gain: 0.3, pan: i.to_f32() * 0.4 - 0.6, send: 0.5 })
+                s.hit(0.66 + 0.075 * i.to_f32(), Patch { index: 1.0, pan: i.to_f32() * 0.4 - 0.6, ..bell(after[i] + 12.0, 1.8, 0.2) })
+            }
+            s.hit(0.66, Patch { hz: note_hz(38.0), hiss: 0.02, attack: 0.02, decay: 2.0, gain: 0.5, send: 0.2 })
+        }
+        _ => {
+            s.hit(0.0, Patch { hz: 170.0, hz_end: 45.0, bend: 0.03, decay: 0.6, gain: 1.1, drive: 2.0, send: 0.35 })
+            s.hit(0.0, Patch { source: .Metal, hz: 390.0, filter: .Band, cut: 2400.0, q: 0.7, decay: 0.5, gain: 0.7, send: 0.4 })
+            let chord: [f32; 4] = [50.0, 57.0, 62.0, 66.0]
+            for i in 0u64..4 {
+                s.hit(0.0, Patch { wave: BRASS, hz: note_hz(chord[i]), detune: 0.006, filter: .Low, cut: 5200.0, cut_end: 900.0, sweep: 0.35, attack: 0.004, decay: 1.7, gain: 0.34, pan: i.to_f32() * 0.4 - 0.6, send: 0.4 })
+            }
+        }
+    }
+}
