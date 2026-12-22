@@ -347,42 +347,45 @@ fn Gfx.fill(mut g: Gfx, a: Vv, b: Vv, c: Vv, mat: u32) {
     if max_x < 0.0 || min_x >= 480.0 || max_y < 0.0 || min_y >= 270.0 { return }
     g.tris_drawn += 1
     let inv = 1.0 / area
-    let e1x = pb.x - pa.x
-    let e1y = pb.y - pa.y
-    let e2x = pc.x - pa.x
-    let e2y = pc.y - pa.y
-    let slope: Slopes = Slopes { e1x: e1x * inv, e1y: e1y * inv, e2x: e2x * inv, e2y: e2y * inv }
+    let slope: Slopes = Slopes {
+        e1x: (pb.x - pa.x) * inv, e1y: (pb.y - pa.y) * inv, e2x: (pc.x - pa.x) * inv, e2y: (pc.y - pa.y) * inv,
+    }
     let z = slope.plane(pa.z, pb.z, pc.z)
-    let u = slope.fixed(pa.u, pb.u, pc.u)
-    let v = slope.fixed(pa.v, pb.v, pc.v)
-    let r = slope.fixed(pa.r, pb.r, pc.r)
-    let gr = slope.fixed(pa.g, pb.g, pc.g)
-    let bl = slope.fixed(pa.b, pb.b, pc.b)
+    let uvrg = slope.fixed([pa.u, pa.v, pa.r, pa.g], [pb.u, pb.v, pb.r, pb.g], [pc.u, pc.v, pc.r, pc.g])
+    let blue = slope.fixed([pa.b, 0.0, 0.0, 0.0], [pb.b, 0.0, 0.0, 0.0], [pc.b, 0.0, 0.0, 0.0])
+    let grow = std.simd.f32x4.to_i32(uvrg.dx)
+    let db = std.simd.f32x4.to_i32(blue.dx).lane(0)
+
+    let (top, mid, low) = by_height(pa, pb, pc)
+    let long = (low.x - top.x) / (low.y - top.y)
+    let upper = if mid.y > top.y { (mid.x - top.x) / (mid.y - top.y) } else { 0.0 }
+    let lower = if low.y > mid.y { (low.x - mid.x) / (low.y - mid.y) } else { 0.0 }
+    let bulges_right = top.x + (mid.y - top.y) * long < mid.x
+
     let y0 = std.f32.max(min_y, 0.0).to_u64()
     let y1 = std.f32.min(max_y, 270.0).to_u64()
     let page: u64 = (mat & 7).to_u64() << 16
     for y: u64 in y0..y1 {
         let fy = y.to_f32() + 0.5
-        let left: f32 = 480.0
-        let right: f32 = 0.0
-        edge(pa, pb, fy, mut left, mut right)
-        edge(pb, pc, fy, mut left, mut right)
-        edge(pc, pa, fy, mut left, mut right)
-        let x0 = std.f32.max((left - 0.5).ceil(), 0.0).to_u64()
-        let x1 = std.f32.min((right - 0.5).ceil(), 480.0)
-        if x1 > x0.to_f32() {
-            let n = x1.to_u64() - x0
-            let at = y * W + x0
+        let far_edge = top.x + (fy - top.y) * long
+        let near_edge = if fy < mid.y { top.x + (fy - top.y) * upper } else { mid.x + (fy - mid.y) * lower }
+        let (left, right) = if bulges_right { (far_edge, near_edge) } else { (near_edge, far_edge) }
+        let x0 = std.num.max((left - 0.5).ceil().to_i32(), 0)
+        let x1 = std.num.min((right - 0.5).ceil().to_i32(), 480)
+        if x1 > x0 {
+            let n = (x1 - x0).to_u64()
+            let at = y * W + x0.to_u64()
             let dx = x0.to_f32() + 0.5 - pa.x
             let dy = fy - pa.y
+            let from = std.simd.f32x4.to_i32(uvrg.reach(dx, dy))
             let span = Span {
                 z: pa.z + z.dx * dx + z.dy * dy,
                 dz: z.dx,
-                u: start(pa.u, u, dx, dy), du: u.dx.to_i32(),
-                v: start(pa.v, v, dx, dy), dv: v.dx.to_i32(),
-                r: start(pa.r, r, dx, dy), dr: r.dx.to_i32(),
-                g: start(pa.g, gr, dx, dy), dg: gr.dx.to_i32(),
-                b: start(pa.b, bl, dx, dy), db: bl.dx.to_i32(),
+                u: from.lane(0), du: grow.lane(0),
+                v: from.lane(1), dv: grow.lane(1),
+                r: from.lane(2), dr: grow.lane(2),
+                g: from.lane(3), dg: grow.lane(3),
+                b: std.simd.f32x4.to_i32(blue.reach(dx, dy)).lane(0), db,
             }
             let texels = g.tex[page..page + 65536]
             if mat & SUBTRACT == 0 {
@@ -394,11 +397,22 @@ fn Gfx.fill(mut g: Gfx, a: Vv, b: Vv, c: Vv, mat: u32) {
     }
 }
 
+@inline fn by_height(a: Vv, b: Vv, c: Vv) -> (Vv, Vv, Vv) {
+    let (a, b) = if b.y < a.y { (b, a) } else { (a, b) }
+    let (b, c) = if c.y < b.y { (c, b) } else { (b, c) }
+    let (a, b) = if b.y < a.y { (b, a) } else { (a, b) }
+    (a, b, c)
+}
+
 @derive(Copy)
 struct Slopes { e1x: f32, e1y: f32, e2x: f32, e2y: f32 }
 
 @derive(Copy)
 struct Plane { dx: f32, dy: f32 }
+
+/// Four values that vary across a triangle, in 16.16 fixed point once turned to integers.
+@derive(Copy)
+struct Planes { at: simd<f32, 4>, dx: simd<f32, 4>, dy: simd<f32, 4> }
 
 @inline fn Slopes.plane(s: Slopes, a: f32, b: f32, c: f32) -> Plane {
     let ab = b - a
@@ -406,18 +420,20 @@ struct Plane { dx: f32, dy: f32 }
     Plane { dx: ab * s.e2y - ac * s.e1y, dy: ac * s.e1x - ab * s.e2x }
 }
 
-@inline fn Slopes.fixed(s: Slopes, a: f32, b: f32, c: f32) -> Plane {
-    s.plane(a * 65536.0, b * 65536.0, c * 65536.0)
+@inline fn Slopes.fixed(s: Slopes, a: [f32; 4], b: [f32; 4], c: [f32; 4]) -> Planes {
+    let unit = std.simd.f32x4.splat(65536.0)
+    let at = std.simd.f32x4.from_array(a) * unit
+    let ab = std.simd.f32x4.from_array(b) * unit - at
+    let ac = std.simd.f32x4.from_array(c) * unit - at
+    Planes {
+        at,
+        dx: ab * std.simd.f32x4.splat(s.e2y) - ac * std.simd.f32x4.splat(s.e1y),
+        dy: ac * std.simd.f32x4.splat(s.e1x) - ab * std.simd.f32x4.splat(s.e2x),
+    }
 }
 
-@inline fn start(a: f32, p: Plane, dx: f32, dy: f32) -> i32 { (a * 65536.0 + p.dx * dx + p.dy * dy).to_i32() }
-
-@inline fn edge(p: Vv, q: Vv, y: f32, mut left: f32, mut right: f32) {
-    if (p.y <= y) != (q.y <= y) {
-        let x = p.x + (y - p.y) * (q.x - p.x) / (q.y - p.y)
-        left = std.f32.min(left, x)
-        right = std.f32.max(right, x)
-    }
+@inline fn Planes.reach(p: Planes, dx: f32, dy: f32) -> simd<f32, 4> {
+    p.at + p.dx * std.simd.f32x4.splat(dx) + p.dy * std.simd.f32x4.splat(dy)
 }
 
 @derive(Copy)
@@ -437,9 +453,7 @@ struct Span {
 }
 
 @inline @overflow(wrap)
-fn Span.texel(s: Span, texels: [u32]) -> u32 {
-    texels[(((s.v >> 8) & 0xff00) | ((s.u >> 16) & 0xff)).to_u64()]
-}
+fn texel_at(texels: [u32], u: i32, v: i32) -> u32 { texels[(((v >> 8) & 0xff00) | ((u >> 16) & 0xff)).to_u64()] }
 
 @inline @overflow(wrap)
 fn Span.advance(mut s: Span) {
@@ -458,11 +472,64 @@ fn lit(texel: u32, light: i32) -> u32 {
     std.num.min((texel & 255) * l >> 7, 255)
 }
 
+@inline @overflow(wrap)
+fn four(a: i32, d: i32) -> simd<i32, 4> { std.simd.i32x4.from_array([a, a + d, a + d * 2, a + d * 3]) }
+
+/// The same four lanes, seen as unsigned.
+@inline fn raw(v: simd<i32, 4>) -> simd<u32, 4> {
+    let a = v.to_array()
+    std.simd.u32x4.from_array([a[0].cast_unsigned(), a[1].cast_unsigned(), a[2].cast_unsigned(), a[3].cast_unsigned()])
+}
+
+@inline @overflow(wrap)
+fn lit4(texels: simd<u32, 4>, shift: u32, light: simd<i32, 4>) -> simd<u32, 4> {
+    let l = raw(std.simd.i32x4.clamp(light >> std.simd.i32x4.splat(16), 0, 255))
+    let c = (texels >> std.simd.u32x4.splat(shift)) & std.simd.u32x4.splat(255)
+    std.simd.u32x4.min((c * l) >> std.simd.u32x4.splat(7), std.simd.u32x4.splat(255))
+}
+
+/// Four pixels at a time, because most of a frame is drawn here. Hidden blocks cost one compare.
 @overflow(wrap)
 fn Span.opaque(move s: Span, mut fb: [u32], mut depth: [f32], texels: [u32]) {
-    for i: u64 in 0..fb.len() {
+    let blocks = fb.len() / 4
+    let z = std.simd.f32x4.from_array([s.z, s.z + s.dz, s.z + s.dz * 2.0, s.z + s.dz * 3.0])
+    let (r, g, b) = (four(s.r, s.dr), four(s.g, s.dg), four(s.b, s.db))
+    let dz = std.simd.f32x4.splat(s.dz * 4.0)
+    let (dr, dg, db) = (std.simd.i32x4.splat(s.dr * 4), std.simd.i32x4.splat(s.dg * 4), std.simd.i32x4.splat(s.db * 4))
+    for k: u64 in 0..blocks {
+        let i = k * 4
+        let was = std.simd.f32x4.load_slice(depth, i)
+        let near = z > was
+        if near.any() {
+            let (u, v) = (s.u, s.v)
+            let t = std.simd.u32x4.from_array([
+                texel_at(texels, u, v),
+                texel_at(texels, u + s.du, v + s.dv),
+                texel_at(texels, u + s.du * 2, v + s.dv * 2),
+                texel_at(texels, u + s.du * 3, v + s.dv * 3),
+            ])
+            let show = near & (t >= std.simd.u32x4.splat(1 << 24))
+            let c = std.simd.u32x4.splat(0xff000000)
+                | (lit4(t, 16, b) << std.simd.u32x4.splat(16))
+                | (lit4(t, 8, g) << std.simd.u32x4.splat(8))
+                | lit4(t, 0, r)
+            std.simd.f32x4.select(show, z, was).store_slice(mut depth, i)
+            std.simd.u32x4.select(show, c, std.simd.u32x4.load_slice(fb, i)).store_slice(mut fb, i)
+        }
+        z = z + dz
+        r = r + dr
+        g = g + dg
+        b = b + db
+        s.u += s.du * 4
+        s.v += s.dv * 4
+    }
+    s.z = z.lane(0)
+    s.r = r.lane(0)
+    s.g = g.lane(0)
+    s.b = b.lane(0)
+    for i: u64 in blocks * 4..fb.len() {
         if s.z > depth[i] {
-            let t = s.texel(texels)
+            let t = texel_at(texels, s.u, s.v)
             if t >> 24 != 0 {
                 depth[i] = s.z
                 fb[i] = 0xff000000 | (lit(t >> 16, s.b) << 16) | (lit(t >> 8, s.g) << 8) | lit(t, s.r)
@@ -476,7 +543,7 @@ fn Span.opaque(move s: Span, mut fb: [u32], mut depth: [f32], texels: [u32]) {
 fn Span.mixed(move s: Span, mut fb: [u32], depth: [f32], texels: [u32], how: u32) {
     for i: u64 in 0..fb.len() {
         if s.z > depth[i] {
-            let t = s.texel(texels)
+            let t = texel_at(texels, s.u, s.v)
             if t >> 24 != 0 {
                 let r = lit(t, s.r)
                 let g = lit(t >> 8, s.g)
