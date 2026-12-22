@@ -1,0 +1,193 @@
+namespace app
+
+@repr(C) @derive(Copy)
+pub struct Stage {
+    pub held: u32
+    pub input: sim.Input
+    pub bunny: cast.Pose
+    pub foxes: [cast.Pose; 16]
+    pub night: f32
+}
+
+/// Starts `mission` from the top.
+@export("app_mission") pub fn app_mission(mut a: App, mission: u32) {
+    a.game.load(mission)
+    a.kit.load(mut a.gfx, a.game.level)
+    a.stage.bunny = cast.bunny_pose(.Idle, 0.0)
+    for i: u64 in 0..16 { a.stage.foxes[i] = cast.fox_pose(.Idle, 0.0) }
+}
+
+@export("app_input") pub fn app_input(mut a: App, move_x: f32, move_y: f32, look_x: f32, look_y: f32, zoom: f32, held: u32) {
+    a.stage.input = sim.Input {
+        move_x, move_y, look_x, look_y, zoom, held,
+        hit: held & ~a.stage.held,
+        freed: a.stage.held & ~held,
+    }
+    a.stage.held = held
+}
+
+@export("app_frame") pub fn app_frame(mut a: App, dt: f32) {
+    a.game.nstings = 0
+    a.game.step(a.stage.input, dt)
+    if a.game.relight {
+        a.game.relight = false
+        a.kit.relight(mut a.gfx, a.game.level)
+    }
+    a.draw_world(dt)
+    a.gfx.finish()
+    hud.draw(mut a.gfx, a.game)
+}
+
+/// Four floats per sound: cue, gain, pan, pitch. Returns how many sounds this frame made.
+@export("app_sounds") pub fn app_sounds(a: App, mut out: [f32]) -> u32 {
+    let cam = a.game.cam
+    for i: u64 in 0..a.game.nstings.to_u64() {
+        let s = a.game.stings[i]
+        let d = s.at.sub(a.game.bunny.at)
+        let far = d.len()
+        out[i * 4] = s.cue.tag().to_f32()
+        out[i * 4 + 1] = s.gain / (1.0 + far * far * 0.018)
+        out[i * 4 + 2] = m.clamp(d.dot(cam.right) / (far + 3.0), -0.8, 0.8)
+        out[i * 4 + 3] = s.pitch
+    }
+    a.game.nstings
+}
+
+@export("app_mood") pub fn app_mood(a: App) -> u32 {
+    let mood: snd.Mood = match a.game.ending {
+        .Won => .Win,
+        .Caught => .Lose,
+        .Playing => match a.game.phase {
+            .Hidden => .Sneak,
+            .Caution => .Caution,
+            .Evade => .Evade,
+            .Alert => .Alert,
+        }
+    }
+    mood.tag().to_u32()
+}
+
+fn bunny_goal(b: sim.Bunny, time: f32) -> cast.Pose {
+    if b.busy() { return cast.bunny_pose(b.act, b.act_t) }
+    if !b.grounded { return cast.bunny_pose(.Leap, m.clamp01(b.air_t / b.air_len)) }
+    if b.drag >= 0 { return cast.bunny_pose(.Drag, b.stride) }
+    if b.charge > 0.0 { return cast.bunny_pose(.Crouch, time) }
+    if b.low { return if b.speed > 0.3 { cast.bunny_pose(.Sneak, b.stride) } else { cast.bunny_pose(.Crouch, time) } }
+    if b.speed > 2.6 { return cast.bunny_pose(.Run, b.stride) }
+    if b.speed > 0.35 { return cast.bunny_pose(.Walk, b.stride) }
+    cast.bunny_pose(.Idle, time)
+}
+
+fn App.light_on(a: App, p: m.V3) -> gfx.Light {
+    let l = a.game.level
+    let sum = l.light_at(p, m.ZERO)
+    let toward = l.to_moon.scale(0.3)
+    for i: u64 in 0..l.nlamps.to_u64() {
+        let lamp = l.lamps[i]
+        let d = lamp.at.sub(p)
+        let dist = d.len()
+        if lamp.on && dist < lamp.reach && l.clear(p, lamp.at) {
+            let fall = 1.0 - dist / lamp.reach
+            toward = toward.add(d.scale(2.0 * fall * fall / dist))
+        }
+    }
+    let torch: f32 = 0.0
+    for i: u64 in 0..a.game.nfoxes.to_u64() {
+        let f = a.game.foxes[i]
+        if f.at.flat_dist(p) > 0.5 && f.torch_on(l, p) {
+            torch = 0.8
+            toward = toward.add(f.eye().sub(p).norm())
+        }
+    }
+    let sum = sum.add(m.v3(torch, torch, torch * 0.85))
+    gfx.Light { ambient: sum.scale(0.62).add(m.v3(0.05, 0.06, 0.09)), key: sum.scale(0.85), to_key: toward.norm() }
+}
+
+fn App.draw_world(mut a: App, dt: f32) {
+    let b = a.game.bunny
+    a.gfx.cam = a.game.cam
+    a.stage.night = m.damp(a.stage.night, if b.goggles { 1.0 } else { 0.0 }, 14.0, dt)
+    let night = a.stage.night
+    a.gfx.look = gfx.Look {
+        fog: 0xff1c0f0a,
+        fog_near: 8.0,
+        fog_far: m.mix(34.0, 50.0, night),
+        night_vision: night,
+        red: m.clamp01(1.0 - b.hurt_t * 2.5) * 0.7,
+        fade: if a.game.ending == .Playing { 0.0 } else { m.clamp01(a.game.ending_t - 2.0) * 0.6 },
+        grain: a.gfx.look.grain,
+    }
+    a.gfx.clear(0xff1c0f0a)
+    a.gfx.nspots = 0
+    for i: u64 in 0..a.game.nfoxes.to_u64() {
+        let f = a.game.foxes[i]
+        if f.up() && f.at.flat_dist(a.game.cam.eye) < 24.0 {
+            let dir = m.heading(f.gaze()).add(m.v3(0.0, -0.12, 0.0)).norm()
+            a.gfx.spot(gfx.Spot {
+                at: f.at.add(m.v3(0.0, 1.3, 0.0)), dir, color: m.v3(1.5, 1.45, 1.2), reach: 9.0, cone: 0.9,
+            })
+        }
+    }
+    a.kit.draw(mut a.gfx, a.game.level, a.game.time)
+    a.draw_things()
+    a.draw_foxes(dt)
+
+    let goal = bunny_goal(b, a.game.time)
+    let quick = if b.busy() { 30.0f32 } else { 18.0 }
+    a.stage.bunny = a.stage.bunny.mix(goal, 1.0 - std.f32.exp(-quick * dt))
+    let near = a.game.cam.eye.sub(b.chest()).len()
+    if near > 0.75 {
+        let bones = cast.bunny_bones(a.stage.bunny, m.move_to(b.at).ry(b.yaw))
+        a.gfx.draw(a.bunny, bones, a.light_on(b.chest()))
+    }
+}
+
+fn App.draw_things(mut a: App) {
+    let time = a.game.time
+    for i: u64 in 0..a.game.nblooms.to_u64() {
+        let f = a.game.blooms[i]
+        if !f.taken {
+            let at = m.move_to(f.at).ry(time * 0.6)
+            a.kit.show(mut a.gfx, .Flower, at, f.color, a.light_on(f.at.add(m.v3(0.0, 0.5, 0.0))))
+        }
+    }
+    for i: u64 in 0..a.game.nvases.to_u64() {
+        let v = a.game.vases[i]
+        a.kit.show(mut a.gfx, .Vase, m.move_to(v.at), if v.full { v.color + 1 } else { 0 }, a.light_on(v.at.add(m.v3(0.0, 1.3, 0.0))))
+    }
+    for i: u64 in 0..a.game.npickups.to_u64() {
+        let p = a.game.pickups[i]
+        if !p.taken {
+            let at = m.move_to(p.at.add(m.v3(0.0, 0.35 + std.f32.sin(time * 2.5) * 0.06, 0.0))).ry(time * 2.0)
+            a.kit.show(mut a.gfx, if p.kind == .Sandwich { .Sandwich } else { .Pebble }, at, 0, gfx.FULL_LIGHT)
+        }
+    }
+    for i: u64 in 0..a.game.neyes.to_u64() {
+        let e = a.game.eyes[i]
+        let state: u32 = if e.blind > 0.0 { 0 } else if e.aware >= 1.0 { 3 } else if e.aware > 0.15 { 2 } else { 1 }
+        a.kit.show(mut a.gfx, .SpyCam, m.move_to(e.at).ry(e.gaze()).rx(0.5), state, a.light_on(e.at))
+    }
+    for i: u64 in 0..a.game.nlasers.to_u64() {
+        let z = a.game.lasers[i]
+        for end in [z.a, z.b] {
+            let foot = m.v3(end.x, 0.0, end.z)
+            a.kit.show(mut a.gfx, .Emitter, m.move_to(foot), 0, a.light_on(end))
+        }
+    }
+    a.kit.show(mut a.gfx, .Exit, m.move_to(a.game.exit), if a.game.exit_open { 1 } else { 0 }, a.light_on(a.game.exit.add(m.v3(0.0, 0.6, 0.0))))
+    for i: u64 in 0..a.game.shots.len() {
+        let s = a.game.shots[i]
+        if s.life > 0.0 { a.kit.show(mut a.gfx, .Pebble, m.move_to(s.at), 0, gfx.FULL_LIGHT) }
+    }
+}
+
+fn App.draw_foxes(mut a: App, dt: f32) {
+    for i: u64 in 0..a.game.nfoxes.to_u64() {
+        let f = a.game.foxes[i]
+        let cyclic = f.act == .Walk || f.act == .Run || f.act == .Dragged
+        let goal = cast.fox_pose(f.act, if cyclic { f.cycle } else { f.act_t })
+        a.stage.foxes[i] = a.stage.foxes[i].mix(goal, 1.0 - std.f32.exp(-16.0 * dt))
+        let bones = cast.fox_bones(a.stage.foxes[i], m.move_to(f.at).ry(f.yaw))
+        a.gfx.draw(a.fox, bones, a.light_on(f.at.add(m.v3(0.0, 1.0, 0.0))))
+    }
+}

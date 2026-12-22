@@ -1,0 +1,264 @@
+namespace sim
+
+pub const LEAP: u32 = 1
+pub const SNEAK: u32 = 2
+pub const ACT: u32 = 4
+pub const KICK: u32 = 8
+pub const AIM: u32 = 16
+pub const THUMP: u32 = 32
+pub const GOGGLES: u32 = 64
+pub const EAT: u32 = 128
+pub const CROUCH: u32 = 256
+
+@repr(C) @derive(Copy)
+pub struct Input {
+    pub move_x: f32
+    pub move_y: f32
+    pub look_x: f32
+    pub look_y: f32
+    pub zoom: f32
+    pub held: u32
+    pub hit: u32
+    pub freed: u32
+}
+
+pub const NO_INPUT: Input = Input { move_x: 0.0, move_y: 0.0, look_x: 0.0, look_y: 0.0, zoom: 0.0, held: 0, hit: 0, freed: 0 }
+
+@repr(C, u8) @derive(Copy, Eq)
+pub enum Phase { Hidden, Caution, Evade, Alert }
+
+@repr(C, u8) @derive(Copy, Eq)
+pub enum Ending { Playing, Won, Caught }
+
+@repr(C) @derive(Copy)
+pub struct Bunny {
+    pub at: m.V3
+    pub vel: m.V3
+    pub yaw: f32
+    pub grounded: bool
+    pub low: bool
+    pub crouch_latch: bool
+    pub goggles: bool
+    pub aiming: bool
+    pub charge: f32
+    pub life: f32
+    pub light: f32
+    pub noise: f32
+    pub stride: f32
+    pub speed: f32
+    pub act: cast.BunnyMove
+    pub act_t: f32
+    pub air_t: f32
+    pub air_len: f32
+    pub hurt_t: f32
+    pub hop_from: f32
+    pub drag: i32
+    pub sandwiches: u32
+    pub pebbles: u32
+    pub petal_gap: f32
+    pub carried: [bool; 5]
+}
+
+@repr(C, u8) @derive(Copy, Eq)
+pub enum Mind { Patrol, Curious, Investigate, Search, Startled, Radio, Chase, Asleep, Waking }
+
+@repr(C) @derive(Copy)
+pub struct Fox {
+    pub at: m.V3
+    pub yaw: f32
+    pub mind: Mind
+    pub t: f32
+    pub aware: f32
+    pub sees: bool
+    pub goal: m.V3
+    pub step_to: m.V3
+    pub plan_t: f32
+    pub route: [m.V3; 8]
+    pub stops: u32
+    pub stop: u32
+    pub rest: f32
+    pub act: cast.FoxMove
+    pub act_t: f32
+    pub cycle: f32
+    pub speed: f32
+    pub reload: f32
+    pub trail: i32
+    pub post_yaw: f32
+    pub shown: m.V3
+    pub nap: f32
+    pub found: bool
+    pub look: f32
+}
+
+@repr(C) @derive(Copy)
+pub struct Bloom { pub at: m.V3, pub color: u32, pub taken: bool }
+
+@repr(C) @derive(Copy)
+pub struct Vase { pub at: m.V3, pub color: u32, pub full: bool }
+
+@repr(C, u8) @derive(Copy, Eq)
+pub enum Treat { Sandwich, Pebbles }
+
+@repr(C) @derive(Copy)
+pub struct Pickup { pub at: m.V3, pub kind: Treat, pub taken: bool }
+
+@repr(C) @derive(Copy)
+pub struct Eye {
+    pub at: m.V3
+    pub yaw: f32
+    pub swing: f32
+    pub now: f32
+    pub aware: f32
+    pub t: f32
+    pub blind: f32
+}
+
+/// `period` 0 keeps the beam on; otherwise it is on for the first 60% of each period.
+@repr(C) @derive(Copy)
+pub struct Laser { pub a: m.V3, pub b: m.V3, pub period: f32, pub offset: f32, pub tripped: f32 }
+
+@repr(C, u8) @derive(Copy, Eq)
+pub enum Shot { Pebble, Dart }
+
+@repr(C) @derive(Copy)
+pub struct Flying { pub kind: Shot, pub at: m.V3, pub vel: m.V3, pub life: f32 }
+
+@repr(C, u8) @derive(Copy, Eq)
+pub enum Speck { Dust, Petal, Spark, Glass, Star, Ring }
+
+@repr(C) @derive(Copy)
+pub struct Bit { pub kind: Speck, pub at: m.V3, pub vel: m.V3, pub age: f32, pub span: f32, pub color: u32 }
+
+@repr(C) @derive(Copy)
+pub struct Petal { pub at: m.V3, pub age: f32, pub color: u32 }
+
+@repr(C) @derive(Copy)
+pub struct Sting { pub cue: snd.Cue, pub at: m.V3, pub gain: f32, pub pitch: f32 }
+
+@repr(C) @derive(Copy)
+pub struct Tally { pub time: f32, pub alerts: u32, pub kicks: u32, pub hits: u32, pub sandwiches: u32 }
+
+@repr(C) @derive(Copy)
+pub struct Game {
+    pub mission: u32
+    pub level: lv.Level
+    pub bunny: Bunny
+    pub foxes: [Fox; 16]
+    pub nfoxes: u32
+    pub blooms: [Bloom; 8]
+    pub nblooms: u32
+    pub vases: [Vase; 8]
+    pub nvases: u32
+    pub pickups: [Pickup; 8]
+    pub npickups: u32
+    pub eyes: [Eye; 8]
+    pub neyes: u32
+    pub lasers: [Laser; 16]
+    pub nlasers: u32
+    pub shots: [Flying; 16]
+    pub bits: [Bit; 96]
+    pub next_bit: u32
+    pub petals: [Petal; 48]
+    pub npetals: u32
+    pub stings: [Sting; 32]
+    pub nstings: u32
+    pub exit: m.V3
+    pub exit_open: bool
+    pub phase: Phase
+    pub phase_t: f32
+    pub last_seen: m.V3
+    pub seen_t: f32
+    pub any_sees: bool
+    pub ending: Ending
+    pub ending_t: f32
+    pub cam_yaw: f32
+    pub cam_pitch: f32
+    pub cam_dist: f32
+    pub cam_pull: f32
+    pub cam: gfx.Cam
+    pub shake: f32
+    pub slow: f32
+    pub time: f32
+    pub par: f32
+    pub tally: Tally
+    pub relight: bool
+    pub broken: m.V3
+    pub rng: m.Rng
+    pub stuff: [u8; 4096]
+    pub reach: [u16; 4096]
+    pub queue: [u16; 4096]
+}
+
+const BUNNY0: Bunny = Bunny {
+    at: m.ZERO, vel: m.ZERO, yaw: 0.0,
+    grounded: true, low: false, crouch_latch: false, goggles: false, aiming: false,
+    charge: 0.0, life: 100.0, light: 0.0, noise: 0.0, stride: 0.0, speed: 0.0,
+    act: .Idle, act_t: 0.0, air_t: 0.0, air_len: 1.0, hurt_t: 9.0, hop_from: 0.0,
+    drag: -1, sandwiches: 0, pebbles: 4, petal_gap: 0.0, carried: [false; 5],
+}
+
+pub const FOX0: Fox = Fox {
+    at: m.ZERO, yaw: 0.0, mind: .Patrol, t: 0.0, aware: 0.0, sees: false,
+    goal: m.ZERO, step_to: m.ZERO, plan_t: 0.0,
+    route: [m.ZERO; 8], stops: 0, stop: 0, rest: 0.0,
+    act: .Idle, act_t: 0.0, cycle: 0.0, speed: 0.0, reload: 0.0,
+    trail: -1, post_yaw: 0.0, shown: m.ZERO, nap: 0.0, found: false, look: 0.0,
+}
+
+const BLOOM0: Bloom = Bloom { at: m.ZERO, color: 0, taken: true }
+const VASE0: Vase = Vase { at: m.ZERO, color: 0, full: false }
+const PICKUP0: Pickup = Pickup { at: m.ZERO, kind: .Sandwich, taken: true }
+const EYE0: Eye = Eye { at: m.ZERO, yaw: 0.0, swing: 0.0, now: 0.0, aware: 0.0, t: 0.0, blind: 0.0 }
+const LASER0: Laser = Laser { a: m.ZERO, b: m.ZERO, period: 0.0, offset: 0.0, tripped: 0.0 }
+const SHOT0: Flying = Flying { kind: .Pebble, at: m.ZERO, vel: m.ZERO, life: 0.0 }
+const BIT0: Bit = Bit { kind: .Dust, at: m.ZERO, vel: m.ZERO, age: 1.0, span: 0.0, color: 0 }
+const PETAL0: Petal = Petal { at: m.ZERO, age: 999.0, color: 0 }
+const STING0: Sting = Sting { cue: .MenuMove, at: m.ZERO, gain: 0.0, pitch: 1.0 }
+const TALLY0: Tally = Tally { time: 0.0, alerts: 0, kicks: 0, hits: 0, sandwiches: 0 }
+
+pub const BLANK: Game = Game {
+    mission: 0,
+    level: lv.EMPTY,
+    bunny: BUNNY0,
+    foxes: [FOX0; 16], nfoxes: 0,
+    blooms: [BLOOM0; 8], nblooms: 0,
+    vases: [VASE0; 8], nvases: 0,
+    pickups: [PICKUP0; 8], npickups: 0,
+    eyes: [EYE0; 8], neyes: 0,
+    lasers: [LASER0; 16], nlasers: 0,
+    shots: [SHOT0; 16],
+    bits: [BIT0; 96], next_bit: 0,
+    petals: [PETAL0; 48], npetals: 0,
+    stings: [STING0; 32], nstings: 0,
+    exit: m.ZERO, exit_open: false,
+    phase: .Hidden, phase_t: 0.0,
+    last_seen: m.ZERO, seen_t: 0.0, any_sees: false,
+    ending: .Playing, ending_t: 0.0,
+    cam_yaw: 0.0, cam_pitch: 0.42, cam_dist: 4.2, cam_pull: 4.2, cam: gfx.CAM0,
+    shake: 0.0, slow: 0.0, time: 0.0, par: 120.0,
+    tally: TALLY0,
+    relight: false, broken: m.ZERO,
+    rng: m.Rng { s: 7 },
+    stuff: [0; 4096], reach: [0; 4096], queue: [0; 4096],
+}
+
+pub fn Game.say(mut g: Game, cue: snd.Cue, at: m.V3, gain: f32) {
+    if g.nstings < 32 {
+        let pitch = g.rng.span(0.94, 1.06)
+        g.stings[g.nstings.to_u64()] = Sting { cue, at, gain, pitch }
+        g.nstings += 1
+    }
+}
+
+pub fn Game.emit(mut g: Game, bit: Bit) {
+    g.bits[g.next_bit.to_u64()] = bit
+    g.next_bit = (g.next_bit + 1) % 96
+}
+
+pub fn Game.burst(mut g: Game, kind: Speck, at: m.V3, count: u64, force: f32, color: u32) {
+    for _: u64 in 0..count {
+        let vel = m.v3(g.rng.span(-1.0, 1.0), g.rng.span(0.2, 1.2), g.rng.span(-1.0, 1.0)).scale(force)
+        let span = g.rng.span(0.3, 0.8)
+        g.emit(Bit { kind, at, vel, age: 0.0, span, color })
+    }
+}

@@ -1,6 +1,6 @@
 namespace snd
 
-@repr(C, u32) @derive(Copy, Eq)
+@repr(C, u32) @derive(Copy, Eq, std.EnumTag)
 pub enum Cue {
     StepGrass, StepGravel, StepTile, StepCarpet, StepWater, FoxStep,
     Leap, Land, Thump, KickHit, KickMiss, Body, Snore, Drag,
@@ -14,5 +14,5 @@ pub enum Cue {
     MenuMove, MenuPick, Rank,
 }
 
-@repr(C, u32) @derive(Copy, Eq)
+@repr(C, u32) @derive(Copy, Eq, std.EnumTag)
 pub enum Mood { Silent, Title, Sneak, Caution, Evade, Alert, Win, Lose }

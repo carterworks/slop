@@ -1,0 +1,353 @@
+namespace sim
+
+const WALK: f32 = 1.35
+const HURRY: f32 = 2.3
+const SPRINT: f32 = 4.5
+const TORCH_REACH: f32 = 8.0
+const TORCH_HALF: f32 = 0.36
+
+pub fn Fox.up(f: Fox) -> bool { f.mind != .Asleep && f.mind != .Waking }
+pub fn Fox.eye(f: Fox) -> m.V3 { f.at.add(m.v3(0.0, 1.6, 0.0)) }
+pub fn Fox.gaze(f: Fox) -> f32 { f.yaw + f.look }
+
+fn Fox.start(mut f: Fox, act: cast.FoxMove) {
+    if f.act != act {
+        f.act = act
+        f.act_t = 0.0
+    }
+}
+
+fn Fox.think(mut f: Fox, mind: Mind) {
+    f.mind = mind
+    f.t = 0.0
+}
+
+pub fn off_axis(from: m.V3, yaw: f32, to: m.V3) -> f32 { m.wrap_angle(m.yaw_of(to.sub(from)) - yaw).abs() }
+
+pub fn Fox.torch_on(f: Fox, l: lv.Level, p: m.V3) -> bool {
+    let d = f.at.flat_dist(p)
+    f.up() && d < TORCH_REACH && off_axis(f.at, f.gaze(), p) < TORCH_HALF && l.clear(f.at.add(m.v3(0.0, 1.2, 0.0)), p)
+}
+
+/// How exposed the bunny is to a watcher, from 0 unseen to about 1.3 in the open.
+pub fn Game.exposure(g: Game, eye: m.V3, dist: f32) -> f32 {
+    let b = g.bunny
+    let cell = g.level.cell_at(b.at)
+    if b.low && (cell == .Tall || cell == .Burrow) && dist > 1.5 { return 0.0 }
+    let head = b.at.add(m.v3(0.0, b.height(), 0.0))
+    let part = (if g.level.clear(eye, head) { 0.5f32 } else { 0.0 }) + if g.level.clear(eye, b.chest()) { 0.5 } else { 0.0 }
+    if part == 0.0 { return 0.0 }
+    let lit = m.smooth((b.light - 0.16) / 0.6)
+    let close = 0.55 * m.clamp01(1.0 - dist / 3.6)
+    let stir = if !b.grounded { 1.2f32 } else if b.low { if b.speed > 0.4 { 0.7 } else { 0.5 } } else if b.speed > 2.5 { 1.3 } else { 0.85 }
+    part * std.f32.max(lit, close) * stir
+}
+
+fn Game.sight(g: Game, f: Fox) -> f32 {
+    let d = f.at.flat_dist(g.bunny.at)
+    let range = if g.phase == .Hidden { 15.0f32 } else { 18.0 }
+    let half = if d < 2.5 { 1.35f32 } else { 0.92 }
+    if d > range || g.ending == .Won || off_axis(f.at, f.gaze(), g.bunny.at) > half { return 0.0 }
+    let sharp = if g.phase == .Hidden { 1.0f32 } else if g.phase == .Caution { 1.35 } else { 3.0 }
+    g.exposure(f.eye(), d) * m.mix(3.6, 0.5, d / range) * sharp
+}
+
+pub fn Game.enter(mut g: Game, phase: Phase) {
+    if phase == .Alert && g.phase != .Alert { g.tally.alerts += 1 }
+    g.phase = phase
+    g.phase_t = 0.0
+}
+
+/// Every fox on its feet comes running.
+pub fn Game.alarm(mut g: Game) {
+    g.last_seen = g.bunny.at
+    g.seen_t = 0.0
+    if g.phase == .Alert { return }
+    g.enter(.Alert)
+    for i: u64 in 0..g.nfoxes.to_u64() {
+        let f = g.foxes[i]
+        if f.up() {
+            f.think(.Chase)
+            f.goal = g.last_seen
+            f.plan_t = 0.0
+            f.reload = g.rng.span(0.4, 1.0)
+            g.foxes[i] = f
+        }
+    }
+}
+
+fn Game.spot(mut g: Game, i: u64) {
+    g.last_seen = g.bunny.at
+    g.foxes[i].aware = 1.0
+    if g.phase == .Alert || g.phase == .Evade {
+        g.foxes[i].think(.Chase)
+        g.alarm()
+        return
+    }
+    g.foxes[i].think(.Startled)
+    g.foxes[i].start(.Startle)
+    g.foxes[i].shown = g.bunny.at
+    g.say(.Spotted, g.bunny.at, 1.0)
+    g.slow = 0.4
+}
+
+fn Game.walk(mut g: Game, mut f: Fox, goal: m.V3, speed: f32, dt: f32) -> bool {
+    f.plan_t -= dt
+    if f.at.flat_dist(goal) < 0.45 {
+        f.speed = m.damp(f.speed, 0.0, 10.0, dt)
+        return true
+    }
+    if f.plan_t <= 0.0 || f.at.flat_dist(f.step_to) < 0.35 {
+        f.step_to = g.next_step(f.at, goal)
+        f.plan_t = 0.45
+        if f.step_to.flat_dist(f.at) < 0.05 { return true }
+    }
+    let to = f.step_to.sub(f.at)
+    let face = m.yaw_of(to)
+    f.yaw = m.damp_angle(f.yaw, face, if speed > 3.0 { 9.0 } else { 5.0 }, dt)
+    let facing = m.clamp01(1.3 - off_axis(f.at, f.yaw, f.step_to))
+    f.speed = m.damp(f.speed, speed * facing, 7.0, dt)
+    let go = m.v3(to.x, 0.0, to.z).norm().scale(std.f32.min(f.speed * dt, f.at.flat_dist(f.step_to)))
+    let x = f.at.add(m.v3(go.x, 0.0, 0.0))
+    if g.tall_at(x) <= 0.0 { f.at = x }
+    let z = f.at.add(m.v3(0.0, 0.0, go.z))
+    if g.tall_at(z) <= 0.0 { f.at = z }
+    f.look = m.damp(f.look, 0.0, 5.0, dt)
+    f.start(if speed > 3.0 { .Run } else { .Walk })
+    let was = f.cycle
+    f.cycle += f.speed * dt / (if speed > 3.0 { 2.6 } else { 1.5 })
+    if (f.cycle * 2.0).floor() != (was * 2.0).floor() {
+        g.say(.FoxStep, f.at, 0.35 + 0.4 * g.level.cell_at(f.at).loudness())
+    }
+    if f.cycle > 1000.0 { f.cycle -= 1000.0 }
+    false
+}
+
+fn Game.halt(mut f: Fox, dt: f32) { f.speed = m.damp(f.speed, 0.0, 10.0, dt) }
+
+fn Fox.turn_to(mut f: Fox, p: m.V3, rate: f32, dt: f32) {
+    f.yaw = m.damp_angle(f.yaw, m.yaw_of(p.sub(f.at)), rate, dt)
+    f.look = m.damp(f.look, 0.0, 6.0, dt)
+}
+
+pub fn Game.step_fox(mut g: Game, i: u64, dt: f32) {
+    let f = g.foxes[i]
+    f.t += dt
+    f.act_t += dt
+    if !f.up() {
+        g.step_sleeper(i, mut f, dt)
+        g.foxes[i] = f
+        return
+    }
+    let rate = g.sight(f)
+    f.sees = rate > 0.12
+    if f.sees { f.shown = g.bunny.at }
+    let calm = f.mind == .Patrol || f.mind == .Curious || f.mind == .Investigate || f.mind == .Search
+    if calm {
+        f.aware = m.clamp01(f.aware + (if rate > 0.02 { rate } else { -0.25 }) * dt)
+        g.foxes[i] = f
+        if f.aware >= 1.0 {
+            g.spot(i)
+            return
+        }
+        if f.aware > 0.35 && f.mind == .Patrol {
+            g.make_curious(i, g.bunny.at)
+            return
+        }
+        g.notice(i)
+        f = g.foxes[i]
+    }
+    match f.mind {
+        .Patrol => g.patrol(mut f, dt),
+        .Curious => {
+            Game.halt(mut f, dt)
+            f.start(.Idle)
+            f.turn_to(f.goal, 5.0, dt)
+            if f.t > 1.3 { f.think(.Investigate) }
+        }
+        .Investigate => {
+            let speed = if f.trail >= 0 { HURRY } else { 1.7f32 }
+            if g.walk(mut f, f.goal, speed, dt) || f.t > 14.0 {
+                if !g.follow_trail(mut f) { f.think(.Search) }
+            }
+        }
+        .Search => {
+            Game.halt(mut f, dt)
+            f.start(.Look)
+            f.look = std.f32.sin(f.t * 1.9) * 0.9
+            if f.t > 3.6 { g.give_up(mut f) }
+        }
+        .Startled => {
+            Game.halt(mut f, dt)
+            f.turn_to(g.bunny.at, 10.0, dt)
+            if f.t > 0.6 {
+                f.think(.Radio)
+                f.start(.Radio)
+                g.say(.FoxRadio, f.at, 1.0)
+            }
+        }
+        .Radio => {
+            f.turn_to(g.bunny.at, 5.0, dt)
+            if f.t > 1.5 {
+                g.foxes[i] = f
+                g.say(.FoxHey, f.at, 1.0)
+                g.alarm()
+                return
+            }
+        }
+        .Chase => g.chase(mut f, dt),
+        _ => {}
+    }
+    for j: u64 in 0..g.nfoxes.to_u64() {
+        let o = g.foxes[j]
+        let gap = f.at.flat_dist(o.at)
+        if j != i && o.up() && gap < 0.75 && gap > 0.01 {
+            let away = f.at.add(f.at.sub(o.at).norm().scale((0.75 - gap) * 0.5))
+            if g.tall_at(away) <= 0.0 { f.at = away }
+        }
+    }
+    g.foxes[i] = f
+}
+
+fn Game.step_sleeper(mut g: Game, i: u64, mut f: Fox, dt: f32) {
+    f.speed = 0.0
+    if f.mind == .Waking {
+        if f.act_t > 1.4 {
+            f.think(.Search)
+            f.aware = 0.0
+            g.say(.FoxHuh, f.at, 0.9)
+            if g.phase == .Hidden { g.enter(.Caution) }
+        }
+        return
+    }
+    let held = g.bunny.drag == i.to_i32()
+    if f.act == .Kicked && f.act_t > 0.9 { f.start(.Asleep) }
+    if f.act == .Asleep && (f.act_t / 2.6).floor() != ((f.act_t - dt) / 2.6).floor() { g.say(.Snore, f.at, 0.45) }
+    f.nap -= dt
+    if f.nap <= 0.0 && !held {
+        f.think(.Waking)
+        f.start(.Wake)
+        g.say(.FoxYawn, f.at, 0.8)
+    }
+}
+
+/// Things that make a fox curious besides the bunny itself: sleeping friends and dropped petals.
+fn Game.notice(mut g: Game, i: u64) {
+    let f = g.foxes[i]
+    for j: u64 in 0..g.nfoxes.to_u64() {
+        let o = g.foxes[j]
+        if o.mind == .Asleep && o.act == .Asleep {
+            let d = f.at.flat_dist(o.at)
+            if d < 1.3 {
+                g.foxes[j].nap = std.f32.min(o.nap, 0.0)
+            } else if !o.found && d < 9.0 && off_axis(f.at, f.gaze(), o.at) < 0.8 && g.plain_to_see(f, o.at, d) {
+                g.foxes[j].found = true
+                f.think(.Investigate)
+                f.goal = o.at
+                f.trail = -1
+                f.plan_t = 0.0
+                g.foxes[i] = f
+                g.say(.FoxHey, f.at, 0.9)
+                if g.phase == .Hidden { g.enter(.Caution) }
+                return
+            }
+        }
+    }
+    if f.mind != .Patrol { return }
+    let first = if g.npetals > 48 { g.npetals - 48 } else { 0 }
+    for s: u32 in first..g.npetals {
+        let p = g.petals[(s % 48).to_u64()]
+        let d = f.at.flat_dist(p.at)
+        if p.age < 40.0 && s.to_i32() > f.trail && d < 5.0 && off_axis(f.at, f.gaze(), p.at) < 0.7 && g.plain_to_see(f, p.at, d) {
+            g.make_curious(i, p.at)
+            g.foxes[i].trail = s.to_i32()
+            return
+        }
+    }
+}
+
+fn Game.plain_to_see(g: Game, f: Fox, p: m.V3, dist: f32) -> bool {
+    let up = p.add(m.v3(0.0, 0.25, 0.0))
+    if g.level.cell_at(p) == .Tall && dist > 1.6 { return false }
+    if !g.level.clear(f.eye(), up) { return false }
+    dist < 2.5 || f.torch_on(g.level, up) || lv.luma(g.level.light_at(up, m.UP)) > 0.38
+}
+
+fn Game.follow_trail(g: Game, mut f: Fox) -> bool {
+    if f.trail < 0 { return false }
+    for s: u32 in f.trail.to_u32() + 1..g.npetals {
+        let p = g.petals[(s % 48).to_u64()]
+        if g.npetals - s <= 48 && p.age < 40.0 && p.at.flat_dist(f.at) < 6.0 {
+            f.trail = s.to_i32()
+            f.goal = p.at
+            f.t = 0.0
+            f.plan_t = 0.0
+            return true
+        }
+    }
+    false
+}
+
+fn Game.patrol(mut g: Game, mut f: Fox, dt: f32) {
+    if f.stops == 0 { return }
+    let brisk = if g.phase == .Caution { HURRY } else { WALK }
+    if f.rest > 0.0 || f.stops == 1 && f.at.flat_dist(f.route[0]) < 0.5 {
+        f.rest -= dt
+        Game.halt(mut f, dt)
+        f.start(.Look)
+        if f.stops == 1 { f.yaw = m.damp_angle(f.yaw, f.post_yaw, 3.0, dt) }
+        f.look = std.f32.sin(f.act_t * 1.1) * 0.75
+        return
+    }
+    if g.walk(mut f, f.route[f.stop.to_u64()], brisk, dt) {
+        f.stop = (f.stop + 1) % f.stops
+        f.rest = g.rng.span(1.4, 3.2)
+    }
+}
+
+fn Game.give_up(mut g: Game, mut f: Fox) {
+    f.plan_t = 0.0
+    if g.phase == .Evade || g.phase == .Alert {
+        f.think(.Investigate)
+        let a = g.rng.span(0.0, std.f32.TAU)
+        f.goal = g.last_seen.add(m.heading(a).scale(g.rng.span(2.0, 9.0)))
+    } else {
+        f.think(.Patrol)
+        f.rest = 0.0
+        if g.phase == .Hidden { g.say(.AllClear, f.at, 0.4) }
+    }
+}
+
+fn Game.chase(mut g: Game, mut f: Fox, dt: f32) {
+    let b = g.bunny
+    if g.phase != .Alert {
+        g.give_up(mut f)
+        return
+    }
+    f.reload -= dt
+    let d = f.at.flat_dist(b.at)
+    if f.sees && g.ending == .Playing {
+        g.last_seen = b.at
+        g.any_sees = true
+        if d < 8.0 {
+            Game.halt(mut f, dt)
+            f.turn_to(b.at, 8.0, dt)
+            if f.act != .Aim && f.act != .Shoot { f.start(.Aim) }
+            if f.act == .Shoot && f.act_t > 0.3 { f.start(.Aim) }
+            if f.act == .Aim && f.act_t > 0.55 && f.reload <= 0.0 && off_axis(f.at, f.yaw, b.at) < 0.2 {
+                f.start(.Shoot)
+                f.reload = g.rng.span(0.9, 1.5)
+                let from = f.at.add(m.v3(0.0, 1.25, 0.0)).add(m.heading(f.yaw).scale(0.7))
+                let lead = b.chest().add(b.vel.scale(d / 15.0 * 0.55))
+                let sway = m.v3(g.rng.span(-0.3, 0.3), g.rng.span(-0.1, 0.2), g.rng.span(-0.3, 0.3))
+                g.launch(Flying { kind: .Dart, at: from, vel: lead.add(sway).sub(from).norm().scale(15.0), life: 1.6 })
+                g.say(.Dart, f.at, 0.9)
+            }
+            return
+        }
+    }
+    if g.walk(mut f, g.last_seen, SPRINT, dt) {
+        f.start(.Look)
+        f.look = std.f32.sin(f.t * 3.0) * 1.0
+    }
+}

@@ -4,7 +4,8 @@ import { boot, W, H } from "../web/blood.js"
 
 const usage = `node tools/shot.mjs view MODEL ANIM OUT.png [t=0.3] [yaw=0.6] [pitch=0.2] [dist=4] [height=0.6] [flags=0]
 node tools/shot.mjs turn MODEL ANIM OUT.png [...]     eight angles
-node tools/shot.mjs strip MODEL ANIM OUT.png [span=1] eight moments`
+node tools/shot.mjs strip MODEL ANIM OUT.png [span=1] eight moments
+node tools/shot.mjs play MISSION SCRIPT OUT.png       a frame after each "keys seconds" step, such as "w 1, w+shift 2, e .1"`
 
 export const wasm = new URL("../web/bunny.wasm", import.meta.url)
 
@@ -46,7 +47,36 @@ export function png(path, tiles, columns = 1) {
   ]))
 }
 
-if (import.meta.main) {
+const keys = { space: 1, shift: 2, e: 4, f: 8, aim: 16, q: 32, v: 64, r: 128, c: 256 }
+
+/// `turn:0.5` turns the camera by that many radians over the step.
+export function perform(game, script, each) {
+  for (const step of script.split(",").map((s) => s.trim()).filter(Boolean)) {
+    const [combo, seconds = "0.1"] = step.split(/\s+/)
+    const down = combo.split("+")
+    const frames = Math.max(1, Math.round(Number(seconds) * 60))
+    const amount = (name) => Number(down.find((k) => k.startsWith(`${name}:`))?.slice(name.length + 1) ?? 0) / frames
+    const held = down.reduce((bits, k) => bits | (keys[k] ?? 0), 0)
+    const x = down.includes("d") - down.includes("a")
+    const y = down.includes("w") - down.includes("s")
+    for (let i = 0; i < frames; i++) {
+      game.blood.app_input(game.app, x, y, amount("turn"), amount("tilt"), 0, held)
+      game.blood.app_frame(game.app, 1 / 60)
+    }
+    each?.(step)
+  }
+}
+
+if (import.meta.main && process.argv[2] === "play") {
+  const [, , , mission, script, out] = process.argv
+  const game = open()
+  const shots = []
+  game.blood.app_mission(game.app, Number(mission))
+  const start = performance.now()
+  perform(game, script, () => shots.push(game.pixels().slice()))
+  console.log(`${(performance.now() - start).toFixed(0)} ms`)
+  png(out, shots, Math.min(shots.length, 3))
+} else if (import.meta.main) {
   const [mode, model, anim = "0", out, ...rest] = process.argv.slice(2)
   const game = open()
   const items = game.shelf()

@@ -1,0 +1,144 @@
+namespace sim
+
+const RED: u32 = 0
+const YELLOW: u32 = 1
+const BLUE: u32 = 2
+const WHITE: u32 = 3
+const VIOLET: u32 = 4
+
+pub const MISSIONS: u32 = 1
+
+const WARM: m.V3 = m.V3 { x: 1.9, y: 1.35, z: 0.7 }
+const COOL: m.V3 = m.V3 { x: 1.0, y: 1.5, z: 1.7 }
+
+fn spot_at(x: f32, z: f32) -> m.V3 { m.v3(x + 0.5, 0.0, z + 0.5) }
+
+fn Game.fill(mut g: Game, at: m.V3, height: f32) {
+    g.stuff[slot(at.x.floor().to_i32(), at.z.floor().to_i32())] = (height * 10.0).to_u8()
+}
+
+fn Game.spawn(mut g: Game, x: f32, z: f32, yaw: f32) {
+    g.bunny.at = spot_at(x, z)
+    g.bunny.yaw = yaw
+    g.cam_yaw = yaw
+}
+
+fn Game.goal(mut g: Game, x: f32, z: f32) { g.exit = spot_at(x, z) }
+
+/// One stop makes a sentry facing `yaw`; more make a loop.
+fn Game.fox(mut g: Game, stops: [(f32, f32)], yaw: f32) {
+    let f = Fox { yaw, post_yaw: yaw, ..FOX0 }
+    for i: u64 in 0..stops.len() {
+        let (x, z) = stops[i]
+        f.route[i] = spot_at(x, z)
+    }
+    f.stops = stops.len().to_u32()
+    f.at = f.route[0]
+    f.step_to = f.at
+    g.foxes[g.nfoxes.to_u64()] = f
+    g.nfoxes += 1
+}
+
+fn Game.flower(mut g: Game, x: f32, z: f32, color: u32) {
+    g.blooms[g.nblooms.to_u64()] = Bloom { at: spot_at(x, z), color, taken: false }
+    g.nblooms += 1
+}
+
+fn Game.vase(mut g: Game, x: f32, z: f32, color: u32) {
+    g.vases[g.nvases.to_u64()] = Vase { at: spot_at(x, z), color, full: false }
+    g.nvases += 1
+    g.fill(spot_at(x, z), 1.0)
+}
+
+fn Game.treat(mut g: Game, x: f32, z: f32, kind: Treat) {
+    g.pickups[g.npickups.to_u64()] = Pickup { at: spot_at(x, z), kind, taken: false }
+    g.npickups += 1
+}
+
+fn Game.lamp(mut g: Game, x: f32, z: f32, kind: lv.LampKind, yaw: f32) {
+    let up = match kind {
+        .Post => 2.5f32,
+        .Wall => 2.1,
+        .Hanging => 2.6,
+        .Flood => 2.9,
+    }
+    let reach = match kind {
+        .Post => 7.0f32,
+        .Wall => 5.5,
+        .Hanging => 6.0,
+        .Flood => 9.0,
+    }
+    let color = if kind == .Flood { COOL } else { WARM }
+    let out = if kind == .Wall { m.heading(yaw).scale(0.0) } else { m.ZERO }
+    g.level.add_lamp(lv.Lamp { at: spot_at(x, z).add(out).add(m.v3(0.0, up, 0.0)), color, reach, on: true, kind, yaw })
+}
+
+fn Game.prop(mut g: Game, x: f32, z: f32, kind: lv.PropKind, yaw: f32) {
+    let at = spot_at(x, z)
+    g.level.add_prop(kind, at, yaw)
+    let high = match kind {
+        .Tree | .Column | .Statue | .Topiary => 2.2f32,
+        .Fountain => 1.2,
+        .Bench | .Barrow | .Urn => 0.8,
+        .Gnome => 0.6,
+        .Painting => 0.0,
+    }
+    if high > 0.0 { g.fill(at, high) }
+}
+
+fn Game.eye(mut g: Game, x: f32, z: f32, yaw: f32, swing: f32) {
+    let at = spot_at(x, z).add(m.v3(0.0, 2.5, 0.0))
+    g.eyes[g.neyes.to_u64()] = Eye { at, yaw, swing, ..EYE0 }
+    g.neyes += 1
+}
+
+fn Game.laser(mut g: Game, a: (f32, f32), b: (f32, f32), high: f32, period: f32, offset: f32) {
+    let lift = m.v3(0.0, high, 0.0)
+    g.lasers[g.nlasers.to_u64()] = Laser {
+        a: spot_at(a.0, a.1).add(lift), b: spot_at(b.0, b.1).add(lift), period, offset, tripped: 0.0,
+    }
+    g.nlasers += 1
+}
+
+pub fn Game.load(mut g: Game, mission: u32) {
+    g = BLANK
+    g.mission = mission
+    g.garden()
+    g.step_camera(NO_INPUT, 1.0)
+}
+
+fn Game.garden(mut g: Game) {
+    g.level.set_cells("""
+        HHHHHHHHHHHHHHHHHHHHHHHH
+        H......HH..............H
+        H......HH..............H
+        H..hh..oo....hhhh......H
+        H......HH..............H
+        H......HH....,,,,,,,,,,H
+        HHH..HHHH....,.........H
+        H............,...^^....H
+        H....,,,,,,,,,...^^....H
+        H....,...........^^....H
+        H....,...cc............H
+        H....,...cc......HHHH..H
+        H....,...........H.....H
+        H....,,,,,,,,....H.....H
+        H...........,....H.....H
+        H..^^^.......,....H.....H
+        H..^^^.......,....HHoHHHH
+        H...........,..........H
+        H......................H
+        HHHHHHHHHHHHHHHHHHHHHHHH
+        """)
+    g.spawn(3.0, 17.0, 0.0)
+    g.goal(3.0, 2.0)
+    g.fox([(6.0, 8.0), (13.0, 8.0), (13.0, 5.0), (20.0, 5.0)], 1.57)
+    g.fox([(12.0, 13.0), (12.0, 17.0), (20.0, 17.0)], 0.0)
+    g.flower(20.0, 13.0, RED)
+    g.vase(20.0, 2.0, RED)
+    g.lamp(8.0, 6.0, .Post, 0.0)
+    g.lamp(15.0, 14.0, .Post, 0.0)
+    g.lamp(18.0, 3.0, .Post, 0.0)
+    g.treat(21.0, 9.0, .Sandwich)
+    g.par = 90.0
+}

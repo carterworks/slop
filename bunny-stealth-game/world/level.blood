@@ -12,7 +12,7 @@ pub fn Cell.of(c: u8) -> Cell {
         ':' => .Tile,
         '-' => .Carpet,
         '~' => .Water,
-        '"' => .Tall,
+        '^' => .Tall,
         '#' => .Wall,
         'H' => .Hedge,
         'h' => .Planter,
