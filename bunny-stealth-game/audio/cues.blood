@@ -1,18 +1,19 @@
 namespace snd
 
-@repr(C, u32) @derive(Copy, Eq)
+@repr(C, u32) @derive(Copy, Eq, std.EnumTag)
 pub enum Cue {
     StepGrass, StepGravel, StepTile, StepCarpet, StepWater, FoxStep,
-    Leap, Land, Thump, KickHit, KickMiss, Body, Snore, Drag,
+    Leap, Land, Thump, Puff, Sneeze, LieDown, Snore, Drag,
     Throw, PebbleHit, LampBreak,
-    PickFlower, PlaceFlower, AllPlaced, ExitOpen, Eat, Hurt, Caught,
+    PickFlower, PlaceFlower, AllPlaced, ExitOpen, Eat, Wriggle, Caught,
     GogglesOn, GogglesOff,
     /// The "!" sting, the "?" murmur, and the all clear.
     Spotted, Curious, AllClear,
     FoxHuh, FoxHey, FoxRadio, FoxYawn,
-    Dart, DartHit, LaserTrip, CameraTurn, CameraLock,
+    NetSwing, NetCatch, LaserTrip, CameraTurn, CameraLock,
     MenuMove, MenuPick, Rank,
+    Munch, GiveSandwich,
 }
 
-@repr(C, u32) @derive(Copy, Eq)
+@repr(C, u32) @derive(Copy, Eq, std.EnumTag)
 pub enum Mood { Silent, Title, Sneak, Caution, Evade, Alert, Win, Lose }

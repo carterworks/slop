@@ -28,16 +28,17 @@ pub struct Sound { pub synth: snd.Synth }
     s.synth.render(mut left, mut right)
 }
 
-const CUES: [snd.Cue; 41] = [
+const CUES: [snd.Cue; 43] = [
     .StepGrass, .StepGravel, .StepTile, .StepCarpet, .StepWater, .FoxStep,
-    .Leap, .Land, .Thump, .KickHit, .KickMiss, .Body, .Snore, .Drag,
+    .Leap, .Land, .Thump, .Puff, .Sneeze, .LieDown, .Snore, .Drag,
     .Throw, .PebbleHit, .LampBreak,
-    .PickFlower, .PlaceFlower, .AllPlaced, .ExitOpen, .Eat, .Hurt, .Caught,
+    .PickFlower, .PlaceFlower, .AllPlaced, .ExitOpen, .Eat, .Wriggle, .Caught,
     .GogglesOn, .GogglesOff,
     .Spotted, .Curious, .AllClear,
     .FoxHuh, .FoxHey, .FoxRadio, .FoxYawn,
-    .Dart, .DartHit, .LaserTrip, .CameraTurn, .CameraLock,
+    .NetSwing, .NetCatch, .LaserTrip, .CameraTurn, .CameraLock,
     .MenuMove, .MenuPick, .Rank,
+    .Munch, .GiveSandwich,
 ]
 
 const MOODS: [snd.Mood; 8] = [.Silent, .Title, .Sneak, .Caution, .Evade, .Alert, .Win, .Lose]
