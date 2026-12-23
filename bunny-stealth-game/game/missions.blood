@@ -7,6 +7,7 @@ const WHITE: u32 = 3
 const VIOLET: u32 = 4
 
 pub const MISSIONS: u32 = 5
+pub const NAMES: [str; 5] = ["WALLED GARDEN", "HEDGE MAZE", "GLASSHOUSE", "THE MANOR", "THE GROUNDS"]
 
 const WARM: m.V3 = m.V3 { x: 1.9, y: 1.35, z: 0.7 }
 const COOL: m.V3 = m.V3 { x: 1.0, y: 1.5, z: 1.7 }

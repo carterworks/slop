@@ -188,8 +188,13 @@ pub fn Gfx.label(mut g: Gfx, s: str, x: i32, y: i32, scale: i32, color: u32) {
     let _ = g.text(s, x, y, scale, color)
 }
 
-/// `n` with leading zeros up to `digits`. Returns the x after it.
+/// `n` with leading zeros up to `digits`, over its shadow. Returns the x after it.
 pub fn Gfx.number(mut g: Gfx, n: u32, digits: i32, x: i32, y: i32, scale: i32, color: u32) -> i32 {
+    let _ = g.digits(n, digits, x + scale, y + scale, scale, 0xff000000)
+    g.digits(n, digits, x, y, scale, color)
+}
+
+pub fn Gfx.digits(mut g: Gfx, n: u32, digits: i32, x: i32, y: i32, scale: i32, color: u32) -> i32 {
     let count: i32 = 1
     let rest = n / 10
     while rest > 0 {
@@ -199,10 +204,7 @@ pub fn Gfx.number(mut g: Gfx, n: u32, digits: i32, x: i32, y: i32, scale: i32, c
     count = std.num.max(count, digits)
     let left = n
     for i: i32 in 0..count {
-        let at = x + (count - 1 - i) * 6 * scale
-        let c = '0' + (left % 10).to_u8()
-        g.glyph(c, at + scale, y + scale, scale, 0xff000000, 1.0)
-        g.glyph(c, at, y, scale, color, 1.0)
+        g.glyph('0' + (left % 10).to_u8(), x + (count - 1 - i) * 6 * scale, y, scale, color, 1.0)
         left /= 10
     }
     x + count * 6 * scale
