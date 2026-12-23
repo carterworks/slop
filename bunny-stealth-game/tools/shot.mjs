@@ -15,21 +15,23 @@ export function open() {
 }
 
 export function png(path, tiles, columns = 1) {
-  const rows = Math.ceil(tiles.length / columns)
   const w = W * columns
-  const raw = Buffer.alloc((w * 3 + 1) * H * rows)
+  const h = H * Math.ceil(tiles.length / columns)
+  const sheet = new Uint8Array(w * h * 4)
   tiles.forEach((tile, i) => {
     const left = (i % columns) * W
     const top = Math.floor(i / columns) * H
-    for (let y = 0; y < H; y++)
-      for (let x = 0; x < W; x++) {
-        const from = (y * W + x) * 4
-        const to = (top + y) * (w * 3 + 1) + 1 + (left + x) * 3
-        raw[to] = tile[from]
-        raw[to + 1] = tile[from + 1]
-        raw[to + 2] = tile[from + 2]
-      }
+    for (let y = 0; y < H; y++) sheet.set(tile.subarray(y * W * 4, (y + 1) * W * 4), ((top + y) * w + left) * 4)
   })
+  save(path, sheet, w, h)
+}
+
+// Writes RGBA pixels as a PNG without their alpha.
+export function save(path, pixels, w, h) {
+  const raw = Buffer.alloc((w * 3 + 1) * h)
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++)
+      for (let c = 0; c < 3; c++) raw[y * (w * 3 + 1) + 1 + x * 3 + c] = pixels[(y * w + x) * 4 + c]
   const chunk = (type, data) => {
     const body = Buffer.concat([Buffer.from(type), data])
     const out = Buffer.alloc(body.length + 8)
@@ -40,11 +42,11 @@ export function png(path, tiles, columns = 1) {
   }
   const head = Buffer.alloc(13)
   head.writeUInt32BE(w)
-  head.writeUInt32BE(H * rows, 4)
+  head.writeUInt32BE(h, 4)
   head.set([8, 2], 8)
   writeFileSync(path, Buffer.concat([
     Buffer.from("\x89PNG\r\n\x1a\n", "latin1"),
-    chunk("IHDR", head), chunk("IDAT", deflateSync(raw)), chunk("IEND", Buffer.alloc(0)),
+    chunk("IHDR", head), chunk("IDAT", deflateSync(raw, { level: 9 })), chunk("IEND", Buffer.alloc(0)),
   ]))
 }
 

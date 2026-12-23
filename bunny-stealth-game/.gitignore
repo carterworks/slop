@@ -11,3 +11,4 @@
 /playtests
 node_modules/
 .alchemy/
+/web/*.png
