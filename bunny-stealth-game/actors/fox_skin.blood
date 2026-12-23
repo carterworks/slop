@@ -14,6 +14,8 @@ const F_BOOT: gfx.Area = gfx.Area { mat: 4, u: 176, v: 144, w: 47, h: 47 }
 const F_LEATHER: gfx.Area = gfx.Area { mat: 4, u: 240, v: 64, w: 15, h: 15 }
 const F_RADIO: gfx.Area = gfx.Area { mat: 4, u: 224, v: 80, w: 15, h: 23 }
 const F_SATCHEL: gfx.Area = gfx.Area { mat: 4, u: 224, v: 104, w: 31, h: 31 }
+/// The pocket on the skirt of the coat, flap and button and all.
+const F_POCKET: gfx.Area = gfx.Area { mat: 4, u: 77, v: 152, w: 13, h: 17 }
 const F_BELT: gfx.Area = gfx.Area { mat: 4, u: 0, v: 176, w: 127, h: 7 }
 const F_POLE: gfx.Area = gfx.Area { mat: 4, u: 0, v: 184, w: 31, h: 63 }
 const F_HOOP: gfx.Area = gfx.Area { mat: 36, u: 64, v: 200, w: 31, h: 3 }

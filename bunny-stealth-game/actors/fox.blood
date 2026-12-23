@@ -47,7 +47,7 @@ pub fn fox_build(mut g: gfx.Gfx) -> gfx.Model {
 pub fn fox_bones(p: Pose, base: m.Xf) -> [m.Xf; 24] { p.bones(FOX_RIG, base) }
 
 /// Where a sandwich sticks out of its back pocket.
-pub fn fox_pocket(bones: [m.Xf; 24]) -> m.Xf { bones[HIPS].mul(POCKET).moved(m.v3(0.0, 0.1, 0.03)).rx(1.4708).scaled(m.v3(0.4, 0.4, 0.4)) }
+pub fn fox_pocket(bones: [m.Xf; 24]) -> m.Xf { bones[HIPS].mul(POCKET).moved(m.v3(0.05, 0.055, -0.025)).rz(1.35).scaled(m.v3(0.42, 0.42, 0.42)) }
 
 /// The middle of the net's hoop, +z along the pole and the bag on +y.
 pub fn fox_net(bones: [m.Xf; 24]) -> m.Xf { bones[NET].moved(m.v3(0.0, 0.0, HOOP)) }

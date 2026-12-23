@@ -71,7 +71,9 @@ const LAMPS: [lv.LampKind; 4] = [.Post, .Wall, .Hanging, .Flood]
         }
         1 => {
             let p = cast.fox_pose(FOX_MOVES[(anim % 8).to_u64()], t)
-            a.gfx.draw(a.fox, cast.fox_bones(p, m.IDENT), light)
+            let bones = cast.fox_bones(p, m.IDENT)
+            a.gfx.draw(a.fox, bones, light)
+            a.kit.show(mut a.gfx, .Sandwich, cast.fox_pocket(bones), 0, light)
         }
         i if i <= 8 => a.kit.show(mut a.gfx, THINGS[(item - 2).to_u64()], m.IDENT, anim, light),
         i if i <= 18 => a.kit.show_prop(mut a.gfx, scene.KINDS[(item - 9).to_u64()], m.IDENT, light),
