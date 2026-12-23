@@ -6,7 +6,7 @@ toolchain and lockfile, and its commands run from inside it.
 | Folder | What it is |
 | --- | --- |
 | [`bank-simulation`](bank-simulation) | Simulator for strategies in the dice game BANK |
-| [`bunny-stealth-game`](bunny-stealth-game) | Browser stealth game about a bunny, in Blood (toolchain only so far) |
+| [`bunny-stealth-game`](bunny-stealth-game) | Browser stealth game about a bunny, in Blood |
 | [`clipsmash`](clipsmash) | Search your media library by what is said in it |
 | [`FARM-gaming`](FARM-gaming) | Browser game set on a simulated 2006 internet |
 | [`gbsp`](gbsp) | Second-screen game companions, served by a local hub |
