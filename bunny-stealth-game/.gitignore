@@ -9,3 +9,5 @@
 /bunny
 *.wasm
 /playtests
+node_modules/
+.alchemy/

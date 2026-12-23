@@ -1,0 +1,12 @@
+# Blood refuses to load a folder that contains symlinks.
+nodeLinker: hoisted
+
+packages:
+  - .
+
+allowBuilds:
+  esbuild: true
+  workerd: true
+
+overrides:
+  "@effect/platform-node-shared": 4.2.0
