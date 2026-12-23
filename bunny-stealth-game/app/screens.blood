@@ -445,6 +445,7 @@ fn App.title(mut a: App, input: sim.Input, dt: f32) {
         a.gfx.rect(0, 269 - y, 480, 1, 0xff000000, k * 0.8)
     }
     let t = a.desk.t - 0.4
+    a.epigraph(m.clamp01(t - 1.2))
     let name = "BUNNY STEALTH GAME"
     let gap = 8.0
     let left = 240.0 - gfx.heading_width(name, 17.0, gap) * 0.5
@@ -464,6 +465,40 @@ fn App.title(mut a: App, input: sim.Input, dt: f32) {
     if !a.desk.leaving && (input.hit & (CONFIRM | START | sim.LEAP) != 0 || a.desk.click) {
         a.game.say(.MenuPick, a.game.bunny.at, 1.0)
         a.go(.Select)
+    }
+}
+
+const QUOTE: [str; 7] = [
+    "\"... we did develop a game where",
+    "the hero had to collect",
+    "different-coloured flowers from a",
+    "garden and then arrange them in",
+    "vases. It had bunnies and egg",
+    "sandwiches too. ... They told me",
+    "we wouldn't sell a single copy!\"",
+]
+const SOURCE: [str; 2] = ["Anthony Horowitz, Eagle Strike", "(Walker Books, 2003), chapter 6"]
+
+fn App.epigraph(mut a: App, alpha: f32) {
+    for x: i32 in 0..300 { a.gfx.rect(x, 0, 1, 270, 0xff000000, alpha * 0.75 * m.clamp01((300 - x).to_f32() / 130.0)) }
+    let y = 94
+    for line in QUOTE {
+        a.line_in(line, y, PALE, alpha)
+        y += 11
+    }
+    y += 7
+    for line in SOURCE {
+        a.line_in(line, y, 0xffb4c8ba, alpha)
+        y += 11
+    }
+}
+
+fn App.line_in(mut a: App, line: str, y: i32, color: u32, alpha: f32) {
+    let bytes: [u8] = line
+    for i: u64 in 0..bytes.len() {
+        let x = 24 + i.to_i32() * 6
+        a.gfx.glyph(bytes[i], x + 1, y + 1, 1, 0xff000000, alpha)
+        a.gfx.glyph(bytes[i], x, y, 1, color, alpha)
     }
 }
 
@@ -489,6 +524,9 @@ fn App.film(mut a: App) -> f32 {
             gfx.look_at(mid.add(m.v3(away.x, 9.5, away.z)), mid, 1.5)
         }
     }
+    // Looks left of what it films, which leaves the quote's side of the screen clear.
+    let c = a.game.cam
+    a.game.cam = gfx.look_at(c.eye, c.eye.add(c.fwd).sub(c.right.scale(100.0 / (c.zoom * 135.0))), c.zoom)
     m.clamp01(part * 3.0) * m.clamp01((TAKE - part) * 3.0)
 }
 
