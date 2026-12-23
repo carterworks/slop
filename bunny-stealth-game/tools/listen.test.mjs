@@ -38,5 +38,5 @@ test("the alert cuts in at once, but calmer moods wait for the bar", () => {
     return a.findIndex((x, i) => Math.abs(x - b[i]) > 0.001) / RATE
   }
   assert.ok(tones("Alert") >= 0 && tones("Alert") < 0.03)
-  assert.ok(tones("Evade") < 0)
+  assert.ok(tones("Caution") < 0)
 })

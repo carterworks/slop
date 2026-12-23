@@ -5,24 +5,23 @@ pub const EMITTER_BEAMS: [f32; 3] = [0.22, 0.55, 0.92]
 
 const BLOOMS: [u32; 5] = [0xff2818c0, 0xff18a0d0, 0xffd85028, 0xffc8c8c8, 0xffb83898]
 
-/// Five flowers, then vase, sandwich, camera, emitter, pebble, exit mound, grate, light within, pouch.
+/// Five flowers, then vase, sandwich, camera, emitter, pouch, exit mound, grate, light within.
 fn build_things(mut g: gfx.Gfx) -> [gfx.Model; 16] {
     let out: [gfx.Model; 16] = [gfx.NO_MODEL; 16]
-    for i: u64 in 0..14 {
+    for i: u64 in 0..13 {
         let pen = g.pen()
         match i {
             5 => vase(mut g, mut pen),
             6 => sandwich(mut g, mut pen),
             7 => spy_cam(mut g, mut pen),
             8 => emitter(mut g, mut pen),
-            9 => egg(mut g, mut pen, at(0.0, 0.035, 0.0).ry(0.5), 0xffb0b4b8, m.v3(0.065, 0.04, 0.05), 6, LICHEN.patch(0, 0, 24, 16)),
-            10 => exit_mound(mut g, mut pen),
-            11 => exit_grate(mut g, mut pen),
-            12 => exit_light(mut g, mut pen),
-            13 => {
+            9 => {
                 egg(mut g, mut pen, at(0.0, 0.07, 0.0), 0xffc07898, m.v3(0.08, 0.075, 0.075), 7, LICHEN.patch(0, 0, 24, 16))
                 egg(mut g, mut pen, at(0.0, 0.15, 0.0), 0xffe0a8c8, m.v3(0.045, 0.03, 0.045), 6, LICHEN.patch(0, 0, 24, 16))
             }
+            10 => exit_mound(mut g, mut pen),
+            11 => exit_grate(mut g, mut pen),
+            12 => exit_light(mut g, mut pen),
             _ => flower(mut g, mut pen, i),
         }
         out[i] = g.done(pen)

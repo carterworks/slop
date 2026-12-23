@@ -4,9 +4,6 @@ const SIDE: i32 = 84
 const RADAR_X: i32 = 384
 const RADAR_Y: i32 = 12
 const METRE: f32 = 3.4
-const CONE: f32 = 6.0
-const FOX_HALF: f32 = 0.92
-const EYE_HALF: f32 = 0.42
 
 const CALM: u32 = 0xffe8b050
 const WARY: u32 = 0xff30d0ff
@@ -59,9 +56,9 @@ fn dial_blob(mut g: gfx.Gfx, x: f32, y: f32, r: i32, color: u32) {
     }
 }
 
-fn dial_cone(mut g: gfx.Gfx, d: Dial, from: m.V3, yaw: f32, half: f32, color: u32) {
+fn dial_cone(mut g: gfx.Gfx, d: Dial, from: m.V3, yaw: f32, half: f32, metres: f32, color: u32) {
     let (x, y) = d.put(from)
-    let reach = CONE * METRE
+    let reach = metres * METRE
     let edge = SIDE.to_f32() * 0.5 + reach
     if x.abs() > edge || y.abs() > edge { return }
     let (tx, ty) = d.put(from.add(m.heading(yaw)))
@@ -98,7 +95,7 @@ fn dial_goal(mut g: gfx.Gfx, d: Dial, p: m.V3, color: u32, hollow: bool) {
 fn mind_color(mind: sim.Mind) -> u32 {
     match mind {
         .Curious | .Investigate | .Search => WARY,
-        .Startled | .Radio | .Chase | .Sneezing => FURIOUS,
+        .Startled | .Chase => FURIOUS,
         _ => CALM,
     }
 }
@@ -164,7 +161,7 @@ fn dial_frame(mut g: gfx.Gfx, color: u32) {
 fn Hud.radar(mut h: Hud, mut g: gfx.Gfx, s: sim.Game) {
     let ink = match s.phase {
         .Hidden => CALM_INK,
-        .Caution | .Evade => WARY_INK,
+        .Caution => WARY_INK,
         .Alert => ALERT_INK,
     }
     let d = dial(s)
@@ -172,12 +169,12 @@ fn Hud.radar(mut h: Hud, mut g: gfx.Gfx, s: sim.Game) {
     for i: u64 in 0..s.neyes.to_u64() {
         let e = s.eyes[i]
         let (x, y) = d.put(e.at)
-        if e.blind <= 0.0 { dial_cone(mut g, d, e.at, e.gaze(), EYE_HALF, if e.aware > 0.15 { FURIOUS } else { CALM }) }
-        dial_blob(mut g, x, y, 0, if e.blind > 0.0 { 0xff707070 } else { 0xffffffff })
+        dial_cone(mut g, d, e.at, e.gaze(), sim.EYE_HALF, sim.EYE_REACH, if e.aware > 0.15 { FURIOUS } else { CALM })
+        dial_blob(mut g, x, y, 0, 0xffffffff)
     }
     for i: u64 in 0..s.nfoxes.to_u64() {
         let f = s.foxes[i]
-        if f.up() { dial_cone(mut g, d, f.at, f.gaze(), FOX_HALF, mind_color(f.mind)) }
+        if f.mind != .Sneezing { dial_cone(mut g, d, f.at, f.gaze(), sim.TORCH_HALF, sim.TORCH_REACH, mind_color(f.mind)) }
     }
     for i: u64 in 0..s.nvases.to_u64() {
         let v = s.vases[i]
@@ -187,17 +184,11 @@ fn Hud.radar(mut h: Hud, mut g: gfx.Gfx, s: sim.Game) {
         let b = s.blooms[i]
         if !b.taken { dial_goal(mut g, d, b.at, scene.FLOWERS[b.color.to_u64()], false) }
     }
-    for b in s.baits {
-        if b.life > 0.0 {
-            let (x, y) = d.put(b.at)
-            dial_blob(mut g, x, y, 1, 0xffa0d0f0)
-        }
-    }
-    if s.exit_open && std.f32.rem_euclid(h.time, 0.6) < 0.4 { dial_goal(mut g, d, s.exit, 0xffffffff, true) }
+    if s.way_out() && std.f32.rem_euclid(h.time, 0.6) < 0.4 { dial_goal(mut g, d, s.exit, 0xffffffff, true) }
     for i: u64 in 0..s.nfoxes.to_u64() {
         let f = s.foxes[i]
         let (x, y) = d.put(f.at)
-        dial_blob(mut g, x, y, 1, if f.up() { gfx.blend(mind_color(f.mind), 0xffffffff, 0.35) } else { 0xff808080 })
+        dial_blob(mut g, x, y, 1, gfx.blend(mind_color(f.mind), 0xffffffff, 0.35))
     }
     let (nx, ny) = d.put(s.bunny.at.add(m.heading(s.bunny.yaw)))
     for i: i32 in 2..6 { dial_dot(mut g, (nx / METRE * i.to_f32()).round().to_i32(), (ny / METRE * i.to_f32()).round().to_i32(), 0xffffffff, 0.8) }

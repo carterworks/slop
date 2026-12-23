@@ -7,17 +7,12 @@ const LINE: u32 = 7 | gfx.ADD | gfx.TWO_SIDED
 
 /// Effects that belong in the world. Call it after the scenery and before `finish`.
 pub fn marks(mut g: gfx.Gfx, s: sim.Game) {
-    for i: u64 in 0..s.petals.len() {
-        let p = s.petals[i]
-        if p.age < 40.0 { fallen(mut g, p, i.to_f32()) }
-    }
     for i: u64 in 0..s.bits.len() {
         let b = s.bits[i]
         if b.age < b.span { speck(mut g, b, i.to_f32()) }
     }
     if s.ending != .Playing { return }
-    if s.bunny.aiming { throw_arc(mut g, s) }
-    if s.bunny.charge > 0.2 && s.bunny.edge_t > 0.0 { leap_arc(mut g, s) }
+    if s.bunny.charge > 0.2 { if s.bunny.edge_t > 0.0 { leap_arc(mut g, s) } else { landing(mut g, s) } }
 }
 
 /// A flat sprite spanned by two half-size vectors.
@@ -45,12 +40,6 @@ fn facing(mut g: gfx.Gfx, icon: gfx.Area, at: m.V3, size: f32, roll: f32, color:
 /// Texels are white and 128 leaves them so; halving keeps a colour itself.
 fn half(c: u32, k: f32) -> u32 { gfx.shade(c, 0.5 * k) }
 
-fn fallen(mut g: gfx.Gfx, p: sim.Petal, seed: f32) {
-    let size = 0.11 * m.clamp01((40.0 - p.age) * 0.5) * m.clamp01(p.age * 6.0 + 0.3)
-    let d = m.heading(seed * 2.4)
-    card(mut g, LEAF, p.at.add(m.v3(0.0, 0.015, 0.0)), d.scale(size), m.v3(-d.z * size, 0.03, d.x * size), half(p.color, 0.75), SOLID)
-}
-
 fn speck(mut g: gfx.Gfx, b: sim.Bit, seed: f32) {
     let t = b.age / b.span
     let left = 1.0 - t
@@ -63,24 +52,7 @@ fn speck(mut g: gfx.Gfx, b: sim.Bit, seed: f32) {
             let up = m.v3(0.0, sn, 0.0).add(g.cam.fwd.scale(cs)).scale(0.085 * m.clamp01(left * 4.0))
             card(mut g, LEAF, b.at, side, up, half(b.color, 1.0), SOLID)
         }
-        .Spark => streak(mut g, b.at, b.at.sub(b.vel.scale(0.045)), 0.016, half(b.color, left * 1.6)),
-        .Glass => {
-            let (sn, cs) = std.f32.sin_cos(b.age * 14.0 + seed)
-            let r = g.cam.right.scale(cs * 0.06)
-            let u = g.cam.up.scale(0.05).add(g.cam.fwd.scale(sn * 0.05))
-            let tone = half(b.color, 0.5 + sn.abs() * 1.3)
-            g.tri(g.at(b.at.add(u), 254.5, 254.5, tone), g.at(b.at.add(r).sub(u), 254.5, 254.5, tone), g.at(b.at.sub(r), 254.5, 254.5, tone), LINE)
-        }
     }
-}
-
-/// A thin line that keeps its width towards the camera.
-fn streak(mut g: gfx.Gfx, a: m.V3, b: m.V3, width: f32, color: u32) {
-    let side = b.sub(a).cross(g.cam.fwd).norm().scale(width)
-    let p = g.at(a.add(side), 254.5, 254.5, color)
-    let q = g.at(a.sub(side), 254.5, 254.5, color)
-    let r = g.at(b, 254.5, 254.5, 0xff000000)
-    g.tri(p, q, r, LINE)
 }
 
 /// A flat band on the ground from `inner` to `outer`, each edge with its own colour.
@@ -121,43 +93,19 @@ fn target(mut g: gfx.Gfx, at: m.V3, r: f32, time: f32, color: u32) {
 
 const STEP: f32 = 0.016667
 
-fn throw_arc(mut g: gfx.Gfx, s: sim.Game) {
-    let shot = sim.Flying {
-        at: s.bunny.at.add(m.v3(0.0, 1.0, 0.0)),
-        vel: sim.throw_velocity(s.cam_yaw, s.cam_pitch),
-        life: 4.0,
-    }
-    for i: u32 in 1..220 {
-        let struck = s.fly(mut shot, STEP)
-        if s.breaks(shot.at) is .Some(prize) {
-            facing(mut g, STAR, prize, 0.3, s.time * 2.0, half(0xff30d0ff, 1.2), GLOW)
-            facing(mut g, PUFF, prize, 0.2, 0.0, half(0xff30d0ff, 0.8), GLOW)
-            return
-        }
-        if struck {
-            target(mut g, shot.at, 0.4, s.time, 0xffa0f0d0)
-            return
-        }
-        if i % 3 == 0 { trail_dot(mut g, shot.at, i / 3, s.time, 0xffc0f0d8) }
-    }
-}
-
-/// A lit lamp or a working camera that a pebble at `p` would put out.
-fn sim.Game.breaks(s: sim.Game, p: m.V3) -> Option<m.V3> {
-    for i: u64 in 0..s.level.nlamps.to_u64() {
-        let lamp = s.level.lamps[i]
-        if lamp.on && lamp.at.sub(p).len() < 0.55 { return .Some(lamp.at) }
-    }
-    for i: u64 in 0..s.neyes.to_u64() {
-        if s.eyes[i].blind <= 0.0 && s.eyes[i].at.sub(p).len() < 0.5 { return .Some(s.eyes[i].at) }
-    }
-    .None
+/// Under a bunny in the air, a ring that fills as the next leap winds up.
+fn landing(mut g: gfx.Gfx, s: sim.Game) {
+    let b = s.bunny
+    let spot = m.v3(b.at.x, s.top_at(b.at, false, b.at.y + 0.1) + 0.08, b.at.z)
+    let color: u32 = if b.charge >= 1.0 { 0xff80f0ff } else { 0xffc0f0d8 }
+    hoop(mut g, spot, 0.37, 0.42, half(color, 1.3), half(color, 1.3), 20)
+    hoop(mut g, spot, 0.0, 0.42 * b.charge, half(color, 0.5), half(color, 0.7), 20)
 }
 
 /// Mirrors the bunny's leap, supposing the stick stays where it is.
 fn leap_arc(mut g: gfx.Gfx, s: sim.Game) {
     let b = s.bunny
-    let ahead = if b.speed > 0.3 { m.heading(b.yaw).scale(std.f32.min(b.speed / 5.0, 1.0)) } else { m.ZERO }
+    let ahead = if b.speed > 0.3 { m.heading(b.yaw).scale(std.f32.min(b.speed / sim.RUN, 1.0)) } else { m.ZERO }
     let vel = sim.leap_velocity(b, ahead, b.charge)
     let color: u32 = if b.charge >= 1.0 { 0xff80f0ff } else { 0xffc0f0d8 }
     let at = b.at

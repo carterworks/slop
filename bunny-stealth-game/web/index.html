@@ -13,16 +13,16 @@
 <script type="module">
   import { load, W, H } from "./blood.js"
 
-  const LEAP = 1, SNEAK = 2, ACT = 4, PUFF = 8, AIM = 16, THUMP = 32, GOGGLES = 64, EAT = 128, CROUCH = 256, GIVE = 512
+  const LEAP = 1, SNEAK = 2, ACT = 4, PUFF = 8, CROUCH = 256
   const CONFIRM = 65536, BACK = 131072, START = 262144, PAD = 524288
-  const PLAY = 2, PAUSE = 3, RESULTS = 5
+  const PLAY = 2, PAUSE = 3, RESULTS = 4
 
   const KEYS = {
-    ShiftLeft: SNEAK, ShiftRight: SNEAK, KeyC: CROUCH, Space: LEAP, KeyE: ACT, KeyF: PUFF, KeyQ: THUMP,
-    KeyV: GOGGLES, KeyR: EAT, KeyG: GIVE, Enter: CONFIRM, NumpadEnter: CONFIRM, Escape: BACK, KeyP: BACK,
+    ShiftLeft: SNEAK, ShiftRight: SNEAK, KeyC: CROUCH, Space: LEAP, KeyE: ACT, KeyF: PUFF,
+    Enter: CONFIRM, NumpadEnter: CONFIRM, Escape: BACK, KeyP: BACK,
   }
   const MOVES = { KeyW: 1, ArrowUp: 1, KeyS: 1, ArrowDown: 1, KeyA: 1, ArrowLeft: 1, KeyD: 1, ArrowRight: 1 }
-  const BUTTONS = [LEAP | CONFIRM, CROUCH, PUFF, ACT, THUMP, GOGGLES, SNEAK, AIM, 0, START, 0, 0, EAT, GIVE]
+  const BUTTONS = [LEAP | CONFIRM, CROUCH, PUFF, ACT, 0, 0, SNEAK, 0, 0, START]
 
   const canvas = document.querySelector("canvas")
   const screen = canvas.getContext("2d", { alpha: false })
@@ -46,7 +46,7 @@
     get(key) { try { return JSON.parse(localStorage.getItem(`bunny-stealth-game.${key}`)) } catch { return null } },
     set(key, value) { try { localStorage.setItem(`bunny-stealth-game.${key}`, JSON.stringify(value)) } catch {} },
   }
-  const saved = store.get("best")
+  const saved = store.get("scores")
   if (Array.isArray(saved)) {
     const count = Math.min(saved.length, 32)
     for (let i = 0; i < count; i++) saves[i] = saved[i]
@@ -72,7 +72,6 @@
   let zoom = 0
   let lookX = 0
   let lookY = 0
-  let mouse = 0
   const down = new Set()
 
   // A tap shorter than a frame still has to be seen as a press and then a release, and a leap needs
@@ -95,7 +94,6 @@
   document.addEventListener("pointerlockerror", () => { refusals++ })
   document.addEventListener("pointerlockchange", () => {
     if (locked()) { refusals = 0; return }
-    mouse = 0
     lostLockAt = performance.now()
     blood.app_pause(app)
   })
@@ -122,7 +120,6 @@
     const box = canvas.getBoundingClientRect()
     return [((e.clientX - box.left) / box.width) * W, ((e.clientY - box.top) / box.height) * H]
   }
-  let dragged = 0
   canvas.addEventListener("pointerdown", (e) => {
     wake()
     usingPad = false
@@ -132,22 +129,8 @@
       return
     }
     if (locked()) return
-    dragged = 0
     canvas.setPointerCapture(e.pointerId)
     if (e.button === 0) lock()
-  })
-  // Mouse events, because pointer events stay silent for a second button.
-  canvas.addEventListener("mousedown", (e) => {
-    if (scene !== PLAY) return
-    if (e.button === 2) { mouse |= AIM; tap(AIM) }
-    if (e.button === 0 && locked()) { mouse |= PUFF; tap(PUFF) }
-  })
-  addEventListener("mouseup", (e) => {
-    if (e.button === 2) mouse &= ~AIM
-    if (e.button === 0) {
-      mouse &= ~PUFF
-      if (scene === PLAY && !locked() && refusals > 0 && dragged < 5) tap(PUFF)
-    }
   })
   addEventListener("mousemove", (e) => {
     if (scene !== PLAY) {
@@ -155,8 +138,7 @@
       return
     }
     if (!locked() && !e.buttons) return
-    dragged += Math.abs(e.movementX) + Math.abs(e.movementY)
-    const speed = SENSITIVITY * (mouse & AIM ? 0.6 : 1) * (locked() ? 1 : 2)
+    const speed = SENSITIVITY * (locked() ? 1 : 2)
     lookX += e.movementX * speed
     lookY += e.movementY * speed
   })
@@ -166,7 +148,6 @@
   function rest() {
     down.clear()
     taps.clear()
-    mouse = 0
     blood.app_pause(app)
   }
   addEventListener("blur", rest)
@@ -236,7 +217,7 @@
 
   function frame(dt) {
     readPad()
-    let held = mouse | pad.held | (usingPad ? PAD : 0)
+    let held = pad.held | (usingPad ? PAD : 0)
     for (const code of down) held |= KEYS[code] ?? 0
     for (const [bits, left] of taps) {
       held |= bits
@@ -245,7 +226,7 @@
     }
     const x = key("KeyD", "ArrowRight") - key("KeyA", "ArrowLeft") + pad.x
     const y = key("KeyW", "ArrowUp") - key("KeyS", "ArrowDown") + pad.y
-    const turn = held & AIM ? 1.5 : 3
+    const turn = 3
     blood.app_input(app, x, y, lookX + pad.lookX * turn * dt, lookY + pad.lookY * turn * 0.7 * dt, zoom, held)
     lookX = lookY = zoom = 0
     blood.app_frame(app, dt)
@@ -265,7 +246,7 @@
     if (now === scene) return
     if (now === PLAY && !usingPad) lock()
     if (now !== PLAY && locked()) document.exitPointerLock()
-    if (now === RESULTS) store.set("best", [...saves.subarray(0, blood.app_save(app, savesAt, 32))])
+    if (now === RESULTS) store.set("scores", [...saves.subarray(0, blood.app_save(app, savesAt, 32))])
     scene = now
     canvas.style.cursor = now === PLAY ? "none" : "default"
   }

@@ -49,7 +49,7 @@ fn floor_y(l: lv.Level, hx: i32, hz: i32) -> f32 {
 fn floor_under(l: lv.Level, p: m.V3) -> f32 { floor_y(l, (p.x * 2.0).floor().to_i32(), (p.z * 2.0).floor().to_i32()) }
 
 /// Masses that hide whatever is built against them. Crates stand askew, so they hide nothing.
-fn hides(c: lv.Cell) -> bool { c == .Wall || c == .Hedge || c == .Burrow || c == .Planter }
+fn hides(c: lv.Cell) -> bool { c == .Wall || c == .Hedge || c == .Burrow || c == .Planter || c == .Shelf }
 
 /// The height up to which a cell covers the sides of its neighbours.
 fn crown(l: lv.Level, x: i32, z: i32) -> f32 {

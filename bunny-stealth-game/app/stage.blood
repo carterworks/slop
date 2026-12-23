@@ -117,7 +117,7 @@ fn demo_things(mut a: App, l: lv.Level, time: f32) {
         (.Flower, m.v3(12.5, 0.0, 2.5), 0.0, 0), (.Flower, m.v3(16.5, 0.0, 2.5), 0.7, 1), (.Flower, m.v3(21.0, 0.0, 2.5), 0.2, 2),
         (.Flower, m.v3(3.0, 0.0, 14.0), 0.0, 3), (.Flower, m.v3(24.0, 0.0, 28.0), 0.0, 4),
         (.Vase, m.v3(2.5, 0.0, 28.5), 0.0, 0), (.Vase, m.v3(15.0, 0.0, 28.5), 0.0, 1), (.Vase, m.v3(8.5, 0.0, 28.5), 0.0, 3),
-        (.Sandwich, m.v3(11.5, 0.05, 9.5), time, 0), (.Pebble, m.v3(6.2, 0.0, 15.5), 0.0, 0),
+        (.Sandwich, m.v3(11.5, 0.05, 9.5), time, 0), (.Pouch, m.v3(6.2, 0.0, 15.5), 0.0, 0),
         (.Exit, m.v3(3.0, 0.0, 5.6), 1.2, 1), (.Exit, m.v3(31.0, 0.0, 15.0), -1.2, 0),
         (.Emitter, m.v3(25.8, 0.0, 17.5), 0.0, 0), (.Emitter, m.v3(28.2, 0.0, 17.5), 0.0, 0),
     ]
@@ -141,9 +141,9 @@ fn demo_things(mut a: App, l: lv.Level, time: f32) {
     scene.puff(mut a.gfx, on_ground(l, m.v3(6.2, 0.2 + t * 0.3, 15.5)), 0.4 + t * 0.7, 1.0 - t, 0xff8098a8)
 }
 
-/// Draws the demo level from any eye. `flags` as in `app_view`.
+/// Draws the demo level from any eye.
 @export("app_stage") pub fn app_stage(
-    mut a: App, ex: f32, ey: f32, ez: f32, tx: f32, ty: f32, tz: f32, time: f32, flags: u32,
+    mut a: App, ex: f32, ey: f32, ez: f32, tx: f32, ty: f32, tz: f32, time: f32,
 ) -> u32 {
     let l = demo_level()
     if !a.kit.holds(l) { a.kit.load(mut a.gfx, l) }
@@ -152,8 +152,6 @@ fn demo_things(mut a: App, l: lv.Level, time: f32) {
         fog: 0xff2c1c12,
         fog_near: 9.0,
         fog_far: 36.0,
-        night_vision: if flags & NIGHT != 0 { 1.0 } else { 0.0 },
-        grain: a.gfx.look.grain,
         ..gfx.PLAIN_LOOK
     }
     a.gfx.nspots = 0
@@ -162,13 +160,6 @@ fn demo_things(mut a: App, l: lv.Level, time: f32) {
     demo_things(mut a, l, time)
     a.gfx.finish()
     a.gfx.tris_drawn
-}
-
-@export("app_stage_light") pub fn app_stage_light(mut a: App, lamp: u32, on: bool) {
-    let l = demo_level()
-    l.lamps[lamp.to_u64()].on = on
-    let was = l.lamps[lamp.to_u64()]
-    a.kit.relight_near(mut a.gfx, l, was.at, was.reach)
 }
 
 /// Vertices in the high half, faces in the low.

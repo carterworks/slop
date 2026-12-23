@@ -3,17 +3,12 @@ namespace gfx
 pub const W: u64 = 480
 pub const H: u64 = 270
 pub const PIXELS: u64 = 129600
-pub const PAGES: u64 = 8
-pub const TEXELS: u64 = 524288
 pub const MAX_VERTS: u64 = 65536
 pub const MAX_FACES: u64 = 49152
-pub const MAX_MODEL_VERTS: u64 = 8192
 pub const NEAR: f32 = 0.12
 
 /// Colours are 0xAABBGGRR, the canvas's byte order. A texel with alpha 0 is a hole.
 @inline pub fn rgb(r: u32, g: u32, b: u32) -> u32 { 0xff000000 | (b << 16) | (g << 8) | r }
-
-pub enum Blend { Opaque, Add, Average, Subtract }
 
 /// Face material bits. The low three pick the texture page.
 pub const ADD: u32 = 8
@@ -87,20 +82,16 @@ pub struct Look {
     pub fog: u32
     pub fog_near: f32
     pub fog_far: f32
-    pub night_vision: f32
     pub flash: f32
     pub fade: f32
-    pub grain: u32
 }
 
 pub const PLAIN_LOOK: Look = Look {
     fog: 0xff000000,
     fog_near: 500.0,
     fog_far: 1000.0,
-    night_vision: 0.0,
     flash: 0.0,
     fade: 0.0,
-    grain: 1,
 }
 
 /// A vertex in view space. `r`, `g`, `b` are 0..255 with 128 neutral.

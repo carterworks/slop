@@ -13,7 +13,7 @@ test("a taped session replays to the same picture, with its notes in place", () 
   const tape = recorder(live.blood, (w) => words.push(w))
   const game = { ...live, blood: tape.blood }
   tape.blood.app_mission(live.app, 0)
-  perform(game, "w 0.7, w+space 0.5, v .1")
+  perform(game, "w 0.7, w+space 0.5, c .1")
   tape.note("puff missed")
   perform(game, "d+turn:1 1.2, f .5")
 

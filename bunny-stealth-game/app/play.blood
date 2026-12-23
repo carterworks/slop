@@ -6,8 +6,6 @@ pub struct Stage {
     pub input: sim.Input
     pub bunny: cast.Pose
     pub foxes: [cast.Pose; 16]
-    pub night: f32
-    pub visor: f32
     pub ears: f32
 }
 
@@ -28,13 +26,7 @@ fn App.stage_mission(mut a: App, mission: u32) {
     a.stage.held = held
 }
 
-fn App.play(mut a: App, input: sim.Input, dt: f32) {
-    a.game.step(input, dt)
-    if a.game.relight {
-        a.game.relight = false
-        a.kit.relight_near(mut a.gfx, a.game.level, a.game.broken.at, a.game.broken.reach)
-    }
-}
+fn App.play(mut a: App, input: sim.Input, dt: f32) { a.game.step(input, dt) }
 
 /// Four floats per sound: cue, gain, pan, pitch. Returns how many sounds this frame made.
 @export("app_sounds") pub fn app_sounds(a: App, mut out: [f32]) -> u32 {
@@ -61,7 +53,6 @@ fn App.play(mut a: App, input: sim.Input, dt: f32) {
         .Playing => match a.game.phase {
             .Hidden => .Sneak,
             .Caution => .Caution,
-            .Evade => .Evade,
             .Alert => .Alert,
         }
     }
@@ -71,7 +62,6 @@ fn App.play(mut a: App, input: sim.Input, dt: f32) {
 fn bunny_goal(b: sim.Bunny, time: f32) -> cast.Pose {
     if b.busy() { return cast.bunny_pose(b.act, b.act_t) }
     if !b.grounded { return cast.bunny_pose(.Leap, m.clamp01(b.air_t / b.air_len)) }
-    if b.drag >= 0 { return cast.bunny_pose(.Drag, b.stride) }
     if b.low { return if b.speed > 0.3 { cast.bunny_pose(.Sneak, b.stride) } else { cast.bunny_pose(.Crouch, time) } }
     if b.speed > 2.6 { return cast.bunny_pose(.Run, b.stride) }
     if b.speed > 0.35 { return cast.bunny_pose(.Walk, b.stride) }
@@ -106,25 +96,21 @@ fn App.light_on(a: App, p: m.V3) -> gfx.Light {
 fn App.draw_world(mut a: App, dt: f32) {
     let b = a.game.bunny
     a.gfx.cam = a.game.cam
-    a.stage.night = m.damp(a.stage.night, if b.goggles { 1.0 } else { 0.0 }, 14.0, dt)
-    let night = a.stage.night
     a.gfx.look = gfx.Look {
         fog: 0xff1c0f0a,
         fog_near: 8.0,
-        fog_far: m.mix(34.0, 50.0, night),
-        night_vision: night,
-        flash: m.clamp01(1.0 - (if a.game.ending == .Playing { b.netted_t } else { b.netted_t + a.game.ending_t }) * 3.0) * 0.5,
-        fade: if a.game.ending == .Playing { 0.0 } else { m.clamp01(a.game.ending_t - 1.0) * 0.6 },
-        grain: a.gfx.look.grain,
+        fog_far: 34.0,
+        flash: if a.game.ending == .Caught { m.clamp01(1.0 - a.game.ending_t * 3.0) * 0.5 } else { 0.0 },
+        fade: 0.0,
     }
     a.gfx.clear(0xff1c0f0a)
     a.gfx.nspots = 0
     for i: u64 in 0..a.game.nfoxes.to_u64() {
         let f = a.game.foxes[i]
-        if f.up() && f.at.flat_dist(a.game.cam.eye) < 24.0 {
+        if f.mind != .Sneezing && f.at.flat_dist(a.game.cam.eye) < 24.0 {
             let dir = m.heading(f.gaze()).add(m.v3(0.0, -0.12, 0.0)).norm()
             a.gfx.spot(gfx.Spot {
-                at: f.at.add(m.v3(0.0, 1.3, 0.0)), dir, color: m.v3(1.5, 1.45, 1.2), reach: 9.0, cone: 0.9,
+                at: f.at.add(m.v3(0.0, 1.3, 0.0)), dir, color: m.v3(1.5, 1.45, 1.2), reach: sim.TORCH_REACH + 1.0, cone: 0.9,
             })
         }
     }
@@ -135,9 +121,9 @@ fn App.draw_world(mut a: App, dt: f32) {
     let goal = bunny_goal(b, a.game.time)
     let quick = if b.busy() { 30.0f32 } else { 18.0 }
     a.stage.bunny = a.stage.bunny.mix(goal, 1.0 - std.f32.exp(-quick * dt))
-    a.stage.visor = m.damp(a.stage.visor, if b.goggles { 1.0 } else { 0.0 }, 12.0, dt)
     a.stage.ears = m.damp(a.stage.ears, a.perk(), 8.0, dt)
-    if a.game.cam.eye.sub(b.chest()).len() > 0.75 { a.draw_bunny() }
+    let gone = a.game.ending == .Won && a.game.ending_t > sim.GONE_AT
+    if !gone && a.game.cam.eye.sub(b.chest()).len() > 0.75 { a.draw_bunny() }
     a.draw_effects()
     hud.marks(mut a.gfx, a.game)
 }
@@ -145,16 +131,13 @@ fn App.draw_world(mut a: App, dt: f32) {
 fn App.draw_bunny(mut a: App) {
     let b = a.game.bunny
     let pose = a.stage.bunny
-    cast.bunny_goggles(mut pose, a.stage.visor)
     if !b.busy() && b.grounded { cast.bunny_ears(mut pose, a.stage.ears) }
     cast.bunny_toss(mut pose, b.toss_t)
-    if b.aiming { cast.bunny_look(mut pose, 0.0, m.clamp(a.game.cam_pitch - 0.4, -0.5, 0.5)) }
     let bones = cast.bunny_bones(pose, m.move_to(b.at).ry(b.yaw))
     let lit = a.light_on(b.chest())
     let light = gfx.Light { ambient: lit.ambient.add(m.v3(0.09, 0.1, 0.12)), ..lit }
     a.gfx.draw(a.bunny, bones, light)
     a.draw_bouquet(cast.bunny_back(bones), light)
-    if b.busy() && (b.act == .Eat || b.act == .Give && b.act_t < 0.35) { a.kit.show(mut a.gfx, .Sandwich, cast.bunny_hand(bones).scaled(m.v3(0.6, 0.6, 0.6)), 0, light) }
 }
 
 /// Ears flatten when something is close to noticing the bunny and lift when it listens.
@@ -190,16 +173,16 @@ fn App.draw_things(mut a: App) {
         let v = a.game.vases[i]
         a.kit.show(mut a.gfx, .Vase, m.move_to(v.at), if v.full { v.color + 1 } else { 0 }, a.light_on(v.at.add(m.v3(0.0, 1.3, 0.0))))
     }
-    for i: u64 in 0..a.game.npickups.to_u64() {
-        let p = a.game.pickups[i]
-        if !p.taken {
-            let at = m.move_to(p.at.add(m.v3(0.0, 0.35 + std.f32.sin(time * 2.5) * 0.06, 0.0))).ry(time * 2.0)
-            a.kit.show(mut a.gfx, if p.kind == .Sandwich { .Sandwich } else { .Pebble }, at, 0, gfx.FULL_LIGHT)
+    for i: u64 in 0..a.game.neggs.to_u64() {
+        let e = a.game.eggs[i]
+        if !e.taken {
+            let at = m.move_to(e.at.add(m.v3(0.0, 0.35 + std.f32.sin(time * 2.5) * 0.06, 0.0))).ry(time * 2.0)
+            a.kit.show(mut a.gfx, .Sandwich, at, 0, gfx.FULL_LIGHT)
         }
     }
     for i: u64 in 0..a.game.neyes.to_u64() {
         let e = a.game.eyes[i]
-        let state: u32 = if e.blind > 0.0 { 0 } else if e.aware >= 1.0 { 3 } else if e.aware > 0.15 { 2 } else { 1 }
+        let state: u32 = if e.aware >= 1.0 { 3 } else if e.aware > 0.15 { 2 } else { 1 }
         a.kit.show(mut a.gfx, .SpyCam, m.move_to(e.at).ry(e.gaze()).rx(0.5), state, a.light_on(e.at))
     }
     for i: u64 in 0..a.game.nlasers.to_u64() {
@@ -209,14 +192,7 @@ fn App.draw_things(mut a: App) {
             a.kit.show(mut a.gfx, .Emitter, m.move_to(foot), 0, a.light_on(end))
         }
     }
-    for s in a.game.baits {
-        if s.life >= 1.0 { a.kit.show(mut a.gfx, .Sandwich, m.move_to(s.at), 0, a.light_on(s.at.add(m.v3(0.0, 0.3, 0.0)))) }
-    }
-    a.kit.show(mut a.gfx, .Exit, m.move_to(a.game.exit), if a.game.exit_open { 1 } else { 0 }, a.light_on(a.game.exit.add(m.v3(0.0, 0.6, 0.0))))
-    for i: u64 in 0..a.game.shots.len() {
-        let s = a.game.shots[i]
-        if s.life > 0.0 { a.kit.show(mut a.gfx, .Pebble, m.move_to(s.at), 0, gfx.FULL_LIGHT) }
-    }
+    a.kit.show(mut a.gfx, .Exit, m.move_to(a.game.exit).ry(a.game.exit_yaw), if a.game.way_out() { 1 } else { 0 }, a.light_on(a.game.exit.add(m.v3(0.0, 0.6, 0.0))))
     for c in a.game.clouds {
         let bag = c.pouch
         if bag.life > 0.0 { a.kit.show(mut a.gfx, .Pouch, m.move_to(bag.at).rx(bag.life * -9.0), 0, a.light_on(bag.at)) }
@@ -227,16 +203,12 @@ fn App.draw_things(mut a: App) {
 fn App.draw_foxes(mut a: App, dt: f32) {
     for i: u64 in 0..a.game.nfoxes.to_u64() {
         let f = a.game.foxes[i]
-        let cyclic = f.act == .Walk || f.act == .Run || f.act == .Dragged
+        let cyclic = f.act == .Walk || f.act == .Run
         let goal = cast.fox_pose(f.act, if cyclic { f.cycle } else { f.act_t })
         a.stage.foxes[i] = a.stage.foxes[i].mix(goal, 1.0 - std.f32.exp(-16.0 * dt))
-        if f.up() && f.at.flat_dist(a.game.cam.eye) < 0.9 { continue }
+        if f.at.flat_dist(a.game.cam.eye) < 0.9 { continue }
         let bones = cast.fox_bones(a.stage.foxes[i], m.move_to(f.at).ry(f.yaw))
         let light = a.light_on(f.at.add(m.v3(0.0, 1.0, 0.0)))
         a.gfx.draw(a.fox, bones, light)
-        if f.act == .Munch {
-            let left = m.mix(0.35, 0.7, a.game.baits[f.bait.to_u64()].life)
-            a.kit.show(mut a.gfx, .Sandwich, cast.fox_hand(bones).scaled(m.v3(left, left, left)), 0, light)
-        }
     }
 }

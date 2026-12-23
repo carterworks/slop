@@ -4,17 +4,22 @@ pub const RADIUS: f32 = 0.28
 pub const GRAVITY: f32 = 17.0
 /// The tallest edge anyone walks up without a leap.
 const STRIDE_UP: f32 = 0.3
-const RUN: f32 = 5.0
-const CREEP: f32 = 1.75
-const HAUL: f32 = 1.5
-/// A tap rises 0.9 m. A full charge rises 2.35 m, enough to scramble onto a hedge but not a wall.
-const LEAP_LOW: f32 = 6.0
-const LEAP_HIGH: f32 = 9.7
-const WIND_UP: f32 = 0.6
+const RUN: f32 = 3.9
+const CREEP: f32 = 2.0
+/// A tap clears a planter. A full charge gets onto a shelf.
+const LEAP_LOW: f32 = 5.6
+const LEAP_HIGH: f32 = 7.6
+const WIND_UP: f32 = 0.5
+/// How far running feet and a landing are heard on gravel, in metres.
+const RUN_CARRIES: f32 = 8.0
+const LANDING_CARRIES: f32 = 6.0
 pub const LEAP_PULL: f32 = 20.0
 pub const LEDGE: f32 = 0.4
-pub const GLIDE: f32 = 5.4
+pub const GLIDE: f32 = 4.4
+/// Nothing taller than this can be stood on, from wherever the bunny comes down.
+const PERCH: f32 = 1.6
 const TOSS_EVERY: f32 = 0.7
+const RING_EVERY: f32 = 1.4
 
 pub fn Bunny.height(b: Bunny) -> f32 { if b.low { 0.8 } else { 1.05 } }
 pub fn Bunny.chest(b: Bunny) -> m.V3 { b.at.add(m.v3(0.0, b.height() * 0.6, 0.0)) }
@@ -33,11 +38,16 @@ pub fn Game.tall(g: Game, x: i32, z: i32, low: bool) -> f32 { g.level.ground(x, 
 
 pub fn Game.tall_at(g: Game, p: m.V3) -> f32 { g.tall(p.x.floor().to_i32(), p.z.floor().to_i32(), false) }
 
+/// What a cell is to a bunny looking for a foothold: walls and hedges have no top.
+fn Game.footing(g: Game, x: i32, z: i32, low: bool) -> f32 {
+    g.level.ground(x, z) + if g.block(x, z, low) > PERCH { 50.0f32 } else { g.block(x, z, low) }
+}
+
 fn Game.top_at(g: Game, p: m.V3, low: bool, limit: f32) -> f32 {
     let top: f32 = 0.0
     for cx: i32 in (p.x - RADIUS).floor().to_i32()..(p.x + RADIUS).floor().to_i32() + 1 {
         for cz: i32 in (p.z - RADIUS).floor().to_i32()..(p.z + RADIUS).floor().to_i32() + 1 {
-            let h = g.tall(cx, cz, low)
+            let h = g.footing(cx, cz, low)
             if h <= limit { top = std.f32.max(top, h) }
         }
     }
@@ -47,7 +57,7 @@ fn Game.top_at(g: Game, p: m.V3, low: bool, limit: f32) -> f32 {
 fn Game.fits(g: Game, p: m.V3, low: bool, climb: f32) -> bool {
     for cx: i32 in (p.x - RADIUS).floor().to_i32()..(p.x + RADIUS).floor().to_i32() + 1 {
         for cz: i32 in (p.z - RADIUS).floor().to_i32()..(p.z + RADIUS).floor().to_i32() + 1 {
-            if g.tall(cx, cz, low) > p.y + climb { return false }
+            if g.footing(cx, cz, low) > p.y + climb { return false }
         }
     }
     true
@@ -64,12 +74,6 @@ fn Game.slide(mut g: Game, d: m.V3) {
     g.bunny.at = p
 }
 
-pub fn throw_velocity(yaw: f32, pitch: f32) -> m.V3 {
-    let up = m.clamp(0.75 - pitch * 0.9, 0.05, 1.1)
-    let flat = m.heading(yaw).scale(std.f32.cos(up) * 11.0)
-    m.v3(flat.x, std.f32.sin(up) * 11.0, flat.z)
-}
-
 fn Bunny.start(mut b: Bunny, act: cast.BunnyMove) {
     b.act = act
     b.act_t = 0.0
@@ -77,15 +81,10 @@ fn Bunny.start(mut b: Bunny, act: cast.BunnyMove) {
 
 fn busy_for(act: cast.BunnyMove) -> f32 {
     match act {
-        .Give => 0.6,
-        .Thump => 0.5,
-        .Throw => 0.35,
         .Pick => 0.6,
         .Arrange => 0.9,
-        .Eat => 0.8,
-        .Wriggle => 0.45,
         .Land => 0.12,
-        .Caught => 1000.0,
+        .Caught | .Enter => 1000.0,
         _ => 0.0,
     }
 }
@@ -96,12 +95,10 @@ fn Bunny.free(b: Bunny) -> bool { !b.busy() || b.act == .Land }
 
 pub fn Game.step_bunny(mut g: Game, input: Input, dt: f32) {
     let b = g.bunny
-    let offered = b.act == .Give && b.act_t < 0.35 && b.act_t + dt >= 0.35
     b.act_t += dt
-    b.netted_t += dt
-    b.noise = m.toward(b.noise, 0.0, dt * 9.0)
     b.toss_t += dt
-    b.hop_t -= dt
+    b.ring_t -= dt
+    if b.grounded { b.hop_t -= dt }
     if input.hit & LEAP != 0 || b.charge > 0.0 && input.held & LEAP != 0 {
         b.charge = std.f32.min(b.charge + dt / WIND_UP, 1.0)
     } else if b.charge > 0.0 {
@@ -112,52 +109,34 @@ pub fn Game.step_bunny(mut g: Game, input: Input, dt: f32) {
     b.edge_t = if b.grounded { 0.1 } else { b.edge_t - dt }
 
     if input.hit & CROUCH != 0 { b.crouch_latch = !b.crouch_latch }
-    if input.hit & GOGGLES != 0 {
-        b.goggles = !b.goggles
-        g.say(if b.goggles { .GogglesOn } else { .GogglesOff }, b.at, 0.8)
-    }
+    b.soft = input.held & SNEAK != 0 || b.crouch_latch
     let in_burrow = g.level.cell_at(b.at) == .Burrow
     let cramped = !g.fits(b.at, false, STRIDE_UP)
-    b.low = b.grounded && (input.held & SNEAK != 0 || b.crouch_latch || cramped || in_burrow) || cramped
+    b.low = b.grounded && (b.soft || cramped || in_burrow) || cramped
 
     let fwd = m.heading(g.cam_yaw)
     let side = m.v3(fwd.z, 0.0, -fwd.x)
     let want = fwd.scale(input.move_y).add(side.scale(input.move_x))
     let push = std.f32.min(want.len(), 1.0)
     let dir = want.norm()
-    b.aiming = input.held & AIM != 0 && b.pebbles > 0 && b.grounded && !b.busy() && b.drag < 0
     g.bunny = b
 
-    if b.hop_t > 0.0 && b.edge_t > 0.0 && b.free() && b.drag < 0 && !cramped { g.leap(dir, push) }
-    if g.bunny.grounded { g.step_ground(input, dir, push, dt) } else { g.step_air(dir, push, dt) }
+    if b.hop_t > 0.0 && b.edge_t > 0.0 && b.free() && !cramped { g.leap(dir, push) }
+    if g.bunny.grounded { g.step_ground(dir, push, dt) } else { g.step_air(dir, push, dt) }
     g.step_touch(input)
-    if input.held & PUFF != 0 && g.bunny.toss_t > TOSS_EVERY && g.bunny.drag < 0 && g.bunny.free() { g.toss() }
-    if offered { g.give() }
-
-    let b = g.bunny
-    let l = g.level.light_at(b.chest(), m.ZERO)
-    let lum = lv.luma(l)
-    for i: u64 in 0..g.nfoxes.to_u64() { if g.foxes[i].torch_on(g.level, b.chest()) { lum += 0.7 } }
-    b.light = m.damp(b.light, lum, 10.0, dt)
-    g.bunny = b
+    if input.hit & PUFF != 0 && g.bunny.pouches > 0 && g.bunny.toss_t > TOSS_EVERY && g.bunny.free() { g.toss() }
 }
 
-fn Game.step_ground(mut g: Game, input: Input, dir: m.V3, push: f32, dt: f32) {
+fn Game.step_ground(mut g: Game, dir: m.V3, push: f32, dt: f32) {
     let b = g.bunny
     let cell = g.level.cell_at(b.at)
     let free = b.free()
-    let top = if b.drag >= 0 { HAUL } else if b.low { CREEP } else { RUN }
-    let top = if cell == .Water { top * 0.65 } else { top }
-    let goal = if free && !b.aiming { dir.scale(top * push) } else if b.aiming { dir.scale(CREEP * push) } else { m.ZERO }
+    let top = (if b.low { CREEP } else { RUN }) * if cell == .Water { 0.65 } else { 1.0 }
+    let goal = if free { dir.scale(top * push) } else { m.ZERO }
     let grip = if free { 14.0f32 } else { 9.0 }
     b.vel = m.v3(m.damp(b.vel.x, goal.x, grip, dt), 0.0, m.damp(b.vel.z, goal.z, grip, dt))
     b.speed = m.v3(b.vel.x, 0.0, b.vel.z).len()
-    if b.aiming {
-        b.yaw = m.damp_angle(b.yaw, g.cam_yaw, 16.0, dt)
-    } else if push > 0.1 && free {
-        let face = if b.drag >= 0 { m.wrap_angle(m.yaw_of(dir) + std.f32.PI) } else { m.yaw_of(dir) }
-        b.yaw = m.damp_angle(b.yaw, face, if b.drag >= 0 { 5.0 } else { 15.0 }, dt)
-    }
+    if push > 0.1 && free { b.yaw = m.damp_angle(b.yaw, m.yaw_of(dir), 15.0, dt) }
     g.bunny = b
     g.slide(b.vel.scale(dt))
     g.footfall(dt)
@@ -174,58 +153,27 @@ fn Game.step_ground(mut g: Game, input: Input, dir: m.V3, push: f32, dt: f32) {
     }
 
     g.bunny = b
-    if !free { return }
-
-    if input.hit & THUMP != 0 && b.drag < 0 {
-        g.bunny.start(.Thump)
-        g.say(.Thump, b.at, 1.0)
-        g.noise(b.at, 9.0)
-        g.shake = std.f32.max(g.shake, 0.15)
-        g.burst(.Dust, b.at, 8, 1.2, 0xff607070)
-    } else if input.hit & EAT != 0 && b.sandwiches > 0 && b.pluck < 100.0 {
-        g.eat()
-        g.bunny.start(.Eat)
-    } else if input.hit & GIVE != 0 && b.sandwiches > 0 && b.drag < 0 {
-        g.bunny.start(.Give)
-    } else if input.freed & AIM != 0 && b.pebbles > 0 && b.drag < 0 {
-        g.bunny.start(.Throw)
-        g.bunny.pebbles -= 1
-        let from = b.at.add(m.v3(0.0, 1.0, 0.0))
-        g.launch(Flying { at: from, vel: throw_velocity(g.cam_yaw, g.cam_pitch), life: 4.0 })
-        g.say(.Throw, b.at, 0.5)
-    }
-}
-
-pub fn Game.eat(mut g: Game) {
-    g.bunny.sandwiches -= 1
-    g.bunny.pluck = std.f32.min(g.bunny.pluck + 60.0, 100.0)
-    g.tally.sandwiches += 1
-    g.say(.Eat, g.bunny.at, 0.9)
 }
 
 fn Game.footfall(mut g: Game, dt: f32) {
     let b = g.bunny
     if b.speed < 0.3 { return }
-    let length = if b.drag >= 0 { 0.7f32 } else if b.low { 0.72 } else { 1.75 }
+    let length = if b.low { 0.72f32 } else { 1.75 }
     let was = b.stride
     b.stride += b.speed * dt / length
     let cell = g.level.cell_at(b.at)
-    let landed = (b.stride * 2.0).floor() != (was * 2.0).floor()
+    let landed = b.stride.floor() != was.floor()
     if b.stride > 1000.0 { b.stride -= 1000.0 }
     g.bunny = b
     if landed {
         let loud = cell.loudness()
         let gain = if b.low { loud * 0.25 } else { loud * 0.8 + 0.1 }
         g.say(step_cue(cell), b.at, gain)
-        if b.drag >= 0 { g.say(.Drag, b.at, 0.4) }
-        let reach = if b.low { if loud > 0.9 { 1.8 } else { 0.0 } } else { loud * 7.5 * m.clamp01(b.speed / 4.0) }
-        g.noise(b.at, reach)
-    }
-    if !b.low && b.carrying() > 0 {
-        g.bunny.petal_gap += b.speed * dt
-        if g.bunny.petal_gap > 1.9 {
-            g.bunny.petal_gap = 0.0
-            g.drop_petal()
+        let reach = if b.low { 0.0 } else { loud * RUN_CARRIES * m.clamp01(b.speed / RUN) }
+        g.heard(b.at, reach)
+        if b.ring_t <= 0.0 && reach > 0.0 {
+            g.ring(b.at, reach)
+            g.bunny.ring_t = RING_EVERY
         }
     }
 }
@@ -233,7 +181,7 @@ fn Game.footfall(mut g: Game, dt: f32) {
 pub fn step_cue(c: lv.Cell) -> snd.Cue {
     match c {
         .Gravel => .StepGravel,
-        .Tile | .Crate | .Planter => .StepTile,
+        .Tile | .Crate | .Planter | .Shelf => .StepTile,
         .Carpet => .StepCarpet,
         .Water => .StepWater,
         _ => .StepGrass,
@@ -246,18 +194,9 @@ pub fn Bunny.carrying(b: Bunny) -> u32 {
     n
 }
 
-fn Game.drop_petal(mut g: Game) {
-    let pick: u32 = 0
-    for i: u32 in 0..5 { if g.bunny.carried[i.to_u64()] { pick = i } }
-    let slot = (g.npetals % 48).to_u64()
-    let color = scene.FLOWERS[pick.to_u64()]
-    g.petals[slot] = Petal { at: g.bunny.at.add(m.v3(0.0, 0.03, 0.0)), age: 0.0, color }
-    g.npetals += 1
-}
-
 /// How a leap wound up to `charge` sets off along `dir`, which is as long as the stick is pushed.
 pub fn leap_velocity(b: Bunny, dir: m.V3, charge: f32) -> m.V3 {
-    let pace = std.f32.max(b.speed, m.mix(GLIDE, 6.8, charge))
+    let pace = std.f32.max(b.speed, m.mix(GLIDE, 5.2, charge))
     dir.scale(pace).add(m.v3(0.0, m.mix(LEAP_LOW, LEAP_HIGH, charge), 0.0))
 }
 
@@ -289,11 +228,9 @@ fn Game.step_air(mut g: Game, dir: m.V3, push: f32, dt: f32) {
     g.bunny = b
     g.slide(b.vel.scale(dt))
 
-    if g.boing() { return }
     let b = g.bunny
     let floor = g.top_at(b.at, false, b.at.y - b.vel.y * dt + LEDGE)
     if b.vel.y <= 0.0 && b.at.y <= floor {
-        let hard = b.vel.y < -9.5
         b.at.y = floor
         b.vel.y = 0.0
         b.grounded = true
@@ -302,34 +239,10 @@ fn Game.step_air(mut g: Game, dir: m.V3, push: f32, dt: f32) {
         let loud = g.level.cell_at(b.at).loudness()
         g.say(.Land, b.at, 0.4 + loud * 0.4)
         g.say(step_cue(g.level.cell_at(b.at)), b.at, loud)
-        g.noise(b.at, loud * 6.0 + if hard { 1.5 } else { 0.0 })
+        g.noise(b.at, loud * LANDING_CARRIES * if b.soft { 0.5 } else { 1.0 })
         g.burst(.Dust, b.at, 4, 0.8, 0xff607070)
         g.shake = std.f32.max(g.shake, 0.06)
     }
-}
-
-/// A bunny that drops onto a fox's head bounces off, and the fox nods off. It takes a
-/// good wind-up or higher ground to come down fast enough.
-fn Game.boing(mut g: Game) -> bool {
-    let b = g.bunny
-    if b.vel.y > -4.2 { return false }
-    for i: u64 in 0..g.nfoxes.to_u64() {
-        let f = g.foxes[i]
-        let above = b.at.y - f.at.y
-        if f.up() && above > 1.1 && above < 1.75 && f.at.flat_dist(b.at) < 0.7 {
-            g.foxes[i].lull(50.0)
-            g.tally.naps += 1
-            g.bunny.vel.y = 7.0
-            g.bunny.air_t = 0.0
-            g.bunny.air_len = 2.0 * g.bunny.vel.y / LEAP_PULL
-            g.shake = std.f32.max(g.shake, 0.12)
-            g.say(.Thump, f.at, 0.7)
-            g.say(.FoxYawn, f.at, 0.9)
-            g.burst(.Dust, f.at.add(m.v3(0.0, 1.7, 0.0)), 10, 1.6, 0xffe0f0ff)
-            return true
-        }
-    }
-    false
 }
 
 /// Flips a pouch of lavender over the shoulder, to burst on the ground behind.
@@ -342,23 +255,12 @@ fn Game.toss(mut g: Game) {
     g.clouds[g.next_cloud.to_u64()] = Cloud { pouch, at: b.at, age: 99.0 }
     g.next_cloud = (g.next_cloud + 1) % 8
     g.bunny.toss_t = 0.0
+    g.bunny.pouches -= 1
     g.say(.Throw, b.at, 0.35)
 }
 
-fn Game.give(mut g: Game) {
-    for i: u64 in 0..g.baits.len() {
-        if g.baits[i].life <= 0.0 {
-            let b = g.bunny
-            g.baits[i] = Bait { at: b.at, life: 1.0 }
-            g.bunny.sandwiches -= 1
-            g.say(.GiveSandwich, b.at, 0.7)
-            return
-        }
-    }
-}
-
 @repr(C, u8) @derive(Copy, Eq)
-pub enum Offer { Nothing, Pick, Place, Drag, LetGo }
+pub enum Offer { Nothing, Pick, Place }
 
 @derive(Copy)
 pub struct Chance { pub offer: Offer, pub index: u64, pub at: m.V3 }
@@ -367,7 +269,6 @@ pub struct Chance { pub offer: Offer, pub index: u64, pub at: m.V3 }
 pub fn Game.chance(g: Game) -> Chance {
     let b = g.bunny
     if !b.grounded || !b.free() { return Chance { offer: .Nothing, index: 0, at: b.at } }
-    if b.drag >= 0 { return Chance { offer: .LetGo, index: 0, at: b.at } }
     let best = Chance { offer: .Nothing, index: 0, at: b.at }
     let near: f32 = 1.35
     for i: u64 in 0..g.nblooms.to_u64() {
@@ -383,15 +284,6 @@ pub fn Game.chance(g: Game) -> Chance {
         if !v.full && b.carried[v.color.to_u64()] && d < near && (v.at.y - b.at.y).abs() < 1.3 {
             near = d
             best = Chance { offer: .Place, index: i, at: v.at }
-        }
-    }
-    if best.offer != .Nothing { return best }
-    for i: u64 in 0..g.nfoxes.to_u64() {
-        let f = g.foxes[i]
-        let d = f.at.flat_dist(b.at)
-        if f.mind == .Asleep && f.act == .Asleep && d < near && f.at.level_with(b.at) {
-            near = d
-            best = Chance { offer: .Drag, index: i, at: f.at }
         }
     }
     best
@@ -410,40 +302,66 @@ fn Game.step_touch(mut g: Game, input: Input) {
                 g.burst(.Petal, c.at.add(m.v3(0.0, 0.5, 0.0)), 8, 1.0, scene.FLOWERS[g.blooms[c.index].color.to_u64()])
             }
             .Place => g.place(c.index),
-            .Drag => {
-                g.bunny.drag = c.index.to_i32()
-                g.foxes[c.index].act = .Dragged
-                g.foxes[c.index].act_t = 0.0
-            }
-            .LetGo => {
-                g.foxes[g.bunny.drag.to_u64()].act = .Asleep
-                g.bunny.drag = -1
-            }
             .Nothing => {}
         }
     }
     let b = g.bunny
-    if b.drag >= 0 {
-        let i = b.drag.to_u64()
-        let hold = b.at.add(m.heading(b.yaw).scale(1.16))
-        g.foxes[i].at = m.v3(hold.x, m.toward(g.foxes[i].at.y, g.level.ground_at(hold), 0.08), hold.z)
-        if (g.foxes[i].at.y - b.at.y).abs() > 0.8 { g.bunny.drag = -1 }
-        g.foxes[i].yaw = b.yaw
-        g.foxes[i].cycle = b.stride
-        if g.foxes[i].mind != .Asleep { g.bunny.drag = -1 }
-    }
-    for i: u64 in 0..g.npickups.to_u64() {
-        let p = g.pickups[i]
-        if !p.taken && p.at.flat_dist(b.at) < 0.7 && p.at.level_with(b.at) {
-            g.pickups[i].taken = true
-            if p.kind == .Sandwich { g.bunny.sandwiches += 1 } else { g.bunny.pebbles += 3 }
-            g.say(.MenuPick, p.at, 0.8)
+    for i: u64 in 0..g.neggs.to_u64() {
+        let e = g.eggs[i]
+        if !e.taken && e.at.flat_dist(b.at) < 0.7 && e.at.level_with(b.at) {
+            g.eggs[i].taken = true
+            g.tally.eggs += 1
+            g.say(.Eat, e.at, 0.9)
         }
     }
-    if g.exit_open && b.at.flat_dist(g.exit) < 0.9 && b.at.level_with(g.exit) && g.ending == .Playing {
+    if g.way_out() && b.grounded && g.at_the_mouth() {
         g.ending = .Won
+        g.bunny.vel = m.ZERO
     }
 }
+
+/// The grate drops while a fox is on the bunny's tail.
+pub fn Game.way_out(g: Game) -> bool { g.exit_open && g.phase != .Alert }
+
+/// Whether the bunny stands in front of the exit and faces in.
+fn Game.at_the_mouth(g: Game) -> bool {
+    let b = g.bunny
+    let out = m.heading(g.exit_yaw)
+    let from = b.at.sub(g.exit)
+    let ahead = from.dot(out)
+    let aside = from.dot(m.v3(out.z, 0.0, -out.x)).abs()
+    ahead > 0.5 && ahead < 1.05 && aside < 0.45 && b.at.level_with(g.exit) && m.heading(b.yaw).dot(out) < -0.6
+}
+
+pub const DUCK_FOR: f32 = 0.3
+pub const GONE_AT: f32 = 0.9
+
+/// The bunny squares up to the hole, dives in, and the grate shuts behind it. `t` is since it got there.
+fn Game.step_exit(mut g: Game, t: f32, dt: f32) {
+    let out = m.heading(g.exit_yaw)
+    let mouth = g.exit.add(out.scale(0.85))
+    let b = g.bunny
+    b.yaw = m.damp_angle(b.yaw, g.exit_yaw + std.f32.PI, 14.0, dt)
+    if t < DUCK_FOR {
+        b.at = m.v3(m.damp(b.at.x, mouth.x, 14.0, dt), b.at.y, m.damp(b.at.z, mouth.z, 14.0, dt))
+    } else {
+        let into = m.clamp01((t - DUCK_FOR) / (GONE_AT - DUCK_FOR))
+        b.at = mouth.sub(out.scale(into * into * 1.25)).add(m.v3(0.0, std.f32.sin(into * std.f32.PI) * 0.12, 0.0))
+        if b.act != .Enter {
+            b.start(.Enter)
+            g.say(.Scurry, g.exit, 0.9)
+            g.burst(.Dust, b.at, 8, 1.1, 0xff607070)
+        }
+    }
+    g.bunny = b
+    if t >= SHUT_AT && t - dt < SHUT_AT {
+        g.exit_open = false
+        g.say(.ExitShut, g.exit, 1.0)
+        g.shake = std.f32.max(g.shake, 0.08)
+    }
+}
+
+const SHUT_AT: f32 = 1.35
 
 fn Game.place(mut g: Game, i: u64) {
     let v = g.vases[i]
@@ -457,5 +375,4 @@ fn Game.place(mut g: Game, i: u64) {
     g.exit_open = true
     g.say(.AllPlaced, v.at, 1.0)
     g.say(.ExitOpen, g.exit, 1.0)
-    if g.phase == .Hidden { g.enter(.Caution) }
 }

@@ -12,7 +12,6 @@ pub enum Thing {
     SpyCam
     /// a post that carries one end of a laser fence
     Emitter
-    Pebble
     /// A little bag of lavender.
     Pouch
     /// state: 0 closed, 1 open
@@ -182,15 +181,6 @@ fn Kit.relight(k: Kit, mut g: gfx.Gfx, l: lv.Level) {
     for i: u64 in k.base_verts.to_u64()..g.nverts.to_u64() { relight_vert(mut g.verts[i], l) }
 }
 
-/// Bakes light again into the loaded geometry that a lamp at `at` can touch, after it changes.
-pub fn Kit.relight_near(k: Kit, mut g: gfx.Gfx, l: lv.Level, at: m.V3, reach: f32) {
-    let far = reach + 0.2
-    for i: u64 in k.base_verts.to_u64()..g.nverts.to_u64() {
-        let d = g.verts[i].p.sub(at)
-        if d.dot(d) < far * far { relight_vert(mut g.verts[i], l) }
-    }
-}
-
 /// A corner on a cell boundary is lit from the middle of the open cells around it, so a wall never
 /// lights the floor through its own foot.
 fn relight_vert(mut v: gfx.Vert, l: lv.Level) {
@@ -307,8 +297,7 @@ pub fn Kit.show(k: Kit, mut g: gfx.Gfx, thing: Thing, at: m.Xf, state: u32, ligh
             g.draw(k.things[8], [at], light)
             for y in EMITTER_BEAMS { glow(mut g, at.point(m.v3(0.0, y, 0.0)), 0.3, 0xff2010a0) }
         }
-        .Pebble => g.draw(k.things[9], [at], light),
-        .Pouch => g.draw(k.things[13], [at], light),
+        .Pouch => g.draw(k.things[9], [at], light),
         .Exit => {
             g.draw(k.things[10], [at], light)
             if state == 0 { g.draw(k.things[11], [at], light) } else {

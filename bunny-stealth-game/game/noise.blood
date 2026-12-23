@@ -1,35 +1,32 @@
 namespace sim
 
+/// A sound worth showing: it draws a ring as wide as it carries.
+pub fn Game.noise(mut g: Game, at: m.V3, reach: f32) {
+    if reach > 1.0 { g.ring(at, reach) }
+    g.heard(at, reach)
+}
+
+fn Game.ring(mut g: Game, at: m.V3, reach: f32) {
+    g.emit(Bit { kind: .Ring, at: at.add(m.v3(0.0, 0.06, 0.0)), vel: m.v3(reach, 0.0, 0.0), age: 0.0, span: 0.7, color: 0xffd0ffd0 })
+}
+
 /// Tells every fox in earshot to come and look. Walls and hedges dampen the sound.
-pub fn Game.noise(mut g: Game, at: m.V3, radius: f32) {
-    if radius <= 0.0 { return }
-    if at.flat_dist(g.bunny.at) < 0.5 { g.bunny.noise = std.f32.max(g.bunny.noise, radius) }
-    if radius > 1.0 {
-        g.emit(Bit { kind: .Ring, at: at.add(m.v3(0.0, 0.06, 0.0)), vel: m.v3(radius, 0.0, 0.0), age: 0.0, span: 0.55, color: 0xffd0ffd0 })
-    }
+fn Game.heard(mut g: Game, at: m.V3, reach: f32) {
     for i: u64 in 0..g.nfoxes.to_u64() {
         let f = g.foxes[i]
-        let d = f.at.flat_dist(at)
         let open = g.level.clear(at.add(m.v3(0.0, 1.0, 0.0)), f.at.add(m.v3(0.0, 1.6, 0.0)))
-        if d < (if open { radius } else { radius * 0.65 }) {
-            match f.mind {
-                .Patrol | .Investigate | .Search => g.make_curious(i, at),
-                .Asleep if radius > 5.0 && d < 3.0 => { g.foxes[i].nap = std.f32.min(f.nap, 0.5) }
-                _ => {}
-            }
-        }
+        if f.calm() && f.at.flat_dist(at) < (if open { reach } else { reach * 0.65 }) { g.make_curious(i, at) }
     }
 }
 
 pub fn Game.make_curious(mut g: Game, i: u64, at: m.V3) {
     let f = g.foxes[i]
-    if f.mind == .Patrol || f.mind == .Search { g.say(.Curious, f.at, 0.8) }
-    f.mind = .Curious
-    f.t = 0.0
-    f.trail = -1
-    f.bait = -1
+    if f.mind == .Patrol {
+        g.say(.Curious, f.at, 0.8)
+        g.say(.FoxHuh, f.at, 0.7)
+    }
+    if f.mind == .Patrol || f.mind == .Search { f.think(.Curious) }
+    f.plan_t = 0.0
     f.goal = at
-    f.shown = at
     g.foxes[i] = f
-    g.say(.FoxHuh, f.at, 0.7)
 }

@@ -13,8 +13,6 @@ pub struct Hall {
     pub in_right: f32
     pub out_left: f32
     pub out_right: f32
-    pub thin_left: f32
-    pub thin_right: f32
 }
 
 const SAME_L: u32 = 0

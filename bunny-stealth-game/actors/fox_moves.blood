@@ -2,9 +2,6 @@ namespace cast
 
 const ON_SHOULDER: Grip = Grip { at: m.V3 { x: 0.2, y: 0.1, z: 0.28 }, turn: m.V3 { x: -2.62, y: -0.1, z: 0.0 } }
 
-/// Flat on the grass in front of a fox that sits or lies.
-const ON_GRASS: Grip = Grip { at: m.V3 { x: -0.45, y: 0.04, z: 0.76 }, turn: m.V3 { x: 0.0, y: 1.45, z: 0.0 }, ground: 1.0 }
-
 const WARDEN: Stance = Stance {
     at: m.V3 { x: 0.0, y: -0.02, z: 0.0 },
     hips: m.V3 { x: 0.0, y: 0.08, z: 0.0 },
@@ -38,41 +35,6 @@ const STALK: Stance = Stance {
     ..WARDEN
 }
 
-const SITTING: Stance = Stance {
-    at: m.V3 { x: 0.0, y: -0.8, z: -0.1 },
-    hips: m.V3 { x: -0.12, y: 0.0, z: 0.0 },
-    spine: m.V3 { x: 0.16, y: 0.0, z: 0.0 },
-    chest: m.V3 { x: 0.12, y: 0.0, z: 0.0 },
-    head: m.V3 { x: -0.06, y: 0.0, z: 0.0 },
-    tail: m.V3 { x: 1.42, y: 1.1, z: 0.0 },
-    tips: m.V3 { x: 0.0, y: 0.0, z: 0.45 },
-    foot_r: Foot { at: m.V3 { x: 0.2, y: 0.0, z: 0.5 }, yaw: 0.3, knee: 0.35 },
-    foot_l: Foot { at: m.V3 { x: -0.18, y: 0.0, z: 0.56 }, yaw: -0.25, knee: 0.35 },
-    hand_r: Grip { at: m.V3 { x: 0.2, y: -0.16, z: 0.24 } },
-    hand_l: Grip { at: m.V3 { x: -0.2, y: -0.16, z: 0.24 } },
-    tool: ON_GRASS,
-    carry: 0.0,
-    ..WARDEN
-}
-
-const CURLED: Stance = Stance {
-    at: m.V3 { x: 0.12, y: -0.765, z: -0.12 },
-    hips: m.V3 { x: 0.0, y: 0.0, z: 1.5 },
-    spine: m.V3 { x: 0.55, y: 0.0, z: 0.0 },
-    chest: m.V3 { x: 0.65, y: 0.0, z: 0.0 },
-    head: m.V3 { x: 0.55, y: 0.0, z: 0.0 },
-    ears: m.V3 { x: -0.45, y: 0.0, z: -0.1 },
-    tail: m.V3 { x: -1.45, y: 0.0, z: 0.45 },
-    tips: m.V3 { x: -0.3, y: 0.0, z: -0.3 },
-    foot_r: Foot { at: m.V3 { x: 0.09, y: 0.52, z: 0.16 }, pitch: 0.6, tuck: 1.0 },
-    foot_l: Foot { at: m.V3 { x: -0.06, y: 0.46, z: 0.12 }, pitch: 0.6, tuck: 1.0 },
-    hand_r: Grip { at: m.V3 { x: 0.09, y: 0.05, z: 0.24 }, elbow: 0.2 },
-    hand_l: Grip { at: m.V3 { x: -0.09, y: 0.1, z: 0.24 }, elbow: 0.1 },
-    tool: ON_GRASS,
-    carry: 0.0,
-    lids: 1.0,
-}
-
 pub fn fox_pose(move_: FoxMove, t: f32) -> Pose {
     let s = match move_ {
         .Idle => fox_idle(t),
@@ -81,21 +43,15 @@ pub fn fox_pose(move_: FoxMove, t: f32) -> Pose {
         .Look => fox_search(t),
         .Ready => fox_ready(t),
         .Swing => play(SWING, t),
-        .Radio => fox_radio(t),
         .Startle => play(STARTLE, t),
-        .Doze => play(DOZE, t),
-        .Asleep => fox_asleep(t),
-        .Wake => play(WAKE, t),
-        .Dragged => fox_dragged(t),
-        .Munch => fox_munch(t),
         .Sneeze => play(SNEEZE, t),
     }
     let p = fox_solve(s)
-    if move_ == .Idle || move_ == .Radio || move_ == .Asleep || move_ == .Munch {
+    if move_ == .Idle {
         let u = std.f32.rem_euclid(t, 5.2)
         p.turn[EAR_R].y += (swell(u, 1.0, 1.2) + swell(u, 3.6, 3.8)) * 0.6
         p.turn[EAR_L].y -= (swell(u, 2.3, 2.5) + swell(u, 2.55, 2.75)) * 0.6
-        if move_ != .Asleep { p.turn[LIDS].x *= 1.0 - swell(u, 0.6, 0.78) - swell(u, 3.1, 3.28) }
+        p.turn[LIDS].x *= 1.0 - swell(u, 0.6, 0.78) - swell(u, 3.1, 3.28)
     }
     p
 }
@@ -223,18 +179,6 @@ const SWING: [Key; 6] = [
     Key { t: 0.55, ease: .Smooth, to: STALK },
 ]
 
-fn fox_radio(t: f32) -> Stance {
-    let s = WARDEN
-    let talk = wave(t * 2.3) * hold(std.f32.rem_euclid(t, 3.0), 0.1, 1.9, 0.1)
-    s.hips.y = 0.2
-    s.head = m.v3(0.2 + talk * 0.05, -0.42, 0.14 + talk * 0.02)
-    s.hand_l = Grip { at: m.v3(-0.11, 0.07, 0.23), turn: m.v3(0.1, 0.3, 0.2), elbow: 1.1 }
-    s.ears = m.v3(-0.1 + talk * 0.05, 0.0, -0.08)
-    s.tail.y = wave(t * 0.5) * 0.3
-    s.tips.y = wave(t * 0.5 - 0.2) * 0.25
-    s
-}
-
 const ALARMED: Stance = Stance {
     at: m.V3 { x: 0.0, y: -0.12, z: -0.02 }, hips: m.V3 { x: 0.1, y: 0.12, z: 0.0 },
     spine: m.V3 { x: 0.12, y: 0.0, z: 0.0 }, chest: m.V3 { x: 0.06, y: 0.0, z: 0.0 }, head: m.V3 { x: -0.26, y: -0.1, z: 0.0 },
@@ -264,135 +208,6 @@ const STARTLE: [Key; 5] = [
     } },
     Key { t: 0.45, ease: .Smooth, to: ALARMED },
 ]
-
-const YAWN_PAW: Grip = Grip { at: m.V3 { x: -0.1, y: 0.27, z: 0.3 }, turn: m.V3 { x: -0.2, y: 0.0, z: 0.4 }, elbow: 1.3 }
-
-const DOZE: [Key; 9] = [
-    Key { t: 0.0, ease: .Smooth, to: WARDEN },
-    Key { t: 0.24, ease: .Smooth, to: Stance {
-        at: m.V3 { x: 0.0, y: 0.0, z: -0.02 }, spine: m.V3 { x: -0.12, y: 0.0, z: 0.0 }, chest: m.V3 { x: -0.16, y: 0.0, z: 0.0 },
-        head: m.V3 { x: -0.42, y: 0.0, z: 0.0 }, ears: m.V3 { x: -0.7, y: 0.0, z: -0.25 }, tail: m.V3 { x: 1.0, y: 0.0, z: 0.0 },
-        hand_l: YAWN_PAW, lids: 0.85, ..WARDEN
-    } },
-    Key { t: 0.4, ease: .Smooth, to: Stance {
-        at: m.V3 { x: 0.0, y: 0.0, z: -0.03 }, spine: m.V3 { x: -0.14, y: 0.0, z: 0.05 }, chest: m.V3 { x: -0.18, y: 0.0, z: 0.0 },
-        head: m.V3 { x: -0.5, y: 0.0, z: 0.1 }, ears: m.V3 { x: -0.85, y: 0.0, z: -0.3 }, tail: m.V3 { x: 1.1, y: 0.0, z: 0.0 },
-        hand_l: YAWN_PAW, lids: 1.0, ..WARDEN
-    } },
-    Key { t: 0.6, ease: .Smooth, to: Stance {
-        at: m.V3 { x: 0.06, y: -0.07, z: 0.0 }, hips: m.V3 { x: 0.05, y: 0.0, z: -0.08 }, spine: m.V3 { x: 0.2, y: 0.0, z: -0.08 },
-        chest: m.V3 { x: 0.15, y: 0.0, z: -0.06 }, head: m.V3 { x: 0.35, y: 0.0, z: -0.16 }, ears: m.V3 { x: -0.4, y: 0.0, z: -0.3 },
-        tool: Grip { at: m.V3 { x: 0.24, y: -0.05, z: 0.24 }, turn: m.V3 { x: -2.3, y: -0.2, z: 0.0 } }, lids: 0.7, ..WARDEN
-    } },
-    Key { t: 0.78, ease: .Smooth, to: Stance {
-        at: m.V3 { x: -0.06, y: -0.2, z: -0.02 }, hips: m.V3 { x: 0.12, y: 0.0, z: 0.09 }, spine: m.V3 { x: 0.24, y: 0.0, z: 0.08 },
-        chest: m.V3 { x: 0.16, y: 0.0, z: 0.06 }, head: m.V3 { x: 0.3, y: 0.0, z: 0.18 }, ears: m.V3 { x: -0.4, y: 0.0, z: -0.3 },
-        foot_r: Foot { at: m.V3 { x: 0.17, y: 0.0, z: 0.16 }, yaw: 0.3, knee: 0.25 },
-        foot_l: Foot { at: m.V3 { x: -0.16, y: 0.0, z: 0.24 }, yaw: -0.2, knee: 0.25 },
-        tool: Grip { at: m.V3 { x: 0.3, y: 0.72, z: 0.42 }, turn: m.V3 { x: -0.9, y: 1.1, z: 0.0 }, ground: 1.0 }, lids: 0.8, ..WARDEN
-    } },
-    Key { t: 1.05, ease: .Smooth, to: Stance {
-        head: m.V3 { x: 0.2, y: 0.0, z: 0.1 }, ears: m.V3 { x: -0.4, y: 0.0, z: -0.3 },
-        tool: Grip { at: m.V3 { x: 0.05, y: 0.12, z: 0.6 }, turn: m.V3 { x: 0.0, y: 1.4, z: 0.0 }, ground: 1.0 }, carry: 0.8, lids: 0.9, ..SITTING
-    } },
-    Key { t: 1.2, ease: .Smooth, to: Stance {
-        at: m.V3 { x: 0.03, y: -0.8, z: -0.1 }, hips: m.V3 { x: 0.0, y: 0.0, z: 0.35 }, spine: m.V3 { x: 0.3, y: 0.0, z: 0.1 },
-        chest: m.V3 { x: 0.3, y: 0.0, z: 0.1 }, head: m.V3 { x: 0.35, y: 0.0, z: 0.1 }, ears: m.V3 { x: -0.45, y: 0.0, z: -0.2 },
-        hand_l: Grip { at: m.V3 { x: -0.36, y: 0.05, z: 0.22 }, ground: 1.0, elbow: 1.0 },
-        tail: m.V3 { x: 0.3, y: 0.6, z: 0.5 }, lids: 1.0, ..SITTING
-    } },
-    Key { t: 1.42, ease: .Smooth, to: Stance {
-        at: m.V3 { x: 0.1, y: -0.79, z: -0.12 }, hips: m.V3 { x: 0.0, y: 0.0, z: 1.3 }, spine: m.V3 { x: 0.36, y: 0.0, z: -0.08 },
-        chest: m.V3 { x: 0.4, y: 0.0, z: -0.06 }, head: m.V3 { x: 0.2, y: 0.0, z: 0.0 }, tail: m.V3 { x: -0.7, y: 0.0, z: 0.7 }, ..CURLED
-    } },
-    Key { t: 1.6, ease: .Settle, to: CURLED },
-]
-
-fn fox_asleep(t: f32) -> Stance {
-    let s = CURLED
-    let breath = (1.0 - std.f32.cos(t * 0.24 * std.f32.TAU)) * 0.5
-    s.at.y += breath * 0.008
-    s.spine.x -= breath * 0.05
-    s.chest.x -= breath * 0.05
-    s.chest.z += breath * 0.03
-    s.head.x += breath * 0.05
-    s.tips.x -= breath * 0.06
-    s
-}
-
-const WAKE: [Key; 8] = [
-    Key { t: 0.0, ease: .Smooth, to: CURLED },
-    Key { t: 0.2, ease: .Smooth, to: Stance {
-        head: m.V3 { x: -0.1, y: 0.2, z: 0.0 }, ears: m.V3 { x: 0.1, y: 0.0, z: 0.0 }, lids: 0.5, ..CURLED
-    } },
-    Key { t: 0.45, ease: .Smooth, to: Stance {
-        at: m.V3 { x: 0.02, y: -0.8, z: -0.1 }, hips: m.V3 { x: 0.0, y: 0.0, z: 0.3 },
-        head: m.V3 { x: -0.1, y: 0.2, z: -0.1 }, tail: m.V3 { x: 1.25, y: 0.7, z: 0.2 },
-        hand_l: Grip { at: m.V3 { x: -0.36, y: 0.06, z: 0.1 }, ground: 1.0, elbow: 1.0 }, lids: 0.4, ..SITTING
-    } },
-    Key { t: 0.66, ease: .Smooth, to: Stance {
-        at: m.V3 { x: 0.0, y: -0.66, z: 0.0 }, hips: m.V3 { x: 0.4, y: 0.0, z: 0.0 }, spine: m.V3 { x: 0.35, y: 0.0, z: 0.0 },
-        foot_r: Foot { at: m.V3 { x: 0.17, y: 0.0, z: 0.24 }, yaw: 0.35, knee: 0.5, pitch: 0.3 },
-        foot_l: Foot { at: m.V3 { x: -0.16, y: 0.0, z: 0.3 }, yaw: -0.25, knee: 0.5, pitch: 0.2 },
-        head: m.V3 { x: -0.3, y: 0.0, z: 0.0 }, tail: m.V3 { x: 0.9, y: 0.0, z: 0.0 }, tips: m.V3 { x: 0.2, y: 0.0, z: 0.0 },
-        tool: Grip { at: m.V3 { x: 0.1, y: 0.06, z: 0.62 }, turn: m.V3 { x: 0.0, y: 1.4, z: 0.0 }, ground: 1.0 }, carry: 0.9,
-        hand_l: Grip { at: m.V3 { x: -0.24, y: 0.42, z: 0.38 }, ground: 1.0, elbow: 1.0 }, lids: 0.4, ..SITTING
-    } },
-    Key { t: 0.9, ease: .Smooth, to: Stance {
-        at: m.V3 { x: 0.0, y: -0.18, z: 0.0 }, hips: m.V3 { x: 0.2, y: 0.0, z: 0.0 }, spine: m.V3 { x: 0.2, y: 0.0, z: 0.0 },
-        head: m.V3 { x: 0.0, y: 0.0, z: 0.0 }, ears: m.V3 { x: -0.4, y: 0.0, z: -0.25 },
-        foot_r: Foot { at: m.V3 { x: 0.16, y: 0.0, z: 0.12 }, yaw: 0.35, knee: 0.2 },
-        foot_l: Foot { at: m.V3 { x: -0.14, y: 0.0, z: 0.2 }, yaw: -0.2, knee: 0.2 },
-        tool: Grip { at: m.V3 { x: 0.26, y: 1.0, z: 0.42 }, turn: m.V3 { x: -1.1, y: 0.7, z: 0.0 }, ground: 1.0 }, lids: 0.5, ..WARDEN
-    } },
-    Key { t: 1.06, ease: .Smooth, to: Stance {
-        head: m.V3 { x: -0.05, y: 0.35, z: 0.1 }, ears: m.V3 { x: -0.3, y: 0.0, z: -0.25 }, lids: 0.9,
-        tool: Grip { at: m.V3 { x: 0.24, y: 0.08, z: 0.28 }, turn: m.V3 { x: -2.2, y: 0.0, z: 0.0 } }, ..WARDEN
-    } },
-    Key { t: 1.2, ease: .Smooth, to: Stance { head: m.V3 { x: -0.12, y: -0.35, z: -0.08 }, ears: m.V3 { x: 0.1, y: 0.0, z: 0.0 }, lids: 0.3, ..WARDEN } },
-    Key { t: 1.4, ease: .Smooth, to: WARDEN },
-]
-
-/// On its back, feet first, with the net tucked under its folded arms.
-fn fox_dragged(t: f32) -> Stance {
-    let tug = wave(t * 2.0)
-    let sway = wave(t - 0.15)
-    Stance {
-        at: m.v3(wave(t) * 0.02, -0.82 + tug * 0.006, -0.02),
-        hips: m.v3(-1.6, std.f32.PI + wave(t) * 0.04, 0.0),
-        spine: m.v3(0.12, 0.0, sway * 0.05),
-        chest: m.v3(0.1, 0.0, sway * 0.05),
-        head: m.v3(0.05 + tug * 0.03, 0.35 + sway * 0.12, sway * 0.08),
-        ears: m.v3(-0.1 + tug * 0.06, 0.0, -0.3),
-        tail: m.v3(-0.12, 0.0, 0.5 + wave(t - 0.1) * 0.15),
-        tips: m.v3(0.02, 0.0, wave(t - 0.3) * 0.25),
-        foot_r: Foot { at: m.v3(-0.075, 0.24 + tug * 0.012, -0.92), pitch: -1.2, yaw: std.f32.PI },
-        foot_l: Foot { at: m.v3(0.075, 0.24 + tug * 0.012, -0.92), pitch: -1.2, yaw: std.f32.PI },
-        hand_r: Grip { at: m.v3(0.05, -0.02, 0.2), turn: m.v3(0.0, 0.0, -1.35), elbow: 0.9 },
-        hand_l: Grip { at: m.v3(-0.05, -0.1, 0.2), turn: m.v3(0.0, 0.0, 1.35), elbow: 0.9 },
-        tool: Grip { at: m.v3(0.03, -0.05, 0.15), turn: m.v3(-1.25, 1.5708, -1.5708) },
-        lids: 1.0,
-    }
-}
-
-fn fox_munch(t: f32) -> Stance {
-    let s = SITTING
-    let u = std.f32.rem_euclid(t, 2.4)
-    let bite = swell(u, 0.15, 0.55)
-    let chew = wave(u * 3.2) * hold(u, 0.55, 2.2, 0.15)
-    let bliss = hold(u, 0.5, 2.1, 0.2)
-    s.spine.x += bite * 0.06
-    s.chest.y = wave(t / 2.4) * 0.06
-    s.head = m.v3(0.05 + bite * 0.24 + chew * 0.06 - bliss * 0.1, 0.0, wave(t / 4.8) * 0.14 * bliss)
-    s.ears = m.v3(-0.1 - bliss * 0.15 + chew * 0.05, 0.0, -0.1 - bliss * 0.1)
-    s.lids = m.clamp01(bliss * 0.95 + bite * 0.4)
-    let r = Grip { at: m.v3(0.075, 0.12 + bite * 0.09 - bliss * 0.03, 0.31 - bite * 0.01), turn: m.v3(-0.5, 0.0, -0.4), elbow: 0.7 }
-    s.hand_r = r
-    s.hand_l = r.mirrored()
-    s.tail.y = 1.1 + wave(t * 0.83) * 0.25
-    s.tips = m.v3(0.0, 0.0, 0.45 + wave(t * 0.83 - 0.2) * 0.3)
-    s
-}
 
 const SNEEZE: [Key; 7] = [
     Key { t: 0.0, ease: .Smooth, to: WARDEN },
@@ -427,10 +242,7 @@ const SNEEZE: [Key; 7] = [
     Key { t: 0.9, ease: .Smooth, to: WARDEN },
 ]
 
-test "the net comes down ahead of the warden, and a doze ends asleep" {
+test "the net comes down ahead of the warden" {
     let hoop = fox_net(fox_bones(fox_pose(.Swing, 0.28), m.IDENT)).p
     assert(hoop.sub(m.v3(0.0, 0.14, 1.3)).len() < 0.12)
-    let dozed = fox_bones(fox_pose(.Doze, 1.6), m.IDENT)
-    let asleep = fox_bones(fox_pose(.Asleep, 0.0), m.IDENT)
-    for i: u64 in 0..24 { assert(dozed[i].p.sub(asleep[i].p).len() < 0.001) }
 }

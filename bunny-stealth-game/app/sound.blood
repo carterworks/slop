@@ -28,17 +28,11 @@ pub struct Sound { pub synth: snd.Synth }
     s.synth.render(mut left, mut right)
 }
 
-const CUES: [snd.Cue; 43] = [
-    .StepGrass, .StepGravel, .StepTile, .StepCarpet, .StepWater, .FoxStep,
-    .Leap, .Land, .Thump, .Puff, .Sneeze, .LieDown, .Snore, .Drag,
-    .Throw, .PebbleHit, .LampBreak,
-    .PickFlower, .PlaceFlower, .AllPlaced, .ExitOpen, .Eat, .Wriggle, .Caught,
-    .GogglesOn, .GogglesOff,
-    .Spotted, .Curious, .AllClear,
-    .FoxHuh, .FoxHey, .FoxRadio, .FoxYawn,
-    .NetSwing, .NetCatch, .LaserTrip, .CameraTurn, .CameraLock,
-    .MenuMove, .MenuPick, .Rank,
-    .Munch, .GiveSandwich,
+const CUES: [snd.Cue; 31] = [
+    .StepGrass, .StepGravel, .StepTile, .StepCarpet, .StepWater, .FoxStep, .Leap, .Land,
+    .Puff, .Sneeze, .Scurry, .Throw, .PickFlower, .PlaceFlower, .AllPlaced, .ExitOpen,
+    .ExitShut, .Eat, .Caught, .Spotted, .Curious, .AllClear, .FoxHuh, .FoxHey,
+    .NetSwing, .NetCatch, .LaserTrip, .CameraLock, .MenuMove, .MenuPick, .Rank,
 ]
 
-const MOODS: [snd.Mood; 8] = [.Silent, .Title, .Sneak, .Caution, .Evade, .Alert, .Win, .Lose]
+const MOODS: [snd.Mood; 7] = [.Silent, .Title, .Sneak, .Caution, .Alert, .Win, .Lose]

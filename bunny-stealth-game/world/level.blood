@@ -3,7 +3,7 @@ namespace lv
 pub const SIDE: u64 = 64
 
 @repr(C, u8) @derive(Copy, Eq, std.EnumTag)
-pub enum Cell { Void, Grass, Gravel, Tile, Carpet, Water, Tall, Wall, Hedge, Planter, Crate, Glass, Fence, Burrow }
+pub enum Cell { Void, Grass, Gravel, Tile, Carpet, Water, Tall, Wall, Hedge, Planter, Crate, Shelf, Glass, Fence, Burrow }
 
 pub fn Cell.of(c: u8) -> Cell {
     match c {
@@ -17,6 +17,7 @@ pub fn Cell.of(c: u8) -> Cell {
         'H' => .Hedge,
         'h' => .Planter,
         'c' => .Crate,
+        's' => .Shelf,
         'G' => .Glass,
         'F' => .Fence,
         'o' => .Burrow,
@@ -30,6 +31,7 @@ pub fn Cell.height(c: Cell) -> f32 {
         .Void => 6.0,
         .Wall | .Glass | .Fence => 3.0,
         .Hedge | .Burrow => 2.4,
+        .Shelf => 1.5,
         .Planter | .Crate => 0.9,
         _ => 0.0,
     }
@@ -48,11 +50,12 @@ pub fn Cell.loudness(c: Cell) -> f32 {
     match c {
         .Gravel | .Water => 1.0,
         .Tile | .Crate => 0.7,
+        .Shelf => 0.35,
         .Carpet => 0.15,
         .Glass => 1.0,
         .Hedge => 0.75,
-        .Tall => 0.45,
-        _ => 0.35,
+        .Tall => 0.6,
+        _ => 0.5,
     }
 }
 

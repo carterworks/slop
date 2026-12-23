@@ -2,7 +2,6 @@ namespace snd
 
 /// Everything that is not a sample happens once per block: envelopes, sweeps and note starts.
 pub const BLOCK: u64 = 32
-pub const STRINGS: u64 = 10
 pub const STRING_LEN: u64 = 2048
 
 @repr(C, u32) @derive(Copy, Eq)

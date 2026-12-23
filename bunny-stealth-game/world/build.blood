@@ -67,7 +67,7 @@ fn ground_sheet(c: lv.Cell) -> Sheet {
     }
 }
 
-fn is_solid(c: lv.Cell) -> bool { c == .Wall || c == .Hedge || c == .Burrow || c == .Planter || c == .Crate || c == .Void }
+fn is_solid(c: lv.Cell) -> bool { c == .Wall || c == .Hedge || c == .Burrow || c == .Planter || c == .Crate || c == .Shelf || c == .Void }
 
 /// Which of the cell's four quarters light from `to` reaches in part: bit 1 is +x, bit 2 is +z.
 fn half_lit(l: lv.Level, x: i32, z: i32, to: m.V3, far: bool) -> u32 {
@@ -414,6 +414,20 @@ const HEDGE_RIBS: [Rib; 5] = [
     Rib { out: 0.03, y: 2.22, v: 6, k: 1.15 },
     Rib { out: -0.1, y: 2.4, v: 0, k: 1.3 },
 ]
+/// A plinth under a slab that juts out, so that it reads as a place to get up on.
+const SHELF_RIBS: [Rib; 5] = [
+    Rib { out: 0.0, y: 0.0, v: 96, k: 0.6 },
+    Rib { out: 0.0, y: 0.5, v: 80, k: 0.95 },
+    Rib { out: 0.0, y: 1.32, v: 54, k: 0.7 },
+    Rib { out: 0.13, y: 1.36, v: 6, k: 1.1 },
+    Rib { out: 0.13, y: 1.5, v: 0, k: 1.7 },
+]
+const ROOM_SHELF_RIBS: [Rib; 4] = [
+    Rib { out: 0.0, y: 0.0, v: 96, k: 0.6 },
+    Rib { out: 0.0, y: 1.3, v: 62, k: 0.9 },
+    Rib { out: 0.12, y: 1.35, v: 6, k: 1.1 },
+    Rib { out: 0.12, y: 1.5, v: 0, k: 1.7 },
+]
 const TROUGH_RIBS: [Rib; 5] = [
     Rib { out: 0.0, y: 0.0, v: 31, k: 0.65 },
     Rib { out: 0.0, y: 0.72, v: 6, k: 1.0 },
@@ -432,6 +446,14 @@ const BASIN_RIBS: [Rib; 5] = [
 
 fn indoors(c: lv.Cell) -> bool { c == .Tile || c == .Carpet }
 
+/// Whether a cell is part of a room, as furniture is when there is floor beside it.
+fn in_room(l: lv.Level, x: i32, z: i32) -> bool {
+    let c = mass_of(l, x, z)
+    if c != .Shelf && c != .Planter && c != .Crate { return indoors(c) }
+    for i: i32 in 0..9 { if indoors(l.cell(x + i % 3 - 1, z + i / 3 - 1)) { return true } }
+    false
+}
+
 /// Every upright surface that joins its neighbours into one long mass.
 fn build_masses(mut g: gfx.Gfx, mut pen: gfx.Pen, mut far: Distant, l: lv.Level, x0: i32, z0: i32, thrift: u32) {
     let cols: i32 = if thrift > 0 { 1 } else { 2 }
@@ -448,7 +470,7 @@ fn build_masses(mut g: gfx.Gfx, mut pen: gfx.Pen, mut far: Distant, l: lv.Level,
                 let (x, z) = if rx != 0 { (x0 + i, z0 + line) } else { (x0 + line, z0 + i) }
                 let c = mass_of(l, x, z)
                 let mouth = l.cell(x, z) == .Burrow && burrow_runs_z(l, x, z) == (ox == 0)
-                let built = c == .Wall || c == .Hedge || c == .Planter || c == .Water
+                let built = c == .Wall || c == .Hedge || c == .Planter || c == .Shelf || c == .Water
                 let from = if built { shown_from(l, x, z, ox, oz) ?? -1.0 } else { -1.0 }
                 let kept = join
                 let before = was
@@ -456,12 +478,12 @@ fn build_masses(mut g: gfx.Gfx, mut pen: gfx.Pen, mut far: Distant, l: lv.Level,
                 was = .Void
                 if from < 0.0 { continue }
                 let s = Side { cols, ..side_of(l, x, z, d) }
-                let room = indoors(mass_of(l, x + ox, z + oz))
+                let room = in_room(l, x + ox, z + oz)
                 if mouth {
                     burrow_mouth(mut g, mut pen, mut far, s, c, room)
                     continue
                 }
-                let link = if before == c && s.turn_l == 0.0 && was_at.0 == s.left.y && was_at.1 == from && (c != .Wall || was_in == room) { kept } else { Option<u32>.None }
+                let link = if before == c && s.turn_l == 0.0 && was_at.0 == s.left.y && was_at.1 == from && (c != .Wall && c != .Shelf || was_in == room) { kept } else { Option<u32>.None }
                 was = c
                 was_in = room
                 was_at = (s.left.y, from)
@@ -469,12 +491,14 @@ fn build_masses(mut g: gfx.Gfx, mut pen: gfx.Pen, mut far: Distant, l: lv.Level,
                     .Wall => if room { ROOM_RIBS } else { FACADE_RIBS },
                     .Hedge => HEDGE_RIBS,
                     .Planter => TROUGH_RIBS,
+                    .Shelf => if room { ROOM_SHELF_RIBS } else { SHELF_RIBS },
                     _ => BASIN_RIBS,
                 }
                 let sheet = match c {
                     .Wall => if room { PANELLING } else { FACADE },
                     .Hedge => HEDGE,
                     .Planter => TROUGH,
+                    .Shelf => if room { PANELLING } else { FACADE },
                     _ => SLAB,
                 }
                 let (ribs, n) = cut_ribs(profile, from)
@@ -489,19 +513,23 @@ fn build_trim(mut g: gfx.Gfx, mut pen: gfx.Pen, l: lv.Level, x0: i32, z0: i32, t
     for z: i32 in z0..z0 + CHUNK {
         for x: i32 in x0..x0 + CHUNK {
             let c = mass_of(l, x, z)
-            if c != .Hedge && c != .Wall { continue }
+            if c != .Hedge && c != .Wall && c != .Shelf { continue }
             for d: u64 in 0..4 {
                 let (ox, oz) = SIDES[d]
-                let n = mass_of(l, x + ox, z + oz)
+                let room = in_room(l, x + ox, z + oz)
                 let from = shown_from(l, x, z, ox, oz) ?? -1.0
                 if from < 0.0 { continue }
                 let s = side_of(l, x, z, d)
+                if c == .Shelf {
+                    if !room && from == 0.0 { ivy(mut g, mut pen, s, 1.42) }
+                    continue
+                }
                 if c == .Hedge && thrift < 3 { fringe(mut g, mut pen, s) }
                 if l.cell(x, z) == .Burrow {
                     if burrow_runs_z(l, x, z) == (ox == 0) { collar(mut g, mut pen, s, c == .Hedge) }
                 } else if c == .Wall && s.turn_l == 0.0 && s.turn_r == 0.0 && from < 0.8 {
-                    window(mut g, mut pen, l, x, z, s, indoors(n), thrift < 2)
-                    if !indoors(n) && !has_window(l, x, z) && from == 0.0 { ivy(mut g, mut pen, s, 2.3) }
+                    window(mut g, mut pen, l, x, z, s, room, thrift < 2)
+                    if !room && !has_window(l, x, z) && from == 0.0 { ivy(mut g, mut pen, s, 2.3) }
                 }
             }
         }
@@ -598,6 +626,7 @@ fn build_cells(mut g: gfx.Gfx, mut pen: gfx.Pen, l: lv.Level, x0: i32, z0: i32) 
             match mass_of(l, x, z) {
                 .Wall => cap(mut g, mut pen, l, x, z, 3.0, -0.1, SLAB.patch(u, v, 32, 32), 1.0),
                 .Hedge => cap(mut g, mut pen, l, x, z, 2.4, 0.1, HEDGE_TOP.patch(u, v, 32, 32), 1.2),
+                .Shelf => cap(mut g, mut pen, l, x, z, 1.5, -0.13, SLAB.patch(u, v, 32, 32), 1.6),
                 .Planter => {
                     cap(mut g, mut pen, l, x, z, 0.82, 0.12, SOIL.patch(u, v, 32, 32), 0.9)
                     bedding(mut g, mut pen, l, x, z)

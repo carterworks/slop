@@ -18,8 +18,7 @@ fn Mood.tempo(mood: Mood) -> f32 {
         .Silent => 120.0,
         .Title => 90.0,
         .Sneak | .Caution => 84.0,
-        .Evade => 112.0,
-        .Alert => 140.0,
+        .Alert => 118.0,
         .Win => 96.0,
         .Lose => 66.0,
     }
@@ -32,7 +31,6 @@ fn Mood.level(mood: Mood) -> f32 {
         .Title => 0.6,
         .Sneak => 0.5,
         .Caution => 0.6,
-        .Evade => 0.68,
         .Alert => 0.7,
         .Win => 0.52,
         .Lose => 0.6,
@@ -44,7 +42,6 @@ fn Mood.night(mood: Mood) -> f32 {
         .Silent => 0.0,
         .Title => 0.35,
         .Sneak | .Caution => 1.0,
-        .Evade => 0.6,
         .Alert => 0.2,
         .Win | .Lose => 0.7,
     }
@@ -100,7 +97,6 @@ pub fn Synth.conduct(mut s: Synth) {
             s.sneak_step(step, tension)
             s.caution_step(step, tension)
         }
-        .Evade => s.evade_step(step, tension),
         .Alert => s.alert_step(step, tension),
         .Win => s.win_step(step, tension),
         .Lose => s.lose_step(step),
@@ -368,37 +364,6 @@ fn Synth.caution_step(mut s: Synth, step: u32, tension: f32) {
         for i in 0u32..2 {
             s.play(0.0, Patch { attack: 2.0, trem_hz: 11.0 + i.to_f32(), trem: 0.7, cut: 2600.0, release: 2.0, ..bowed(74.0 + i.to_f32(), 5.0, 0.07 + 0.05 * tension, i.to_f32() - 0.5) })
         }
-    }
-}
-
-const EVADE_ROOTS: [u8; 8] = [38, 38, 41, 40, 38, 38, 34, 33]
-const EVADE_BASS: [u8; 16] = [1, 1, 0, 1, 1, 0, 1, 0, 1, 1, 0, 1, 0, 1, 1, 0]
-
-fn Synth.evade_step(mut s: Synth, step: u32, tension: f32) {
-    let beat = s.sixteenth()
-    let bar = step / 16
-    let tick = step % 16
-    let root = EVADE_ROOTS[(bar % 8).to_u64()].to_f32()
-    if tick == 0 || tick == 6 || tick == 8 { s.play(0.0, stride(if tick == 6 { 0.45 } else { 0.65 })) }
-    if tick == 4 || tick == 12 {
-        s.play(0.0, palm(215.0, 0.32 + 0.12 * tension, -0.15))
-        s.play(0.0, shaker(0.22 + 0.12 * tension))
-    }
-    if tick % 2 == 0 { s.play(0.0, hat(if tick % 4 == 2 { 0.19 } else { 0.1 }, 0.045, 0.3)) }
-    if tension > 0.5 && tick % 2 == 1 { s.play(0.0, hat(0.08, 0.03, -0.3)) }
-    if EVADE_BASS[tick.to_u64()] == 1 {
-        s.play(0.0, bassline(if tick == 13 { root + 12.0 } else { root }, beat * 0.8, 420.0 + 1500.0 * tension, 0.36))
-    }
-    if step % 4 == 0 {
-        let at = ((step / 4) % 32).to_u64()
-        if THEME[at] > 0 {
-            let time = length_at(THEME[0..32], at) * beat * 4.0
-            s.play(0.0, Patch { attack: 0.12, cut: 1500.0 + 2200.0 * tension, ..bowed(THEME[at].to_f32(), time, 0.26, -0.25) })
-        }
-    }
-    if tick == 0 && bar % 2 == 0 {
-        s.play(0.0, Patch { wave: OO, ..choir(root + 24.0, beat * 32.0, 0.13, -0.6) })
-        s.play(0.0, Patch { wave: OO, ..choir(root + 31.0, beat * 32.0, 0.13, 0.6) })
     }
 }
 

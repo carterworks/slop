@@ -11,17 +11,14 @@ pub fn Gfx.finish(mut g: Gfx) {
     let fb = ((look.fog >> 16) & 255).to_i32()
     let inv_span = 256.0 / std.f32.max(look.fog_far - look.fog_near, 0.01)
     let fog_far = 1.0 / std.f32.max(look.fog_near, 0.01)
-    let nv = (m.clamp01(look.night_vision) * 256.0).to_i32()
     let flash = (m.clamp01(look.flash) * 256.0).to_i32()
     let keep = all4(((1.0 - m.clamp01(look.fade)) * 256.0).to_i32())
     let low8 = all4(255)
     let none = std.simd.f32x4.splat(0.0)
     let one = std.simd.f32x4.splat(1.0)
-    let noise = run4((look.grain | 1).to_i32(), 1640531527)
     for y: u64 in 0..H {
         let row = ((y & 3) << 2)
         let dither = std.simd.i32x4.from_array([BAYER[row], BAYER[row | 1], BAYER[row | 2], BAYER[row | 3]])
-        let fy = y.to_f32() - 135.0
         for block: u64 in 0..W / 4 {
             let i = y * W + block * 4
             let c = ints_of(std.simd.u32x4.load_slice(g.fb, i))
@@ -37,18 +34,6 @@ pub fn Gfx.finish(mut g: Gfx) {
                 gr = toward4(gr, fg, f)
                 b = toward4(b, fb, f)
             }
-            if nv > 0 {
-                noise = noise * all4(1664525) + all4(1013904223)
-                let fx = (block * 4).to_f32() - 238.5
-                let vignette = std.num.clamp(300 - ((fx * fx * 0.6 + fy * fy) * 0.0062).to_i32(), 40, 256)
-                let lum = (r * all4(90) + gr * all4(130) + b * all4(60)) >> all4(8)
-                let speck = (noise >> all4(27)) & all4(31)
-                let amp = ((lum * all4(3) + all4(26) + speck) * all4(vignette)) >> all4(8)
-                let scan = if y & 1 == 0 { amp } else { (amp * all4(210)) >> all4(8) }
-                r = r + ((((scan >> all4(2)) - r) * all4(nv)) >> all4(8))
-                gr = gr + (((scan - gr) * all4(nv)) >> all4(8))
-                b = b + (((((scan * all4(72)) >> all4(8)) - b) * all4(nv)) >> all4(8))
-            }
             if flash > 0 {
                 r = toward4(r, 230, all4(flash))
                 gr = toward4(gr, 235, all4(flash))
@@ -61,5 +46,4 @@ pub fn Gfx.finish(mut g: Gfx) {
             std.simd.u32x4.store_slice(bits_of(out), mut g.fb, i)
         }
     }
-    g.look.grain = std.simd.i32x4.lane(noise, 0).to_u32()
 }

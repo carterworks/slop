@@ -11,13 +11,13 @@ node tools/replay.mjs SESSION sheet OUT.png T ...    the screen at each time
 node tools/replay.mjs SESSION clip OUT.mp4 FROM TO   video without sound`
 
 const home = new URL("../playtests/", import.meta.url).pathname
-const SCENES = ["title", "select", "play", "paused", "caught", "results"]
-const PHASES = ["hidden", "caution", "evade", "alert"]
-const MINDS = ["patrol", "curious", "investigate", "search", "startled", "radio", "chase", "sneezing", "munching", "dozing", "asleep", "waking"]
-const FIELDS = ["scene", "mission", "ending", "phase", "x", "y", "z", "yaw", "camYaw", "camPitch", "speed", "pluck", "light", "aware", "foxAway", "foxMind", "grounded", "low", "busy", "sandwiches", "pebbles", "carried", "placed"]
+const SCENES = ["title", "select", "play", "paused", "results"]
+const PHASES = ["hidden", "caution", "alert"]
+const MINDS = ["patrol", "curious", "investigate", "search", "startled", "chase", "sneezing"]
+const FIELDS = ["scene", "mission", "ending", "phase", "x", "y", "z", "yaw", "camYaw", "camPitch", "speed", "charge", "aware", "foxAway", "foxMind", "grounded", "low", "busy", "eggs", "pouches", "carried", "placed"]
 /// A press (for a leap, a release) that never got its sound did nothing, which is worth knowing about the controls.
-const PRESSES = { 1: ["leap", ["Leap"]], 4: ["act", ["PickFlower", "PlaceFlower", "Drag"]], 8: ["lavender", ["Throw"]], 32: ["thump", ["Thump"]], 128: ["eat", ["Eat"]], 512: ["give", ["GiveSandwich"]] }
-const TOLD = new Set(["Spotted", "NetCatch", "LaserTrip", "CameraLock", "FoxYawn", "Sneeze", "LampBreak", "PickFlower", "PlaceFlower", "ExitOpen", "Eat", "GiveSandwich", "Caught", "Rank", "Thump", "Throw", "AllClear"])
+const PRESSES = { 1: ["leap", ["Leap"]], 4: ["act", ["PickFlower", "PlaceFlower"]], 8: ["lavender", ["Throw"]] }
+const TOLD = new Set(["Spotted", "NetCatch", "LaserTrip", "CameraLock", "FoxHuh", "Sneeze", "PickFlower", "PlaceFlower", "ExitOpen", "Eat", "Caught", "Rank", "Throw", "AllClear"])
 const PATIENCE = 0.6
 
 export function* moments(folder) {

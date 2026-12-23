@@ -1,20 +1,17 @@
 namespace app
 
-const NIGHT: u32 = 1
-const WIRE: u32 = 2
-const DARK: u32 = 4
-const GOGGLES_DOWN: u32 = 8
+const DARK: u32 = 1
 
 /// The model viewer's catalogue: a name, then its animations.
 const SHELF: [str; 23] = [
-    "bunny|idle|walk|run|crouch|sneak|leap|land|puff|thump|throw|pick|arrange|drag|eat|wriggle|caught|give",
-    "fox|idle|walk|run|look|ready|swing|radio|startle|doze|asleep|wake|dragged|munch|sneeze",
+    "bunny|idle|walk|run|crouch|sneak|leap|land|toss|pick|arrange|enter|caught",
+    "fox|idle|walk|run|look|ready|swing|startle|sneeze",
     "flower|red|yellow|blue|white|violet",
     "vase|empty|red|yellow|blue|white|violet",
     "sandwich",
     "camera|off|calm|suspicious|alarmed",
     "emitter",
-    "pebble",
+    "pouch",
     "exit|closed|open",
     "tree",
     "topiary",
@@ -32,17 +29,13 @@ const SHELF: [str; 23] = [
     "lamp-flood|on|off",
 ]
 
-const BUNNY_MOVES: [cast.BunnyMove; 16] = [
-    .Idle, .Walk, .Run, .Crouch, .Sneak, .Leap, .Land,
-    .Thump, .Throw, .Pick, .Arrange, .Drag, .Eat, .Wriggle, .Caught, .Give,
+const BUNNY_MOVES: [cast.BunnyMove; 12] = [
+    .Idle, .Walk, .Run, .Crouch, .Sneak, .Leap, .Land, .Throw, .Pick, .Arrange, .Enter, .Caught,
 ]
 
-const FOX_MOVES: [cast.FoxMove; 14] = [
-    .Idle, .Walk, .Run, .Look, .Ready, .Swing, .Radio, .Startle, .Doze, .Asleep, .Wake, .Dragged,
-    .Munch, .Sneeze,
-]
+const FOX_MOVES: [cast.FoxMove; 8] = [.Idle, .Walk, .Run, .Look, .Ready, .Swing, .Startle, .Sneeze]
 
-const THINGS: [scene.Thing; 8] = [.Flower, .Vase, .Sandwich, .SpyCam, .Emitter, .Pebble, .Pouch, .Exit]
+const THINGS: [scene.Thing; 7] = [.Flower, .Vase, .Sandwich, .SpyCam, .Emitter, .Pouch, .Exit]
 
 const LAMPS: [lv.LampKind; 4] = [.Post, .Wall, .Hanging, .Flood]
 
@@ -64,7 +57,7 @@ const LAMPS: [lv.LampKind; 4] = [.Post, .Wall, .Hanging, .Flood]
     )
     let mid = m.v3(0.0, height, 0.0)
     a.gfx.cam = gfx.look_at(mid.add(away.scale(dist)), mid, 2.4)
-    a.gfx.look = gfx.Look { night_vision: if flags & NIGHT != 0 { 1.0 } else { 0.0 }, grain: a.gfx.look.grain, ..gfx.PLAIN_LOOK }
+    a.gfx.look = gfx.PLAIN_LOOK
     a.gfx.clear(if flags & DARK != 0 { 0xff100a06 } else { 0xff584c44 })
     let light = if flags & DARK != 0 {
         gfx.Light { ambient: m.v3(0.16, 0.2, 0.34), key: m.v3(1.0, 0.8, 0.5), to_key: m.v3(0.8, 0.3, -0.5).norm() }
@@ -73,12 +66,11 @@ const LAMPS: [lv.LampKind; 4] = [.Post, .Wall, .Hanging, .Flood]
     }
     match item {
         0 => {
-            let p = cast.bunny_pose(BUNNY_MOVES[(anim % 17).to_u64()], t)
-            if flags & (NIGHT | GOGGLES_DOWN) != 0 { cast.bunny_goggles(mut p, 1.0) }
+            let p = cast.bunny_pose(BUNNY_MOVES[(anim % 12).to_u64()], t)
             a.gfx.draw(a.bunny, cast.bunny_bones(p, m.IDENT), light)
         }
         1 => {
-            let p = cast.fox_pose(FOX_MOVES[(anim % 14).to_u64()], t)
+            let p = cast.fox_pose(FOX_MOVES[(anim % 8).to_u64()], t)
             a.gfx.draw(a.fox, cast.fox_bones(p, m.IDENT), light)
         }
         i if i <= 8 => a.kit.show(mut a.gfx, THINGS[(item - 2).to_u64()], m.IDENT, anim, light),

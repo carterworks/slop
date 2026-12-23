@@ -38,7 +38,7 @@
   function draw() {
     row("items", items.map((i) => i.name), (i) => i === state.item, (i) => { state.item = i; state.anim = 0; state.t = 0 })
     row("anims", items[state.item].anims, (i) => i === state.anim, (i) => { state.anim = i; state.t = 0 })
-    row("flags", ["night vision", "wireframe", "dark"], (i) => !!(state.flags & (1 << i)), (i) => { state.flags ^= 1 << i })
+    row("flags", ["dark"], (i) => !!(state.flags & (1 << i)), (i) => { state.flags ^= 1 << i })
     row("speed", ["paused", "slow", "normal"], (i) => state.speed === [0, 0.2, 1][i], (i) => { state.speed = [0, 0.2, 1][i] })
     history.replaceState(null, "", `#model=${items[state.item].name}&anim=${state.anim}`)
   }

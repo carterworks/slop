@@ -1,134 +1,306 @@
 namespace sim
 
-/// Whether a bunny can hop from one cell onto a neighbour. Burrows leave no headroom for a leap.
-priv fn Game.hops(g: Game, x: i32, z: i32, nx: i32, nz: i32) -> bool {
-    let climb = g.tall(nx, nz, true) - g.tall(x, z, true)
-    let tight = g.level.cell(x, z) == .Burrow || g.level.cell(nx, nz) == .Burrow
-    climb <= if tight { STRIDE_UP } else { 1.25 }
-}
+/// The planner's clock: a sneaking bunny crosses a cell in two beats.
+const BEAT: f32 = 0.27
+const BEATS: u64 = 1000
+const CROSSING: u64 = 2
+const CLIMBING: u64 = 5
 
-/// Counts hops from `start` to every cell, or from every cell back to it.
-priv fn Game.bunny_flood(mut g: Game, start: m.V3, back: bool) {
-    for i: u64 in 0..4096 { g.reach[i] = FAR }
-    let head: u64 = 0
-    let tail: u64 = 1
-    let first = slot(start.x.to_i32(), start.z.to_i32())
-    g.queue[0] = first.to_u16()
-    g.reach[first] = 0
-    while head < tail {
-        let at = g.queue[head].to_i32()
-        head += 1
-        let (x, z) = (at % 64, at / 64)
-        for i: u64 in 0..4 {
-            let (nx, nz) = (x + DIRS[i].0, z + DIRS[i].1)
-            if g.level.cell(nx, nz) == .Void || g.reach[slot(nx, nz)] != FAR { continue }
-            if if back { g.hops(nx, nz, x, z) } else { g.hops(x, z, nx, nz) } {
-                g.reach[slot(nx, nz)] = g.reach[at.to_u64()] + 1
-                g.queue[tail] = slot(nx, nz).to_u16()
-                tail += 1
+/// Who sees what, when: bit 0 of `lit` marks the cells some fox or camera watches in that beat, and
+/// bit 1 those where a landing would be heard.
+struct Night { lit: Vec<u8>, came: Vec<u8> }
+
+priv fn moment(beat: u64, cell: u64) -> u64 { beat * 4096 + cell }
+
+/// Where a bunny stands in a cell: on whatever fills it, unless that is a burrow.
+priv fn Game.stand(g: Game, x: i32, z: i32) -> m.V3 { m.v3(x.to_f32() + 0.5, g.footing(x, z, true), z.to_f32() + 0.5) }
+
+/// Lets the mission run with the bunny out of the way and notes what is watched on every beat.
+priv fn Night.watch(mut n: Night, mission: u32) {
+    let g = BLANK
+    g.load(mission)
+    let start = g.bunny
+    for beat: u64 in 0..BEATS {
+        for z: i32 in 0..g.level.h.to_i32() {
+            for x: i32 in 0..g.level.w.to_i32() {
+                let at = g.stand(x, z)
+                if at.y > 40.0 { continue }
+                g.bunny = Bunny { at, low: true, ..start }
+                let mark: u8 = 0
+                for i: u64 in 0..g.nfoxes.to_u64() {
+                    let f = g.foxes[i]
+                    let gap = f.at.flat_dist(at)
+                    let up = at.y - f.at.y
+                    if gap < 1.5 && up.abs() < 1.2 || up < OVERHEAD && in_beam(f.at, f.gaze(), TORCH_HALF + 0.15, TORCH_REACH + 0.4, at) && g.in_plain_sight(f.eye()) { mark |= 1 }
+                    if gap < g.level.cell_at(at).loudness() * LANDING_CARRIES * 0.5 + 0.5 { mark |= 2 }
+                }
+                for i: u64 in 0..g.neyes.to_u64() {
+                    let e = g.eyes[i]
+                    if at.y < e.at.y - 1.3 && e.at.flat_dist(at) > EYE_BLIND - 0.4 && in_beam(e.at, e.gaze(), EYE_HALF + 0.12, EYE_REACH + 0.4, at) && g.in_plain_sight(e.at) { mark |= 1 }
+                }
+                n.lit[moment(beat, slot(x, z))] = mark
             }
         }
-    }
-}
-
-priv fn Game.gets_near(g: Game, p: m.V3) -> bool {
-    let x = p.x.floor().to_i32()
-    let z = p.z.floor().to_i32()
-    for (dx, dz) in DIRS { if g.reach[slot(x + dx, z + dz)] != FAR { return true } }
-    g.reach[slot(x, z)] != FAR
-}
-
-test "every mission can be finished, and its foxes can walk their rounds" {
-    for mission: u32 in 0..MISSIONS {
-        let g = BLANK
-        g.load(mission)
-        g.bunny_flood(g.bunny.at, false)
-        for i: u64 in 0..g.nblooms.to_u64() { assert g.gets_near(g.blooms[i].at) }
-        for i: u64 in 0..g.nvases.to_u64() {
-            assert g.gets_near(g.vases[i].at)
-            let matching: u32 = 0
-            for k: u64 in 0..g.nblooms.to_u64() { if g.blooms[k].color == g.vases[i].color { matching += 1 } }
-            assert matching == 1
-        }
-        for i: u64 in 0..g.npickups.to_u64() { assert g.gets_near(g.pickups[i].at) }
-        assert g.gets_near(g.exit)
-        for i: u64 in 0..g.nfoxes.to_u64() {
-            let f = g.foxes[i]
-            for k: u64 in 0..f.stops.to_u64() {
-                let a = f.route[k]
-                let b = f.route[(k + 1) % f.stops.to_u64()]
-                assert g.steps_to(a, a) && g.flood(b, a)
-            }
-        }
-    }
-}
-
-struct FoundAtStart { mission: u32, phase: Phase, time: f32 }
-
-test "left alone, every fox walks its whole round and never finds the bunny at its start" {
-    for mission: u32 in 0..MISSIONS {
-        let g = BLANK
-        g.load(mission)
-        let seen: [u32; 16] = [0; 16]
-        for _: u64 in 0..150 * 30 {
+        g.bunny.at = m.v3(-50.0, 0.0, -50.0)
+        for _: u32 in 0..16 {
             g.nstings = 0
-            g.step(Input { held: SNEAK, ..NO_INPUT }, 1.0 / 30.0)
-            for i: u64 in 0..g.nfoxes.to_u64() { seen[i] |= 1 << g.foxes[i].stop }
-            assert g.phase == .Hidden
-        }
-        for i: u64 in 0..g.nfoxes.to_u64() {
-            let f = g.foxes[i]
-            assert f.stops == 1 || seen[i] == (1 << f.stops) - 1
+            g.time += BEAT / 16.0
+            for i: u64 in 0..g.nfoxes.to_u64() { g.step_fox(i, BEAT / 16.0) }
+            for i: u64 in 0..g.neyes.to_u64() { g.step_eye(i, BEAT / 16.0) }
         }
     }
 }
 
-/// Where a bunny in a hurry goes next: a flower, then its vase, then the way out.
-priv fn Game.errand(g: Game) -> m.V3 {
-    for i: u64 in 0..g.nvases.to_u64() {
-        let v = g.vases[i]
-        if !v.full && g.bunny.carried[v.color.to_u64()] { return v.at }
-    }
-    for i: u64 in 0..g.nblooms.to_u64() { if !g.blooms[i].taken { return g.blooms[i].at } }
-    g.exit
+/// Beats needed to go from one cell to a neighbour, or 0 if it can't be done. A bunny climbs by leaping.
+priv fn Game.crossing(g: Game, x: i32, z: i32, nx: i32, nz: i32) -> u64 {
+    let (a, b) = (g.stand(x, z), g.stand(nx, nz))
+    if b.y > 40.0 || g.level.cell(nx, nz) == .Void { return 0 }
+    let climb = b.y - a.y
+    let tight = g.level.cell(x, z) == .Burrow || g.level.cell(nx, nz) == .Burrow
+    if climb.abs() <= STRIDE_UP { CROSSING } else if tight || climb > 1.6 { 0 } else { CLIMBING }
 }
 
+/// Whether a laser would touch a bunny on its belly that goes between two cells from `beat` on.
+priv fn Game.tripped(g: Game, a: m.V3, b: m.V3, beat: u64) -> bool {
+    for i: u64 in 0..g.nlasers.to_u64() {
+        let z = g.lasers[i]
+        let high = z.a.y - g.level.ground_at(z.a)
+        let time = beat.to_f32() * BEAT
+        if high > 0.8 || !z.on(time - 0.3) && !z.on(time + 0.3) && !z.on(time + 0.9) { continue }
+        let across = if z.a.x == z.b.x { (a.x - z.a.x) * (b.x - z.a.x) < 0.01 && a.z > std.f32.min(z.a.z, z.b.z) - 0.4 && a.z < std.f32.max(z.a.z, z.b.z) + 0.4 }
+            else { (a.z - z.a.z) * (b.z - z.a.z) < 0.01 && a.x > std.f32.min(z.a.x, z.b.x) - 0.4 && a.x < std.f32.max(z.a.x, z.b.x) + 0.4 }
+        if across { return true }
+    }
+    false
+}
+
+priv fn Night.unseen(n: Night, cell: u64, beat: u64, pause: u64) -> bool {
+    for b: u64 in beat..beat + pause + 1 { if n.lit[moment(b, cell)] & 1 != 0 { return false } }
+    true
+}
+
+/// Finds the soonest way, never watched, from a cell at a beat to one of the `goals`, where it can stop
+/// for `pause` more. Gives the goal and the beat, and leaves the way itself in `came`.
+priv fn Night.sneak(mut n: Night, g: Game, from: u64, beat: u64, pause: u64, goals: [u64]) -> Option<(u64, u64)> {
+    for b: u64 in beat..BEATS { for i: u64 in 0..4096 { n.came[moment(b, i)] = 0 } }
+    n.came[moment(beat, from)] = 255
+    for b: u64 in beat..BEATS - CLIMBING - pause {
+        for goal in goals { if n.came[moment(b, goal)] != 0 && n.unseen(goal, b, pause) { return .Some((goal, b)) } }
+        for z: i32 in 0..g.level.h.to_i32() {
+            for x: i32 in 0..g.level.w.to_i32() {
+                let i = slot(x, z)
+                if n.came[moment(b, i)] == 0 { continue }
+                if n.lit[moment(b + 1, i)] & 1 == 0 && !g.tripped(g.stand(x, z), g.stand(x, z), b) && n.came[moment(b + 1, i)] == 0 { n.came[moment(b + 1, i)] = 5 }
+                for d: u64 in 0..4 {
+                    let (nx, nz) = (x + DIRS[d].0, z + DIRS[d].1)
+                    if nx < 0 || nz < 0 { continue }
+                    let j = slot(nx, nz)
+                    let long = g.crossing(x, z, nx, nz)
+                    if long == 0 || n.came[moment(b + long, j)] != 0 && n.came[moment(b + long, j)] != 5 || g.tripped(g.stand(x, z), g.stand(nx, nz), b) { continue }
+                    let dark = true
+                    for k: u64 in 1..long + 1 { dark = dark && n.lit[moment(b + k, j)] & (if long == CROSSING { 1u8 } else { 3 }) == 0 && (k == long || n.lit[moment(b + k, i)] & 1 == 0) }
+                    if dark { n.came[moment(b + long, j)] = (if long == CROSSING { 1u8 } else { 11 }) + d.to_u8() }
+                }
+            }
+        }
+    }
+    .None
+}
+
+/// The cells beside `p` from which the bunny could reach for it.
+priv fn Game.beside(g: Game, p: m.V3) -> [u64; 5] {
+    let here = slot(p.x.floor().to_i32(), p.z.floor().to_i32())
+    let out: [u64; 5] = [here; 5]
+    for d: u64 in 0..4 { out[d + 1] = slot(p.x.floor().to_i32() + DIRS[d].0, p.z.floor().to_i32() + DIRS[d].1) }
+    out
+}
+
+@derive(Copy)
+struct Plan { cells: [u16; 1000], end: u64, waits: u64 }
+
+/// Plans a whole mission: each flower and vase in whatever order comes soonest, every sandwich if
+/// `greedy`, then the way out. Every errand is safe to linger over for `pause` beats.
+priv fn Night.plan(mut n: Night, mut g: Game, greedy: bool, pause: u64) -> Option<Plan> {
+    let p = Plan { cells: [0; 1000], end: 0, waits: 0 }
+    let at = slot(g.bunny.at.x.floor().to_i32(), g.bunny.at.z.floor().to_i32())
+    let beat: u64 = 0
+    while true {
+        let goals: [u64; 64] = [0; 64]
+        let count: u64 = 0
+        for i: u64 in 0..g.nblooms.to_u64() { if !g.blooms[i].taken { for c in g.beside(g.blooms[i].at) { goals[count] = c; count += 1 } } }
+        for i: u64 in 0..g.nvases.to_u64() { if !g.vases[i].full && g.bunny.carried[g.vases[i].color.to_u64()] { for c in g.beside(g.vases[i].at) { goals[count] = c; count += 1 } } }
+        if greedy { for i: u64 in 0..g.neggs.to_u64() { if !g.eggs[i].taken { goals[count] = g.beside(g.eggs[i].at)[0]; count += 1 } } }
+        let last = count == 0
+        if last {
+            let mouth = g.exit.add(m.heading(g.exit_yaw))
+            goals[0] = slot(mouth.x.floor().to_i32(), mouth.z.floor().to_i32())
+            count = 1
+        }
+        let found = n.sneak(g, at, beat, if last { 0 } else { pause }, goals[0..count])
+        if found is .None { return .None }
+        let (goal, then) = found ?? (0, 0)
+        let (b, c) = (then, goal)
+        while b > beat {
+            let way = n.came[moment(b, c)]
+            let long = if way == 5 { 1u64 } else if way > 10 { CLIMBING } else { CROSSING }
+            if way == 5 { p.waits += 1 }
+            for k: u64 in 0..long { p.cells[b - k] = c.to_u16() }
+            if way != 5 {
+                let d = DIRS[(if way > 10 { way - 11 } else { way - 1 }).to_u64()]
+                c = slot((c % 64).to_i32() - d.0, (c / 64).to_i32() - d.1)
+            }
+            b -= long
+        }
+        at = goal
+        beat = then
+        p.end = then
+        if last { return .Some(p) }
+        for i: u64 in 0..g.neggs.to_u64() { if g.beside(g.eggs[i].at)[0] == goal { g.eggs[i].taken = true } }
+        for i: u64 in 0..g.nblooms.to_u64() {
+            for c in g.beside(g.blooms[i].at) {
+                if c == goal && !g.blooms[i].taken {
+                    g.blooms[i].taken = true
+                    g.bunny.carried[g.blooms[i].color.to_u64()] = true
+                }
+            }
+        }
+        for i: u64 in 0..g.nvases.to_u64() {
+            for c in g.beside(g.vases[i].at) { if c == goal && g.bunny.carried[g.vases[i].color.to_u64()] { g.vases[i].full = true } }
+        }
+        for _: u32 in 0..4 {
+            beat += 1
+            p.cells[beat] = at.to_u16()
+        }
+    }
+    .None
+}
+
+priv fn planned(mission: u32, greedy: bool) -> Option<Plan> {
+    let n = Night { lit: Vec<u8>.filled(BEATS * 4096, 0), came: Vec<u8>.filled(BEATS * 4096, 0) }
+    n.watch(mission)
+    for pause in [11u64, 7, 16, 5] {
+        let g = BLANK
+        g.load(mission)
+        let p = n.plan(mut g, greedy, pause)
+        if p is .Some(_) { return p }
+    }
+    .None
+}
+
+/// Where a bunny that keeps to the plan is headed now, and what it presses on the way.
+priv fn Game.follow(g: Game, p: Plan) -> Input {
+    let b = g.bunny
+    let beat = (g.time / BEAT).to_u64() + 1
+    let to = p.cells[std.num.min(beat, p.end)].to_i32()
+    let goal = if beat > p.end { g.exit } else { g.stand(to % 64, to / 64) }
+    let way = m.v3(goal.x - b.at.x, 0.0, goal.z - b.at.z)
+    let climb = goal.y - b.at.y
+    let wound = b.charge >= (if climb > 1.0 { 1.0f32 } else { 0.3 })
+    let hop = b.grounded && climb > STRIDE_UP && b.hop_t <= 0.0 && !wound
+    let act = g.chance().offer != .Nothing && (g.time * 8.0).to_u64() % 2 == 0
+    let push = way.scale(if way.len() > 0.2 { 1.0 / way.len() } else { 5.0 })
+    Input {
+        move_x: push.x, move_y: push.z, held: SNEAK | (if hop { LEAP } else { 0 }) | if act { ACT } else { 0 },
+        hit: (if hop && b.charge == 0.0 { LEAP } else { 0 }) | if act { ACT } else { 0 }, ..NO_INPUT
+    }
+}
+
+/// Runs straight for each errand in turn, leaping whatever is in the way.
 priv fn Game.dash(mut g: Game) -> Input {
     let me = g.bunny.at
     let to = g.errand()
-    g.bunny_flood(to, true)
-    let x = me.x.floor().to_i32()
-    let z = me.z.floor().to_i32()
-    let best = FAR
-    let aim = m.v3(to.x, 0.0, to.z)
-    for i: u64 in 0..4 {
-        let (dx, dz) = DIRS[i]
-        if g.hops(x, z, x + dx, z + dz) && g.reach[slot(x + dx, z + dz)] < best {
-            best = g.reach[slot(x + dx, z + dz)]
-            aim = m.v3((x + dx).to_f32() + 0.5, 0.0, (z + dz).to_f32() + 0.5)
+    let (x, z) = (me.x.floor().to_i32(), me.z.floor().to_i32())
+    for i: u64 in 0..4096 { g.reach[i] = FAR }
+    let head: u64 = 0
+    let tail: u64 = 1
+    g.queue[0] = slot(to.x.floor().to_i32(), to.z.floor().to_i32()).to_u16()
+    g.reach[g.queue[0].to_u64()] = 0
+    while head < tail {
+        let at = g.queue[head].to_i32()
+        head += 1
+        for i: u64 in 0..4 {
+            let (nx, nz) = (at % 64 + DIRS[i].0, at / 64 + DIRS[i].1)
+            if g.level.cell(nx, nz) == .Void || g.reach[slot(nx, nz)] != FAR || g.crossing(nx, nz, at % 64, at / 64) == 0 && head > 1 { continue }
+            g.reach[slot(nx, nz)] = g.reach[at.to_u64()] + 1
+            g.queue[tail] = slot(nx, nz).to_u16()
+            tail += 1
         }
     }
-    let middle = m.v3(x.to_f32() + 0.5, 0.0, z.to_f32() + 0.5)
-    let feet = m.v3(me.x, 0.0, me.z)
-    let d = aim.sub(feet).norm().add(middle.sub(feet).scale(0.6))
+    let best = FAR
+    let aim = to
+    for i: u64 in 0..4 {
+        let (nx, nz) = (x + DIRS[i].0, z + DIRS[i].1)
+        if g.reach[slot(nx, nz)] < best && g.crossing(x, z, nx, nz) != 0 {
+            best = g.reach[slot(nx, nz)]
+            aim = g.stand(nx, nz)
+        }
+    }
+    let middle = m.v3(x.to_f32() + 0.5 - me.x, 0.0, z.to_f32() + 0.5 - me.z)
+    let d = m.v3(aim.x - me.x, 0.0, aim.z - me.z).norm().add(middle.scale(0.6))
     let crawl = g.level.cell_at(aim) == .Burrow || g.level.cell_at(me) == .Burrow
-    let hop = g.tall_at(aim) > me.y + 0.3 && !crawl
-    let tick = (g.time * 6.0).to_u64() % 2 == 0
-    let held = (if crawl { SNEAK } else { 0 }) | (if hop && g.bunny.charge < 0.4 { LEAP } else { 0 }) | if tick { ACT } else { 0 }
-    Input { move_x: d.x, move_y: d.z, held, hit: held & (ACT | if g.bunny.charge > 0.0 { 0 } else { LEAP }), ..NO_INPUT }
+    let hop = aim.y > me.y + STRIDE_UP && g.bunny.charge < (if aim.y > me.y + 1.0 { 1.0f32 } else { 0.3 })
+    let act = (g.time * 8.0).to_u64() % 2 == 0
+    let held = (if crawl { SNEAK } else { 0 }) | (if hop { LEAP } else { 0 }) | if act { ACT } else { 0 }
+    Input { move_x: d.x, move_y: d.z, held, hit: (if act { ACT } else { 0 }) | if hop && g.bunny.charge == 0.0 { LEAP } else { 0 }, ..NO_INPUT }
 }
 
-test "a bunny that never tires can rush every mission to its end" {
+priv fn Game.errand(g: Game) -> m.V3 {
+    for i: u64 in 0..g.nvases.to_u64() { if !g.vases[i].full && g.bunny.carried[g.vases[i].color.to_u64()] { return g.vases[i].at } }
+    for i: u64 in 0..g.nblooms.to_u64() { if !g.blooms[i].taken { return g.blooms[i].at } }
+    if g.at_the_mouth_cell() { g.exit } else { g.exit.add(m.heading(g.exit_yaw)) }
+}
+
+priv fn Game.at_the_mouth_cell(g: Game) -> bool { g.exit.add(m.heading(g.exit_yaw)).flat_dist(g.bunny.at) < 0.5 }
+
+priv fn run_mission(mission: u32, plan: Option<Plan>) -> Game {
+    let g = BLANK
+    g.load(mission)
+    let p = plan ?? NO_PLAN
+    while g.ending == .Playing && g.time < 300.0 {
+        g.nstings = 0
+        g.cam_yaw = 0.0
+        let input = if p.end > 0 { g.follow(p) } else { g.dash() }
+        g.step(input, 1.0 / 60.0)
+    }
+    g
+}
+
+const NO_PLAN: Plan = Plan { cells: [0; 1000], end: 0, waits: 0 }
+
+test "every mission can be sneaked through unseen, sandwiches and all" {
+    for mission: u32 in 0..MISSIONS {
+        let plan = planned(mission, true)
+        assert plan is .Some(_)
+        let g = run_mission(mission, plan)
+        assert g.ending == .Won && g.tally.alerts == 0 && g.tally.eggs == g.neggs
+    }
+}
+
+test "running at every errand gets a bunny caught" {
+    for mission: u32 in 0..MISSIONS { assert run_mission(mission, .None).ending == .Caught }
+}
+
+test "every fox can walk its round" {
     for mission: u32 in 0..MISSIONS {
         let g = BLANK
         g.load(mission)
-        while g.ending == .Playing && g.time < 400.0 {
-            g.nstings = 0
-            g.cam_yaw = 0.0
-            g.bunny.pluck = 100.0
-            let input = g.dash()
-            g.step(input, 1.0 / 30.0)
+        for i: u64 in 0..g.nfoxes.to_u64() {
+            let f = g.foxes[i]
+            for k: u64 in 0..f.stops.to_u64() {
+                assert g.steps_to(f.route[k], f.route[k]) && g.flood(f.route[(k + 1) % f.stops.to_u64()], f.route[k])
+            }
         }
-        assert g.ending == .Won
+    }
+}
+
+test "nobody is found where they start" {
+    for mission: u32 in 0..MISSIONS {
+        let g = BLANK
+        g.load(mission)
+        while g.time < 60.0 {
+            g.nstings = 0
+            g.step(NO_INPUT, 1.0 / 60.0)
+        }
+        assert g.tally.alerts == 0
     }
 }

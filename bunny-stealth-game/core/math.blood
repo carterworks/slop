@@ -11,7 +11,6 @@ pub const UP: V3 = V3 { x: 0.0, y: 1.0, z: 0.0 }
 @inline pub fn V3.add(a: V3, b: V3) -> V3 { v3(a.x + b.x, a.y + b.y, a.z + b.z) }
 @inline pub fn V3.sub(a: V3, b: V3) -> V3 { v3(a.x - b.x, a.y - b.y, a.z - b.z) }
 @inline pub fn V3.scale(a: V3, k: f32) -> V3 { v3(a.x * k, a.y * k, a.z * k) }
-@inline pub fn V3.times(a: V3, b: V3) -> V3 { v3(a.x * b.x, a.y * b.y, a.z * b.z) }
 @inline pub fn V3.dot(a: V3, b: V3) -> f32 { a.x * b.x + a.y * b.y + a.z * b.z }
 @inline pub fn V3.len(a: V3) -> f32 { a.dot(a).sqrt() }
 @inline pub fn V3.lerp(a: V3, b: V3, t: f32) -> V3 { a.add(b.sub(a).scale(t)) }

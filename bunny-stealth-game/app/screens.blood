@@ -6,11 +6,11 @@ const BACK: u32 = 131072
 const START: u32 = 262144
 
 @repr(C, u32) @derive(Copy, Eq, std.EnumTag)
-pub enum Scene { Title, Select, Play, Pause, Over, Results }
+pub enum Scene { Title, Select, Play, Pause, Results }
 
 /// `rank` is 0 for a mission not finished yet, then D, C, B, A, S from 1 to 5.
 @repr(C) @derive(Copy)
-pub struct Record { pub rank: u32, pub time: f32 }
+pub struct Record { pub rank: u32, pub points: u32 }
 
 /// The menus. `dark` runs from 0 to 1 and `next` waits for it when `leaving`.
 @repr(C) @derive(Copy)
@@ -38,7 +38,7 @@ pub struct Desk {
 const DESK0: Desk = Desk {
     scene: .Title, next: .Title, leaving: false, dark: 1.0, t: 0.0, beats: 0, mission: 0, cursor: 0, lean: 0, lean_t: 0.0, mute: 0,
     mouse_x: -1.0, mouse_y: -1.0, moved: false, click: false,
-    best: [Record { rank: 0, time: 0.0 }; 16], rank: 0, record: false,
+    best: [Record { rank: 0, points: 0 }; 16], rank: 0, record: false,
 }
 
 const PALE: u32 = 0xffd8ecdc
@@ -48,14 +48,14 @@ const NIGHT_INK: u32 = 0xff0a0806
 
 const RANKS: str = "-DCBAS"
 
-const KEYS: [(str, str); 12] = [
-    ("WASD", "MOVE"), ("SHIFT", "SNEAK"), ("C", "CROUCH"), ("SPACE", "LEAP"), ("E", "ACT"), ("F", "LAVENDER"),
-    ("RMB", "AIM"), ("Q", "THUMP"), ("V", "GOGGLES"), ("R", "EAT"), ("G", "GIVE"), ("M", "MUTE"),
+const KEYS: [(str, str); 8] = [
+    ("WASD", "MOVE"), ("MOUSE", "LOOK"), ("SHIFT", "SNEAK"), ("C", "STAY LOW"),
+    ("SPACE", "LEAP"), ("E", "ACT"), ("F", "LAVENDER"), ("M", "MUTE"),
 ]
 
-const BUTTONS: [(str, str); 12] = [
-    ("LS", "MOVE"), ("LT", "SNEAK"), ("B", "CROUCH"), ("A", "LEAP"), ("Y", "ACT"), ("X", "LAVENDER"),
-    ("RT", "AIM"), ("LB", "THUMP"), ("RB", "GOGGLES"), ("UP", "EAT"), ("DOWN", "GIVE"), ("RS", "LOOK"),
+const BUTTONS: [(str, str); 8] = [
+    ("LS", "MOVE"), ("RS", "LOOK"), ("LT", "SNEAK"), ("B", "STAY LOW"),
+    ("A", "LEAP"), ("Y", "ACT"), ("X", "LAVENDER"), ("START", "PAUSE"),
 ]
 
 /// Starts `mission` from the top, without a fade.
@@ -70,7 +70,7 @@ const BUTTONS: [(str, str); 12] = [
     if a.desk.scene == .Play && a.game.ending == .Playing && !a.desk.leaving { a.open(.Pause) }
 }
 
-/// The `Scene` tag: 0 title, 1 mission select, 2 playing, 3 paused, 4 caught, 5 results.
+/// The `Scene` tag: 0 title, 1 mission select, 2 playing, 3 paused, 4 results.
 @export("app_scene") pub fn app_scene(a: App) -> u32 { a.desk.scene.tag().to_u32() }
 
 /// The mouse in screen pixels, 480 by 270. Send it when it moves or clicks.
@@ -85,27 +85,23 @@ const BUTTONS: [(str, str); 12] = [
 @export("app_tension") pub fn app_tension(a: App) -> f32 {
     if a.desk.scene != .Play && a.desk.scene != .Pause { return 0.0 }
     let most: f32 = 0.0
-    for i: u64 in 0..a.game.nfoxes.to_u64() { if a.game.foxes[i].up() { most = std.f32.max(most, a.game.foxes[i].aware) } }
+    for i: u64 in 0..a.game.nfoxes.to_u64() { most = std.f32.max(most, a.game.foxes[i].aware) }
     for i: u64 in 0..a.game.neyes.to_u64() { most = std.f32.max(most, a.game.eyes[i].aware) }
-    match a.game.phase {
-        .Alert => 1.0,
-        .Evade => std.f32.max(most, 0.6),
-        _ => most,
-    }
+    if a.game.phase == .Alert { 1.0 } else { most }
 }
 
-/// Two words per mission: rank, then best time in milliseconds. Returns the word count.
+/// Two words per mission: rank, then best score. Returns the word count.
 @export("app_save") pub fn app_save(a: App, mut out: [u32]) -> u32 {
     for i: u64 in 0..sim.MISSIONS.to_u64() {
         out[i * 2] = a.desk.best[i].rank
-        out[i * 2 + 1] = (a.desk.best[i].time * 1000.0).to_u32()
+        out[i * 2 + 1] = a.desk.best[i].points
     }
     sim.MISSIONS * 2
 }
 
 @export("app_restore") pub fn app_restore(mut a: App, saved: [u32]) {
     for i: u64 in 0..std.num.min(saved.len() / 2, 16) {
-        a.desk.best[i] = Record { rank: std.num.min(saved[i * 2], 5), time: saved[i * 2 + 1].to_f32() / 1000.0 }
+        a.desk.best[i] = Record { rank: std.num.min(saved[i * 2], 5), points: saved[i * 2 + 1] }
     }
 }
 
@@ -130,7 +126,6 @@ const BUTTONS: [(str, str); 12] = [
         .Select => a.select(input, dt),
         .Play => a.playing(input, dt),
         .Pause => a.paused(input, dt),
-        .Over => a.caught(input, dt),
         .Results => a.results(input, dt),
     }
     a.gfx.dim((32.0 * (1.0 - a.desk.dark)).to_u32())
@@ -162,27 +157,23 @@ fn App.open(mut a: App, scene: Scene) {
             a.game.bunny.charge = 0.0
             a.game.say(.MenuPick, a.game.bunny.at, 0.6)
         }
-        .Over => {}
         .Results => a.score(),
     }
 }
 
-fn grade(t: sim.Tally, par: f32) -> u32 {
-    let faults = std.num.min(t.alerts, 3)
-    if t.nets > 0 { faults += 1 }
-    if t.nets > 3 { faults += 1 }
-    if t.time > par { faults += 1 }
-    if t.time > par * 2.0 { faults += 1 }
-    5 - std.num.min(faults, 4)
-}
+/// Being seen costs a letter each time, and so does leaving sandwiches behind.
+fn grade(alerts: u32, left_behind: u32) -> u32 { 5 - std.num.min(std.num.min(alerts, 4) + if left_behind > 0 { 1 } else { 0 }, 4) }
+
+fn points(t: sim.Tally, pouches: u32) -> u32 { 1000 + (4 - std.num.min(t.alerts, 4)) * 500 + t.eggs * 500 + pouches * 250 }
 
 fn App.score(mut a: App) {
     let i = std.num.min(a.desk.mission, 15).to_u64()
     let was = a.desk.best[i]
-    let time = a.game.tally.time
-    a.desk.rank = grade(a.game.tally, a.game.par)
-    a.desk.record = was.rank == 0 || time < was.time
-    a.desk.best[i] = Record { rank: std.num.max(was.rank, a.desk.rank), time: if a.desk.record { time } else { was.time } }
+    let g = a.game
+    a.desk.rank = grade(g.tally.alerts, g.neggs - g.tally.eggs)
+    let now = points(g.tally, g.bunny.pouches)
+    a.desk.record = now > was.points
+    a.desk.best[i] = Record { rank: std.num.max(was.rank, a.desk.rank), points: std.num.max(was.points, now) }
 }
 
 fn Desk.unlocked(d: Desk, mission: u32) -> bool {
@@ -193,7 +184,6 @@ fn Desk.items(d: Desk) -> u32 {
     match d.scene {
         .Select => sim.MISSIONS + 1,
         .Pause => 3,
-        .Over => 2,
         .Results => if d.mission + 1 < sim.MISSIONS { 3 } else { 2 },
         _ => 0,
     }
@@ -209,7 +199,6 @@ fn Desk.item_box(d: Desk, i: u32) -> Box {
             let step = std.num.min(20, 176 / (sim.MISSIONS.to_i32() + 1))
             Box { x: 28, y: 56 + n * step + if i == sim.MISSIONS { 6 } else { 0 }, w: 166, h: step - 2 }
         }
-        .Over => Box { x: 190, y: 158 + n * 20, w: 100, h: 17 },
         .Results => Box { x: 40, y: 186 + n * 20, w: 100, h: 17 },
         _ => Box { x: 40, y: 92 + n * 20, w: 100, h: 17 },
     }
@@ -274,9 +263,10 @@ fn App.playing(mut a: App, input: sim.Input, dt: f32) {
     a.draw_world(dt)
     a.gfx.finish()
     if a.game.ending == .Playing { a.hud.draw(mut a.gfx, a.game, dt) }
+    if a.game.ending == .Caught { a.caught(a.game.ending_t - 0.45) }
     if a.desk.leaving { return }
-    if a.game.ending == .Caught && a.game.ending_t > 2.0 { a.open(.Over) }
-    if a.game.ending == .Won && a.game.ending_t > 1.2 { a.go(.Results) }
+    if a.game.ending == .Caught && a.game.ending_t > 1.9 { a.go(.Play) }
+    if a.game.ending == .Won && a.game.ending_t > 2.1 { a.go(.Results) }
 }
 
 fn App.paused(mut a: App, input: sim.Input, dt: f32) {
@@ -307,25 +297,17 @@ fn App.paused(mut a: App, input: sim.Input, dt: f32) {
     }
 }
 
-fn App.caught(mut a: App, input: sim.Input, dt: f32) {
-    let pick = a.steer(input, dt)
-    a.play(sim.NO_INPUT, dt)
-    a.draw_world(dt)
-    a.gfx.finish()
-    let rise = m.smooth(a.desk.t * 2.5)
+fn App.caught(mut a: App, t: f32) {
+    if t <= 0.0 { return }
+    let rise = m.smooth(m.clamp01(t * 2.5))
     a.gfx.rect(0, 92, 480, 46, 0xff000000, 0.55 * rise)
     a.gfx.rect(0, 92, 480, 1, PALE, 0.6 * rise)
     a.gfx.rect(0, 137, 480, 1, PALE, 0.6 * rise)
     let gap = m.mix(26.0, 12.0, rise)
     a.gfx.heading("CAUGHT", 240.0 - gfx.heading_width("CAUGHT", 18.0, gap) * 0.5, 102.0, 18.0, 25.0, 5.5, gap, 0xffffffff, SOFT, rise)
-    if a.desk.t > 0.35 {
-        a.item(0, "RETRY")
-        a.item(1, "QUIT")
-    }
-    if pick == .Pick && a.desk.cursor == 0 { a.go(.Play) } else if pick != .None { a.go(.Select) }
 }
 
-const RESULT_ROWS: [str; 5] = ["TIME", "ALERTS", "NETS", "NAPS", "SANDWICHES"]
+const RESULT_ROWS: [str; 5] = ["SEEN", "EGG SANDWICHES", "LAVENDER LEFT", "TIME", "SCORE"]
 const STAMP_AT: f32 = 1.55
 
 fn rank_color(rank: u32) -> u32 {
@@ -352,21 +334,25 @@ fn App.results(mut a: App, input: sim.Input, dt: f32) {
     let tally = a.game.tally
     a.head("MISSION", 41.0, 32.0, SOFT)
     let _ = a.gfx.number(a.desk.mission + 1, 2, 148, 33, 2, 0xffffffff)
-    let counts: [u32; 5] = [0, tally.alerts, tally.nets, tally.naps, tally.sandwiches]
+    let counts: [u32; 5] = [tally.alerts, tally.eggs, a.game.bunny.pouches, 0, points(tally, a.game.bunny.pouches)]
     for i: u64 in 0..5 {
         let y = 66 + i.to_i32() * 20
         if t > 0.35 + i.to_f32() * 0.2 {
             a.beat(i.to_u32() + 1, .MenuMove)
             a.gfx.rect(40, y + 11, 210, 1, FAINT, 0.6)
             a.gfx.label(RESULT_ROWS[i], 41, y, 1, SOFT)
-            if i == 0 {
-                a.gfx.clock(tally.time, 208, y, 1, if tally.time <= a.game.par { PALE } else { 0xff60a0ff })
-                if a.desk.record { a.gfx.label("BEST", 166, y, 1, 0xff50d8ff) }
+            let n = counts[i]
+            let tone = if i == 0 && n > 0 { 0xff60a0ff } else { PALE }
+            if i == 3 { a.gfx.clock(tally.time, 208, y, 1, PALE) }
+            else if i == 1 && a.game.neggs > 0 {
+                let _ = a.gfx.number(n, 1, 232, y, 1, tone)
+                a.gfx.label("/", 238, y, 1, SOFT)
+                let _ = a.gfx.number(a.game.neggs, 1, 244, y, 1, SOFT)
             } else {
-                let n = counts[i]
-                let wide: i32 = if n > 99 { 3 } else if n > 9 { 2 } else { 1 }
-                let _ = a.gfx.number(n, 1, 250 - wide * 6, y, 1, if n > 0 && (i == 1 || i == 2) { 0xff60a0ff } else { PALE })
+                let wide: i32 = if n > 999 { 4 } else if n > 99 { 3 } else if n > 9 { 2 } else { 1 }
+                let _ = a.gfx.number(n, 1, 250 - wide * 6, y, 1, tone)
             }
+            if i == 4 && a.desk.record { a.gfx.label("BEST", 186, y, 1, 0xff50d8ff) }
         }
     }
     let s = t - STAMP_AT
@@ -522,17 +508,12 @@ fn App.mission_row(mut a: App, i: u32) {
     if !free {
         let _ = a.gfx.text("LOCKED", b.x + 44, y, 1, ink)
     } else if best.rank == 0 {
-        let _ = a.gfx.text("--:--.-", b.x + 116, y, 1, ink)
+        let _ = a.gfx.text("----", b.x + 134, y, 1, ink)
     } else {
         let letters: [u8] = RANKS
         a.gfx.rect(b.x + 41, b.y + 1, 11, b.h - 2, NIGHT_INK, 0.9)
         a.gfx.glyph(letters[best.rank.to_u64()], b.x + 44, y, 1, rank_color(best.rank), 1.0)
-        let n = (best.time * 10.0).to_u32()
-        let digits: [u8; 7] = [
-            '0' + (n / 6000 % 10).to_u8(), '0' + (n / 600 % 10).to_u8(), ':',
-            '0' + (n / 100 % 6).to_u8(), '0' + (n / 10 % 10).to_u8(), '.', '0' + (n % 10).to_u8(),
-        ]
-        for k: u64 in 0..7 { a.gfx.glyph(digits[k], b.x + 116 + k.to_i32() * 6, y, 1, ink, 1.0) }
+        let _ = a.gfx.number(best.points, 4, b.x + 134, y, 1, ink)
     }
 }
 
@@ -586,14 +567,31 @@ fn App.blueprint(mut a: App, mission: u32) {
         a.gfx.rect(x - 1, y - 2, 3, 5, scene.FLOWERS[f.color.to_u64()], 1.0)
         a.gfx.rect(x - 2, y - 1, 5, 3, scene.FLOWERS[f.color.to_u64()], 1.0)
     }
+    for i: u64 in 0..a.game.nfoxes.to_u64() { a.round(a.game.foxes[i], left, foot, size) }
     let (ex, ey) = plot(a.game.exit, left, foot, size)
     a.gfx.frame(ex - 3, ey - 3, 7, 7, 0xffffffff, 0.8)
     let beat = std.f32.rem_euclid(a.desk.t, 1.2) / 1.2
     let (bx, by) = plot(a.game.bunny.at, left, foot, size)
     a.gfx.rect(bx - 1, by - 1, 3, 3, 0xffffffff, 1.0)
     a.gfx.arc(bx.to_f32() + 0.5, by.to_f32() + 0.5, beat * 9.0, beat * 9.0 + 1.0, 0.0, 1.0, 0xffffffff, 1.0 - beat)
-    a.gfx.label("PAR", x0 + 8, y0 + h - 14, 1, SOFT)
-    a.gfx.clock(a.game.par, x0 + 32, y0 + h - 14, 1, PALE)
+}
+
+/// Marks a fox's round with dots that run the way it walks.
+fn App.round(mut a: App, f: sim.Fox, left: i32, foot: i32, size: i32) {
+    let color: u32 = 0xff50a0ff
+    let (x, y) = plot(f.at, left, foot, size)
+    a.gfx.rect(x - 1, y - 1, 3, 3, color, 1.0)
+    for i: u32 in 0..f.stops {
+        let from = f.route[i.to_u64()]
+        let way = f.route[((i + 1) % f.stops).to_u64()].sub(from)
+        let long = m.v3(way.x, 0.0, way.z).len()
+        let s = std.f32.fract(a.desk.t * 0.7) * 2.0
+        while s < long {
+            let (px, py) = plot(from.add(way.scale(s / long)), left, foot, size)
+            a.gfx.rect(px, py, 1, 1, color, 0.85)
+            s += 2.0
+        }
+    }
 }
 
 fn App.wall(a: App, x: i32, z: i32) -> bool { a.game.level.cell(x, z) != .Void && a.game.tall(x, z, false) > 1.5 }
@@ -603,10 +601,9 @@ fn plot(p: m.V3, left: i32, foot: i32, size: i32) -> (i32, i32) {
     (left + (p.x * size.to_f32()).to_i32(), foot - (p.z * size.to_f32()).to_i32())
 }
 
-test "a clean run under par is an S, and faults cost one letter each" {
-    let clean = sim.Tally { time: 60.0, alerts: 0, naps: 4, nets: 0, sandwiches: 1 }
-    assert grade(clean, 90.0) == 5
-    assert grade(sim.Tally { time: 91.0, ..clean }, 90.0) == 4
-    assert grade(sim.Tally { alerts: 1, nets: 1, ..clean }, 90.0) == 3
-    assert grade(sim.Tally { time: 500.0, alerts: 9, nets: 9, ..clean }, 90.0) == 1
+test "an S takes every sandwich and nobody noticing" {
+    assert grade(0, 0) == 5 && grade(0, 2) == 4 && grade(1, 0) == 4 && grade(9, 1) == 1
+    let clean = sim.Tally { time: 60.0, alerts: 0, eggs: 3 }
+    assert points(clean, 2) > points(sim.Tally { eggs: 2, ..clean }, 2)
+    assert points(clean, 2) > points(sim.Tally { alerts: 1, ..clean }, 2) && points(clean, 2) > points(clean, 1)
 }

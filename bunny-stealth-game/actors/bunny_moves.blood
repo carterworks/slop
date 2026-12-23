@@ -29,8 +29,6 @@ const BALL: Stance = Stance {
     hand_l: Grip { at: m.V3 { x: -0.1, y: 0.22, z: 0.2 }, ground: 1.0, turn: m.V3 { x: -0.3, y: 0.0, z: 0.0 }, elbow: 0.9 },
 }
 
-const GUARD_R: Grip = Grip { at: m.V3 { x: 0.09, y: 0.02, z: 0.17 }, turn: m.V3 { x: -0.3, y: 0.0, z: -0.3 } }
-const GUARD_L: Grip = Grip { at: m.V3 { x: -0.08, y: 0.0, z: 0.15 }, turn: m.V3 { x: -0.3, y: 0.0, z: 0.3 } }
 
 pub fn bunny_pose(move_: BunnyMove, t: f32) -> Pose {
     let s = match move_ {
@@ -41,15 +39,11 @@ pub fn bunny_pose(move_: BunnyMove, t: f32) -> Pose {
         .Sneak => bunny_sneak(t),
         .Leap => play(LEAP, t),
         .Land => play(LAND, t),
-        .Thump => play(THUMP, t),
         .Throw => play(THROW, t),
         .Pick => play(PICK, t),
         .Arrange => bunny_arrange(t),
-        .Drag => bunny_drag(t),
-        .Eat => bunny_eat(t),
-        .Wriggle => play(WRIGGLE, t),
+        .Enter => play(ENTER, t),
         .Caught => play(CAUGHT, t),
-        .Give => play(GIVE, t),
     }
     let p = s.solve(BUNNY_RIG, BUNNY_BALL)
     p.turn[EAR_TIP_R] = s.tips
@@ -258,39 +252,6 @@ const LAND: [Key; 3] = [
     Key { t: 0.25, ease: .Smooth, to: STAND },
 ]
 
-const POLLEN_PAW: Grip = Grip { at: m.V3 { x: 0.04, y: 0.225, z: 0.2 }, turn: m.V3 { x: -1.1, y: 0.0, z: -0.5 }, elbow: 0.9 }
-
-const THUMP: [Key; 6] = [
-    Key { t: 0.0, ease: .Smooth, to: STAND },
-    Key { t: 0.11, ease: .Settle, to: Stance {
-        at: m.V3 { x: -0.03, y: -0.03, z: 0.0 }, hips: m.V3 { x: -0.05, y: 0.15, z: -0.1 },
-        ears: m.V3 { x: -0.45, y: 0.0, z: -0.1 }, tips: m.V3 { x: -0.3, y: 0.0, z: 0.0 },
-        foot_r: Foot { at: m.V3 { x: 0.09, y: 0.24, z: 0.2 }, pitch: -0.5, toe: -0.3 },
-        hand_r: GUARD_R, hand_l: Grip { at: m.V3 { x: -0.2, y: -0.05, z: 0.0 } }, ..STAND
-    } },
-    Key { t: 0.19, ease: .Strike, to: Stance {
-        at: m.V3 { x: 0.0, y: -0.12, z: 0.0 }, hips: m.V3 { x: 0.3, y: 0.05, z: 0.05 },
-        spine: m.V3 { x: 0.25, y: 0.0, z: 0.0 }, head: m.V3 { x: -0.3, y: 0.0, z: 0.0 },
-        ears: m.V3 { x: 0.2, y: 0.0, z: -0.12 }, tips: m.V3 { x: 0.35, y: 0.0, z: 0.0 },
-        foot_r: Foot { at: m.V3 { x: 0.1, y: 0.0, z: 0.17 } },
-        hand_r: Grip { at: m.V3 { x: 0.2, y: -0.06, z: 0.0 }, elbow: 0.9 },
-        hand_l: Grip { at: m.V3 { x: -0.2, y: -0.06, z: 0.0 }, elbow: 0.9 }, ..STAND
-    } },
-    Key { t: 0.26, ease: .Settle, to: Stance {
-        at: m.V3 { x: 0.0, y: -0.09, z: 0.0 }, hips: m.V3 { x: 0.24, y: 0.05, z: 0.0 },
-        spine: m.V3 { x: 0.18, y: 0.0, z: 0.0 }, head: m.V3 { x: -0.32, y: 0.0, z: 0.0 },
-        ears: m.V3 { x: -0.02, y: 0.0, z: -0.06 }, tips: m.V3 { x: -0.2, y: 0.0, z: 0.0 },
-        foot_r: Foot { at: m.V3 { x: 0.1, y: 0.0, z: 0.17 }, toe: -0.25 },
-        hand_r: Grip { at: m.V3 { x: 0.19, y: -0.07, z: 0.03 } }, hand_l: Grip { at: m.V3 { x: -0.19, y: -0.07, z: 0.03 } }, ..STAND
-    } },
-    Key { t: 0.38, ease: .Smooth, to: Stance {
-        at: m.V3 { x: 0.0, y: -0.08, z: 0.0 }, hips: m.V3 { x: 0.2, y: 0.05, z: 0.0 },
-        ears: m.V3 { x: 0.04, y: 0.0, z: -0.04 }, tips: m.V3 { x: 0.0, y: 0.0, z: 0.0 },
-        foot_r: Foot { at: m.V3 { x: 0.1, y: 0.0, z: 0.17 } }, ..STAND
-    } },
-    Key { t: 0.5, ease: .Smooth, to: Stance { ears: m.V3 { x: 0.0, y: 0.0, z: -0.05 }, ..STAND } },
-]
-
 const THROW: [Key; 5] = [
     Key { t: 0.0, ease: .Smooth, to: STAND },
     Key { t: 0.11, ease: .Settle, to: Stance {
@@ -358,70 +319,29 @@ fn bunny_arrange(t: f32) -> Stance {
     s
 }
 
-const HAUL: Gait = Gait { len: 0.26, duty: 0.62, lift: 0.05, width: 0.09, ahead: 0.16, roll: 0.5 }
-
-fn bunny_drag(t: f32) -> Stance {
-    let s = STAND
-    let heave = wave(t * 2.0)
-    s.at = m.v3(wave(t) * 0.015, -0.12 + heave * 0.01, -0.06 - heave * 0.012)
-    s.hips = m.v3(-0.12, wave(t) * 0.1, wave(t) * 0.05)
-    s.spine = m.v3(0.28 - heave * 0.05, 0.0, 0.0)
-    s.chest = m.v3(0.3 - heave * 0.05, wave(t) * -0.1, 0.0)
-    s.head = m.v3(-0.4 + heave * 0.04, 0.35 + wave(t * 0.5) * 0.3, 0.0)
-    s.ears = m.v3(-0.75 + wave(t * 2.0 - 0.2) * 0.1, 0.0, -0.12)
-    s.tips = m.v3(-0.2 + wave(t * 2.0 - 0.4) * 0.15, 0.0, 0.0)
-    s.foot_r = HAUL.foot(-t, 1.0)
-    s.foot_l = HAUL.foot(0.5 - t, -1.0)
-    s.hand_r = Grip { at: m.v3(0.075, 0.33 + heave * 0.012, 0.24), ground: 1.0, turn: m.v3(-0.4, 0.0, 0.0), elbow: 0.8 }
-    s.hand_l = Grip { at: m.v3(-0.075, 0.33 + heave * 0.012, 0.24), ground: 1.0, turn: m.v3(-0.4, 0.0, 0.0), elbow: 0.8 }
-    s
-}
-
-fn bunny_eat(t: f32) -> Stance {
-    let s = STAND
-    let up = hold(t, 0.0, 1.2, 0.2)
-    let bite = swell(t, 0.2, 0.42) + swell(t, 0.62, 0.84)
-    let chew = wave(t * 7.0) * hold(t, 0.4, 1.15, 0.05)
-    s.spine.x += 0.08 * up
-    s.head = m.v3(-0.1 + bite * 0.28 + chew * 0.05, 0.0, chew * 0.03)
-    s.ears = m.v3(-0.14 - bite * 0.12 + chew * 0.05, 0.0, -0.1)
-    s.tips = m.v3(chew * -0.12 - 0.06, 0.0, 0.0)
-    let r = Grip { at: m.v3(0.045, 0.165 + bite * 0.035, 0.205 - bite * 0.015), turn: m.v3(-0.9, 0.0, -0.4), elbow: 0.8 }
-    s.hand_r = STAND.hand_r.lerp(r, up)
-    s.hand_l = STAND.hand_l.lerp(r.mirrored(), up)
-    s
-}
-
-const WRIGGLE: [Key; 6] = [
-    Key { t: 0.0, ease: .Smooth, to: Stance {
-        at: m.V3 { x: 0.0, y: -0.16, z: 0.0 }, spine: m.V3 { x: 0.3, y: 0.0, z: 0.0 }, head: m.V3 { x: -0.2, y: 0.0, z: 0.0 },
-        ears: m.V3 { x: -1.1, y: 0.0, z: -0.1 }, hand_r: GUARD_R, hand_l: GUARD_L, ..STAND
+/// Down on its belly, then a dive with the hind legs trailing.
+const ENTER: [Key; 3] = [
+    Key { t: 0.0, ease: .Smooth, to: BALL },
+    Key { t: 0.18, ease: .Strike, to: Stance {
+        at: m.V3 { x: 0.0, y: -0.14, z: 0.0 },
+        hips: m.V3 { x: 1.25, y: 0.0, z: 0.0 }, spine: m.V3 { x: 0.0, y: 0.0, z: 0.0 },
+        chest: m.V3 { x: 0.0, y: 0.0, z: 0.0 }, head: m.V3 { x: -0.9, y: 0.0, z: 0.0 },
+        ears: m.V3 { x: -1.7, y: 0.0, z: -0.06 }, tips: m.V3 { x: -0.2, y: 0.0, z: 0.0 },
+        foot_r: Foot { at: m.V3 { x: 0.08, y: 0.0, z: -0.26 }, pitch: 1.4, toe: 1.0 },
+        foot_l: Foot { at: m.V3 { x: -0.08, y: 0.02, z: -0.32 }, pitch: 1.5, toe: 1.1 },
+        hand_r: Grip { at: m.V3 { x: 0.08, y: 0.32, z: 0.14 } }, hand_l: Grip { at: m.V3 { x: -0.08, y: 0.3, z: 0.15 } },
+        tail: m.V3 { x: -0.3, y: 0.0, z: 0.0 },
     } },
-    Key { t: 0.08, ease: .Settle, to: Stance {
-        at: m.V3 { x: -0.03, y: -0.18, z: 0.0 }, hips: m.V3 { x: 0.2, y: -0.5, z: 0.12 }, spine: m.V3 { x: 0.3, y: 0.4, z: -0.12 },
-        chest: m.V3 { x: 0.15, y: 0.75, z: 0.0 }, head: m.V3 { x: -0.3, y: 0.3, z: 0.2 },
-        ears: m.V3 { x: -0.9, y: 0.0, z: -0.3 }, tips: m.V3 { x: -0.5, y: 0.0, z: 0.3 }, hand_r: GUARD_R, hand_l: GUARD_L, ..STAND
+    Key { t: 0.45, ease: .Settle, to: Stance {
+        at: m.V3 { x: 0.0, y: -0.2, z: 0.0 },
+        hips: m.V3 { x: 1.5, y: 0.0, z: 0.0 }, spine: m.V3 { x: 0.0, y: 0.0, z: 0.0 },
+        chest: m.V3 { x: 0.0, y: 0.0, z: 0.0 }, head: m.V3 { x: -0.7, y: 0.0, z: 0.0 },
+        ears: m.V3 { x: -2.0, y: 0.0, z: -0.05 }, tips: m.V3 { x: -0.2, y: 0.0, z: 0.0 },
+        foot_r: Foot { at: m.V3 { x: 0.08, y: 0.24, z: -0.42 }, pitch: 1.9, toe: 1.7 },
+        foot_l: Foot { at: m.V3 { x: -0.08, y: 0.16, z: -0.44 }, pitch: 1.9, toe: 1.7 },
+        hand_r: Grip { at: m.V3 { x: 0.08, y: 0.32, z: 0.12 } }, hand_l: Grip { at: m.V3 { x: -0.08, y: 0.32, z: 0.12 } },
+        tail: m.V3 { x: 0.4, y: 0.0, z: 0.0 },
     } },
-    Key { t: 0.17, ease: .Smooth, to: Stance {
-        at: m.V3 { x: 0.02, y: -0.17, z: 0.0 }, hips: m.V3 { x: 0.2, y: 0.5, z: -0.12 }, spine: m.V3 { x: 0.3, y: -0.4, z: 0.12 },
-        chest: m.V3 { x: 0.15, y: -0.75, z: 0.0 }, head: m.V3 { x: -0.3, y: -0.3, z: -0.2 },
-        ears: m.V3 { x: -0.6, y: 0.0, z: -0.3 }, tips: m.V3 { x: -0.5, y: 0.0, z: -0.3 }, hand_r: GUARD_R, hand_l: GUARD_L, ..STAND
-    } },
-    Key { t: 0.28, ease: .Settle, to: Stance {
-        at: m.V3 { x: 0.1, y: 0.12, z: 0.0 }, hips: m.V3 { x: 0.0, y: 0.1, z: -0.35 }, spine: m.V3 { x: -0.1, y: 0.0, z: -0.12 },
-        chest: m.V3 { x: -0.1, y: 0.15, z: 0.0 }, head: m.V3 { x: 0.0, y: 0.35, z: 0.25 },
-        ears: m.V3 { x: -0.5, y: 0.0, z: -0.55 }, tips: m.V3 { x: -0.4, y: 0.0, z: -0.3 },
-        foot_r: Foot { at: m.V3 { x: 0.02, y: 0.17, z: 0.0 }, pitch: 0.7, toe: 0.4 },
-        foot_l: Foot { at: m.V3 { x: -0.2, y: 0.13, z: 0.0 }, pitch: 0.9, toe: 0.6 },
-        hand_r: Grip { at: m.V3 { x: 0.27, y: 0.22, z: 0.06 }, elbow: 1.0 },
-        hand_l: Grip { at: m.V3 { x: -0.27, y: 0.18, z: 0.06 }, elbow: 1.0 }, tail: m.V3 { x: 0.4, y: 0.0, z: 0.0 },
-    } },
-    Key { t: 0.37, ease: .Strike, to: Stance {
-        at: m.V3 { x: 0.02, y: -0.15, z: 0.0 }, hips: m.V3 { x: 0.25, y: 0.0, z: 0.05 }, spine: m.V3 { x: 0.25, y: 0.0, z: 0.0 },
-        head: m.V3 { x: -0.35, y: 0.1, z: 0.0 }, ears: m.V3 { x: 0.1, y: 0.0, z: -0.3 }, tips: m.V3 { x: 0.35, y: 0.0, z: 0.0 },
-        hand_r: Grip { at: m.V3 { x: 0.23, y: 0.0, z: 0.06 }, elbow: 1.0 }, hand_l: Grip { at: m.V3 { x: -0.23, y: 0.0, z: 0.06 }, elbow: 1.0 }, ..STAND
-    } },
-    Key { t: 0.45, ease: .Smooth, to: STAND },
 ]
 
 const SAT_DOWN: Stance = Stance {
@@ -460,28 +380,6 @@ const CAUGHT: [Key; 6] = [
         ears: m.V3 { x: -0.2, y: 0.0, z: -1.5 }, tips: m.V3 { x: 0.0, y: 0.0, z: -1.2 }, ..SAT_DOWN
     } },
     Key { t: 1.0, ease: .Smooth, to: SAT_DOWN },
-]
-
-const OFFER: Stance = Stance {
-    head: m.V3 { x: -0.6, y: 0.0, z: 0.0 }, hips: m.V3 { x: 0.55, y: 0.0, z: 0.0 }, spine: m.V3 { x: 0.5, y: 0.0, z: 0.0 },
-    chest: m.V3 { x: 0.25, y: 0.0, z: 0.0 },
-    hand_r: Grip { at: m.V3 { x: 0.06, y: 0.12, z: 0.3 }, ground: 1.0, turn: m.V3 { x: -0.4, y: 0.0, z: -0.3 }, elbow: 0.8 },
-    hand_l: Grip { at: m.V3 { x: -0.06, y: 0.12, z: 0.3 }, ground: 1.0, turn: m.V3 { x: -0.4, y: 0.0, z: 0.3 }, elbow: 0.8 }, ..STOOP
-}
-
-const GIVE: [Key; 5] = [
-    Key { t: 0.0, ease: .Smooth, to: STAND },
-    Key { t: 0.12, ease: .Smooth, to: Stance {
-        at: m.V3 { x: 0.0, y: -0.09, z: -0.02 }, hand_r: Grip { at: m.V3 { x: 0.06, y: 0.02, z: 0.18 }, turn: m.V3 { x: -0.4, y: 0.0, z: -0.3 } },
-        hand_l: Grip { at: m.V3 { x: -0.06, y: 0.02, z: 0.18 }, turn: m.V3 { x: -0.4, y: 0.0, z: 0.3 } }, ..STAND
-    } },
-    Key { t: 0.33, ease: .Smooth, to: OFFER },
-    Key { t: 0.42, ease: .Smooth, to: Stance {
-        at: m.V3 { x: 0.0, y: -0.19, z: -0.07 }, head: m.V3 { x: -0.85, y: 0.0, z: 0.0 },
-        hand_r: Grip { at: m.V3 { x: 0.12, y: 0.17, z: 0.26 }, ground: 1.0, turn: m.V3 { x: -0.4, y: 0.0, z: 0.0 }, elbow: 0.8 },
-        hand_l: Grip { at: m.V3 { x: -0.12, y: 0.17, z: 0.26 }, ground: 1.0, turn: m.V3 { x: -0.4, y: 0.0, z: 0.0 }, elbow: 0.8 }, ..OFFER
-    } },
-    Key { t: 0.6, ease: .Smooth, to: STAND },
 ]
 
 test "a crouching bunny hides behind a planter" {
