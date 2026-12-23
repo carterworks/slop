@@ -4,6 +4,12 @@ const TORCH: u32 = 0xff486068
 const LASER_RED: u32 = 0xff2020ff
 const VASE_HINT: [u32; 5] = [0xff101050, 0xff104050, 0xff502810, 0xff383838, 0xff401040]
 
+/// Lights the floor wherever the bunny would be seen as it stands now.
+fn App.mark_sight(mut a: App, w: sim.Sight, color: u32) {
+    let quarry = scene.Quarry { near: w.near, head: a.game.bunny.head(), low: a.game.bunny.low }
+    scene.pool(mut a.gfx, a.game.level, w.at, w.yaw, w.half, w.reach, color, quarry)
+}
+
 /// Light and air, drawn over everything solid.
 fn App.draw_effects(mut a: App) {
     let s = a.game
@@ -18,7 +24,7 @@ fn App.draw_effects(mut a: App) {
         if f.mind != .Sneezing {
             let hand = f.at.add(m.heading(f.gaze()).scale(0.35)).add(m.v3(0.0, 1.15, 0.0))
             let dir = m.heading(f.gaze()).add(m.v3(0.0, -0.14, 0.0))
-            scene.pool(mut a.gfx, s.level, f.at, f.gaze(), sim.TORCH_HALF, sim.TORCH_REACH, TORCH)
+            a.mark_sight(f.sight(), TORCH)
             scene.shaft(mut a.gfx, hand, dir, 3.6, 0.85, 0xff101618)
             scene.glow(mut a.gfx, hand, 0.5, 0xff607078)
         }
@@ -26,8 +32,10 @@ fn App.draw_effects(mut a: App) {
     for i: u64 in 0..s.neyes.to_u64() {
         let e = s.eyes[i]
         if e.at.flat_dist(eye) < 26.0 {
-            let c: u32 = if e.aware >= 1.0 { 0xff101058 } else if e.aware > 0.15 { 0xff103850 } else { 0xff143010 }
-            scene.pool(mut a.gfx, s.level, e.at, e.gaze(), sim.EYE_HALF, sim.EYE_REACH, c)
+            let c: u32 = if e.aware >= 1.0 { 0xff101058 } else if e.aware > 0.15 { 0xff103850 } else { 0xff286420 }
+            a.mark_sight(e.sight(), c)
+            let down = m.heading(e.gaze()).add(m.v3(0.0, -0.55, 0.0)).norm()
+            scene.shaft(mut a.gfx, e.at.add(down.scale(0.3)), down, 3.4, 1.0, gfx.shade(c, 0.9))
         }
     }
     for i: u64 in 0..s.nlasers.to_u64() {
@@ -58,5 +66,38 @@ fn waft(mut g: gfx.Gfx, c: sim.Cloud) {
         let at = c.at.add(out).add(m.v3(0.0, 0.15 + t * 1.5, 0.0))
         scene.puff(mut g, at, 0.9 + t * 1.1, strength * (1.0 - t * 0.8) * m.clamp01(t * 6.0) * 0.85, 0xffe078c0)
         if i % 3 == 0 { scene.glow(mut g, at.add(m.v3(0.0, 0.2, 0.0)), 0.09, gfx.shade(0xffffb0e8, strength * (1.0 - t))) }
+    }
+}
+
+/// Whether the light along one ray of a wedge falls just where the bunny would be seen.
+priv fn lit_as_seen(g: sim.Game, w: sim.Sight, turn: f32) -> bool {
+    let dir = m.heading(w.yaw + turn)
+    let q = scene.Quarry { near: w.near, head: g.bunny.head(), low: g.bunny.low }
+    let lane = scene.lane_of(g.level, w.at, dir, w.reach, q)
+    for step: u32 in 1..70 {
+        let r = step.to_f32() * 0.1 + 0.03
+        let p = g.level.on_floor(w.at.add(dir.scale(r)))
+        let lit = false
+        let edge = (r - w.near).abs() < 0.05 || r > w.reach - 0.05
+        for i: u64 in 0..lane.n {
+            lit = lit || r > lane.from[i] && r < lane.to[i]
+            edge = edge || (r - lane.from[i]).abs() < 0.05 || (r - lane.to[i]).abs() < 0.05
+        }
+        if !edge && g.level.cell_at(p).height() == 0.0 && lit != g.shows_in(w, p) { return false }
+    }
+    true
+}
+
+test "light on the floor marks where the bunny is seen, standing or lying low" {
+    for mission: u32 in 0..sim.MISSIONS {
+        let g = sim.BLANK
+        g.load(mission)
+        for low in [false, true] {
+            g.bunny.low = low
+            for turn in [-0.4f32, -0.23, -0.07, 0.11, 0.29, 0.41] {
+                for i: u64 in 0..g.neyes.to_u64() { assert lit_as_seen(g, g.eyes[i].sight(), turn) }
+                for i: u64 in 0..g.nfoxes.to_u64() { assert lit_as_seen(g, g.foxes[i].sight(), turn) }
+            }
+        }
     }
 }

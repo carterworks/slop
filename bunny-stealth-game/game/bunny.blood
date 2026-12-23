@@ -22,6 +22,8 @@ const TOSS_EVERY: f32 = 0.7
 const RING_EVERY: f32 = 1.4
 
 pub fn Bunny.height(b: Bunny) -> f32 { if b.low { 0.8 } else { 1.05 } }
+/// How far above its feet it shows first.
+pub fn Bunny.head(b: Bunny) -> f32 { b.height() - 0.1 }
 pub fn Bunny.chest(b: Bunny) -> m.V3 { b.at.add(m.v3(0.0, b.height() * 0.6, 0.0)) }
 
 /// How high whatever fills a cell stands above its ground. Burrows are open to a bunny on its belly

@@ -168,3 +168,14 @@ test "the way out only leads in from the front" {
     assert walk_into_exit(1.0, 3.0, EAST) == .Playing
     assert walk_into_exit(1.0, 4.0, EAST) == .Playing
 }
+
+test "a camera left alone settles square to the map" {
+    let g = lawn(5.0)
+    g.nfoxes = 0
+    g.step(Input { look_x: 0.6, ..NO_INPUT }, STEP)
+    g.wait(2.0, 0)
+    assert m.wrap_angle(g.cam_yaw - WEST).abs() < 0.01
+    g.step(Input { look_x: 1.0, ..NO_INPUT }, STEP)
+    g.wait(2.0, 0)
+    assert m.wrap_angle(g.cam_yaw - SOUTH).abs() < 0.01
+}

@@ -31,12 +31,12 @@ priv fn Night.watch(mut n: Night, mission: u32) {
                     let f = g.foxes[i]
                     let gap = f.at.flat_dist(at)
                     let up = at.y - f.at.y
-                    if gap < 1.5 && up.abs() < 1.2 || up < OVERHEAD && in_beam(f.at, f.gaze(), TORCH_HALF + 0.15, TORCH_REACH + 0.4, at) && g.in_plain_sight(f.eye()) { mark |= 1 }
+                    if gap < 1.5 && up.abs() < 1.2 || up < OVERHEAD && in_beam(f.at, f.gaze(), TORCH_HALF + 0.15, TORCH_REACH + 0.4, at) && g.in_plain_sight(f.eye(), at) { mark |= 1 }
                     if gap < g.level.cell_at(at).loudness() * LANDING_CARRIES * 0.5 + 0.5 { mark |= 2 }
                 }
                 for i: u64 in 0..g.neyes.to_u64() {
                     let e = g.eyes[i]
-                    if at.y < e.at.y - 1.3 && e.at.flat_dist(at) > EYE_BLIND - 0.4 && in_beam(e.at, e.gaze(), EYE_HALF + 0.12, EYE_REACH + 0.4, at) && g.in_plain_sight(e.at) { mark |= 1 }
+                    if at.y < e.at.y - 1.3 && e.at.flat_dist(at) > EYE_BLIND - 0.4 && in_beam(e.at, e.gaze(), EYE_HALF + 0.12, EYE_REACH + 0.4, at) && g.in_plain_sight(e.at, at) { mark |= 1 }
                 }
                 n.lit[moment(beat, slot(x, z))] = mark
             }
@@ -302,5 +302,30 @@ test "nobody is found where they start" {
             g.step(NO_INPUT, 1.0 / 60.0)
         }
         assert g.tally.alerts == 0
+    }
+}
+
+/// Whether some spot the bunny can reach `p` from stays out of sight of every camera, wherever they turn.
+priv fn Game.sheltered(mut g: Game, p: m.V3) -> bool {
+    g.bunny.low = true
+    for cell in g.beside(p) {
+        let at = g.stand((cell % 64).to_i32(), (cell / 64).to_i32())
+        if (at.y - p.y).abs() > 0.6 { continue }
+        let safe = true
+        for i: u64 in 0..g.neyes.to_u64() {
+            let e = g.eyes[i]
+            if g.shows_in(Sight { yaw: e.yaw, half: e.swing + EYE_HALF, ..e.sight() }, at) { safe = false }
+        }
+        if safe { return true }
+    }
+    false
+}
+
+test "every flower and vase has a spot beside it that no camera can see" {
+    for mission: u32 in 0..MISSIONS {
+        let g = BLANK
+        g.load(mission)
+        for i: u64 in 0..g.nblooms.to_u64() { assert g.sheltered(g.blooms[i].at) }
+        for i: u64 in 0..g.nvases.to_u64() { assert g.sheltered(g.vases[i].at) }
     }
 }

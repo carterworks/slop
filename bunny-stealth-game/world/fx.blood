@@ -85,16 +85,20 @@ pub fn shaft(mut g: gfx.Gfx, at: m.V3, dir: m.V3, reach: f32, radius: f32, color
 const SLICES: i32 = 16
 /// Clear of the water and of the raised half of each stair tread.
 const POOL_LIFT: f32 = 0.085
-/// How high a source hangs when it is given by the feet of whoever carries it.
-const HAND: f32 = 1.2
+/// What a beam falls on: nothing nearer than `near`, and whatever stands `head` above the floor it
+/// hides from. Long grass hides it too if `low`.
+@derive(Copy)
+pub struct Quarry { near: f32, head: f32, low: bool }
+
+pub const FLOOR: Quarry = Quarry { near: 0.0, head: 0.0, low: false }
 
 /// The stretches of floor that one ray over the level lights: from and to along the ray, and height.
 @derive(Copy)
 struct Lane { from: [f32; 12], to: [f32; 12], y: [f32; 12], n: u64 }
 
 /// Follows a ray until something as high as the source stops it. Every edge it passes hides the
-/// lower floor just beyond.
-fn lane_of(l: lv.Level, at: m.V3, dir: m.V3, reach: f32) -> Lane {
+/// lower floor just beyond, except where the quarry's head would still show.
+pub fn lane_of(l: lv.Level, at: m.V3, dir: m.V3, reach: f32, q: Quarry) -> Lane {
     let out = Lane { from: [0.0; 12], to: [0.0; 12], y: [0.0; 12], n: 0 }
     let (x, z) = (at.x.floor().to_i32(), at.z.floor().to_i32())
     let sx: i32 = if dir.x > 0.0 { 1 } else { -1 }
@@ -109,8 +113,8 @@ fn lane_of(l: lv.Level, at: m.V3, dir: m.V3, reach: f32) -> Lane {
     let bare = true
     while run < reach {
         let end = std.f32.min(std.f32.min(next_x, next_z), reach)
-        let from = std.f32.max(run, (at.y - y) / slope)
-        if bare && from < end {
+        let from = std.f32.max(std.f32.max(run, q.near), (at.y - y - q.head) / slope)
+        if bare && from < end && !(q.low && l.cell(x, z) == .Tall) {
             let last = if out.n > 0 { out.n - 1 } else { 0 }
             if out.n > 0 && out.y[last] == y && from < out.to[last] + 0.02 {
                 out.to[last] = end
@@ -150,7 +154,7 @@ fn matches(a: Lane, b: Lane) -> bool {
 }
 
 @derive(Copy)
-struct Torch { at: m.V3, yaw: f32, half_angle: f32, reach: f32, color: u32 }
+struct Torch { at: m.V3, yaw: f32, half_angle: f32, reach: f32, color: u32, quarry: Quarry }
 
 fn Torch.dir(t: Torch, f: f32) -> m.V3 { m.heading(t.yaw + f * t.half_angle) }
 fn Torch.hue(t: Torch, f: f32) -> u32 { gfx.shade(t.color, 1.0 - f * f * 0.45) }
@@ -160,7 +164,7 @@ fn sector(mut g: gfx.Gfx, l: lv.Level, t: Torch, fa: f32, fb: f32, a: Lane, b: L
     let same = matches(a, b)
     if !same && splits > 0 {
         let f = (fa + fb) * 0.5
-        let middle = lane_of(l, t.at, t.dir(f), t.reach)
+        let middle = lane_of(l, t.at, t.dir(f), t.reach, t.quarry)
         sector(mut g, l, t, fa, f, a, middle, splits - 1)
         sector(mut g, l, t, f, fb, middle, b, splits - 1)
         return
@@ -194,17 +198,14 @@ fn patch_of_light(mut g: gfx.Gfx, t: Torch, fa: f32, fb: f32, y: f32, a: (f32, f
     }
 }
 
-/// The floors a flashlight covers, on every level it can see. `at` may be the light itself or the
-/// feet of whoever holds it.
-pub fn pool(mut g: gfx.Gfx, l: lv.Level, at: m.V3, yaw: f32, half_angle: f32, reach: f32, color: u32) {
-    let ground = l.ground_at(at)
-    let at = m.v3(at.x, if at.y > ground + 0.5 { at.y } else { at.y + HAND }, at.z)
+/// Marks the floors where a light, or whoever looks along it, would find its quarry.
+pub fn pool(mut g: gfx.Gfx, l: lv.Level, at: m.V3, yaw: f32, half_angle: f32, reach: f32, color: u32, quarry: Quarry) {
     if !g.cam.sees(at.sub(m.v3(reach, 4.0, reach)), at.add(m.v3(reach, 0.1, reach)), FAR) { return }
-    let t = Torch { at, yaw, half_angle, reach, color }
-    let was = lane_of(l, at, t.dir(-1.0), reach)
+    let t = Torch { at, yaw, half_angle, reach, color, quarry }
+    let was = lane_of(l, at, t.dir(-1.0), reach, quarry)
     for i: i32 in 0..SLICES {
         let (fa, fb) = (i.to_f32() / SLICES.to_f32() * 2.0 - 1.0, (i + 1).to_f32() / SLICES.to_f32() * 2.0 - 1.0)
-        let now = lane_of(l, at, t.dir(fb), reach)
+        let now = lane_of(l, at, t.dir(fb), reach, quarry)
         sector(mut g, l, t, fa, fb, was, now, 3)
         was = now
     }
@@ -271,11 +272,11 @@ test "torchlight climbs onto a terrace, stops at a high one and skips the dark u
     let l = lv.EMPTY
     l.set_cells("..........\n..........\n..........")
     l.set_rise("0002222222\n0008888888\n4440000000")
-    let climb = lane_of(l, m.v3(0.5, 1.2, 0.5), m.v3(1.0, 0.0, 0.0), 8.0)
+    let climb = lane_of(l, m.v3(0.5, 1.2, 0.5), m.v3(1.0, 0.0, 0.0), 8.0, FLOOR)
     assert climb.n == 2 && climb.y[1] == 0.5 && climb.from[1] == 2.5 && climb.to[1] == 8.0
-    let wall = lane_of(l, m.v3(0.5, 1.2, 1.5), m.v3(1.0, 0.0, 0.0), 8.0)
+    let wall = lane_of(l, m.v3(0.5, 1.2, 1.5), m.v3(1.0, 0.0, 0.0), 8.0, FLOOR)
     assert wall.n == 1 && wall.to[0] == 2.5
-    let ledge = lane_of(l, m.v3(0.5, 2.2, 2.5), m.v3(1.0, 0.0, 0.0), 8.0)
+    let ledge = lane_of(l, m.v3(0.5, 2.2, 2.5), m.v3(1.0, 0.0, 0.0), 8.0, FLOOR)
     assert ledge.n == 2 && ledge.y[1] == 0.0
     assert (ledge.from[1] - 2.5 * 2.2 / 1.2).abs() < 0.01
 }

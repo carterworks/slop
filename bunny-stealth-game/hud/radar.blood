@@ -30,6 +30,9 @@ fn Dial.put(d: Dial, p: m.V3) -> (f32, f32) {
     (v.dot(d.right) * METRE, -v.dot(d.ahead) * METRE)
 }
 
+/// The place that many pixels right of and below another.
+fn Dial.at(d: Dial, from: m.V3, x: f32, y: f32) -> m.V3 { from.add(d.right.scale(x / METRE)).sub(d.ahead.scale(y / METRE)) }
+
 fn on_dial(x: i32, y: i32) -> bool {
     let row = y + SIDE / 2
     if row < 1 || row >= SIDE - 1 { return false }
@@ -56,15 +59,16 @@ fn dial_blob(mut g: gfx.Gfx, x: f32, y: f32, r: i32, color: u32) {
     }
 }
 
-fn dial_cone(mut g: gfx.Gfx, d: Dial, from: m.V3, yaw: f32, half: f32, metres: f32, color: u32) {
-    let (x, y) = d.put(from)
-    let reach = metres * METRE
+/// Fills in the part of a cone where the bunny would really be seen.
+fn dial_cone(mut g: gfx.Gfx, d: Dial, s: sim.Game, w: sim.Sight, color: u32) {
+    let (x, y) = d.put(w.at)
+    let reach = w.reach * METRE
     let edge = SIDE.to_f32() * 0.5 + reach
     if x.abs() > edge || y.abs() > edge { return }
-    let (tx, ty) = d.put(from.add(m.heading(yaw)))
+    let (tx, ty) = d.put(w.at.add(m.heading(w.yaw)))
     let ax = (tx - x) / METRE
     let ay = (ty - y) / METRE
-    let least = std.f32.cos(half)
+    let least = std.f32.cos(w.half)
     let cx = x.round().to_i32()
     let cy = y.round().to_i32()
     let r = reach.ceil().to_i32()
@@ -73,8 +77,8 @@ fn dial_cone(mut g: gfx.Gfx, d: Dial, from: m.V3, yaw: f32, half: f32, metres: f
             let fx = dx.to_f32()
             let fy = dy.to_f32()
             let far = (fx * fx + fy * fy).sqrt()
-            if far < reach && far > 1.0 && fx * ax + fy * ay > far * least {
-                let rimmed = far > reach - 1.0 || fx * ax + fy * ay < far * std.f32.cos(half - 0.8 / far)
+            if far < reach && far > 1.0 && fx * ax + fy * ay > far * least && on_dial(cx + dx, cy + dy) && s.shows_in(w, s.level.on_floor(d.at(w.at, fx, fy))) {
+                let rimmed = far > reach - 1.0 || fx * ax + fy * ay < far * std.f32.cos(w.half - 0.8 / far)
                 dial_dot(mut g, cx + dx, cy + dy, color, if rimmed { 0.6 } else { 0.42 - far / reach * 0.2 })
             }
         }
@@ -169,12 +173,12 @@ fn Hud.radar(mut h: Hud, mut g: gfx.Gfx, s: sim.Game) {
     for i: u64 in 0..s.neyes.to_u64() {
         let e = s.eyes[i]
         let (x, y) = d.put(e.at)
-        dial_cone(mut g, d, e.at, e.gaze(), sim.EYE_HALF, sim.EYE_REACH, if e.aware > 0.15 { FURIOUS } else { CALM })
+        dial_cone(mut g, d, s, e.sight(), if e.aware > 0.15 { FURIOUS } else { CALM })
         dial_blob(mut g, x, y, 0, 0xffffffff)
     }
     for i: u64 in 0..s.nfoxes.to_u64() {
         let f = s.foxes[i]
-        if f.mind != .Sneezing { dial_cone(mut g, d, f.at, f.gaze(), sim.TORCH_HALF, sim.TORCH_REACH, mind_color(f.mind)) }
+        if f.mind != .Sneezing { dial_cone(mut g, d, s, f.sight(), mind_color(f.mind)) }
     }
     for i: u64 in 0..s.nvases.to_u64() {
         let v = s.vases[i]

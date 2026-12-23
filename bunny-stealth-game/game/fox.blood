@@ -8,13 +8,14 @@ pub const TORCH_REACH: f32 = 7.0
 pub const TORCH_HALF: f32 = 0.42
 /// Feet this far above a fox's own are over its head, out of the light.
 const OVERHEAD: f32 = 1.2
+const EYE_HIGH: f32 = 1.2
 const NET_REACH: f32 = 1.5
 /// A bunny that slips round a corner is still followed for this long.
 const ON_THE_HEELS: f32 = 0.8
 const GIVE_UP_AFTER: f32 = 2.5
 const TREAD: f32 = 1.0
 
-pub fn Fox.eye(f: Fox) -> m.V3 { f.at.add(m.v3(0.0, 1.2, 0.0)) }
+pub fn Fox.eye(f: Fox) -> m.V3 { f.at.add(m.v3(0.0, EYE_HIGH, 0.0)) }
 pub fn Fox.gaze(f: Fox) -> f32 { f.yaw + f.look }
 fn Fox.calm(f: Fox) -> bool { f.mind == .Patrol || f.mind == .Curious || f.mind == .Investigate || f.mind == .Search }
 
@@ -40,21 +41,32 @@ pub fn Fox.torch_on(f: Fox, l: lv.Level, p: m.V3) -> bool {
     f.mind != .Sneezing && in_beam(f.at, f.gaze(), TORCH_HALF, TORCH_REACH, p) && p.y < f.at.y + OVERHEAD + 0.6 && l.clear(f.eye(), p)
 }
 
-/// Whether nothing stands between an eye and the bunny. On its belly it can hide in long grass and
+/// Whether nothing would stand between an eye and the bunny at `p`. On its belly it can hide in long grass and
 /// burrows, and behind anything as tall as a planter.
-pub fn Game.in_plain_sight(g: Game, eye: m.V3) -> bool {
+pub fn Game.in_plain_sight(g: Game, eye: m.V3, p: m.V3) -> bool {
     let b = g.bunny
-    let cell = g.level.cell_at(b.at)
+    let cell = g.level.cell_at(p)
     if b.low && (cell == .Tall || cell == .Burrow) { return false }
-    g.level.clear(eye, b.at.add(m.v3(0.0, b.height() - 0.1, 0.0)))
+    g.level.clear(eye, p.add(m.v3(0.0, b.head(), 0.0)))
+}
+
+/// What a fox or a camera watches: a wedge between `near` and `reach`, up to `over` above itself.
+@derive(Copy)
+pub struct Sight { at: m.V3, yaw: f32, half: f32, near: f32, reach: f32, over: f32 }
+
+pub fn Fox.sight(f: Fox) -> Sight { Sight { at: f.eye(), yaw: f.gaze(), half: TORCH_HALF, near: 0.0, reach: TORCH_REACH, over: OVERHEAD - EYE_HIGH } }
+
+/// Whether the bunny would be seen with its feet at `p`.
+pub fn Game.shows_in(g: Game, s: Sight, p: m.V3) -> bool {
+    s.at.flat_dist(p) > s.near && p.y < s.at.y + s.over && in_beam(s.at, s.yaw, s.half, s.reach, p) && g.in_plain_sight(s.at, p)
 }
 
 fn Game.seen_by(g: Game, f: Fox) -> bool {
     if g.ending == .Won || f.mind == .Sneezing { return false }
     let up = g.bunny.at.y - f.at.y
     if f.at.flat_dist(g.bunny.at) < 0.7 && up.abs() < 0.9 { return true }
-    let top = if f.mind == .Chase && f.lost < 0.6 { 2.6f32 } else { OVERHEAD }
-    up < top && in_beam(f.at, f.gaze(), TORCH_HALF, TORCH_REACH, g.bunny.at) && g.in_plain_sight(f.eye())
+    let s = f.sight()
+    g.shows_in(if f.mind == .Chase && f.lost < 0.6 { Sight { over: 2.6 - EYE_HIGH, ..s } } else { s }, g.bunny.at)
 }
 
 /// How long the bunny can stay in a beam before it is recognised.

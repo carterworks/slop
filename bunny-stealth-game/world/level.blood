@@ -154,6 +154,8 @@ pub fn Level.set_rise(mut l: Level, map: str) {
 
 @inline pub fn Level.ground_at(l: Level, p: m.V3) -> f32 { l.ground(p.x.floor().to_i32(), p.z.floor().to_i32()) }
 
+pub fn Level.on_floor(l: Level, p: m.V3) -> m.V3 { m.v3(p.x, l.ground_at(p), p.z) }
+
 @inline pub fn Level.cell(l: Level, x: i32, z: i32) -> Cell {
     if x < 0 || z < 0 || x >= 64 || z >= 64 { return .Void }
     l.cells[(z * 64 + x).to_u64()]

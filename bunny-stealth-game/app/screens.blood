@@ -567,31 +567,16 @@ fn App.blueprint(mut a: App, mission: u32) {
         a.gfx.rect(x - 1, y - 2, 3, 5, scene.FLOWERS[f.color.to_u64()], 1.0)
         a.gfx.rect(x - 2, y - 1, 5, 3, scene.FLOWERS[f.color.to_u64()], 1.0)
     }
-    for i: u64 in 0..a.game.nfoxes.to_u64() { a.round(a.game.foxes[i], left, foot, size) }
+    for i: u64 in 0..a.game.nfoxes.to_u64() {
+        let (x, y) = plot(a.game.foxes[i].at, left, foot, size)
+        a.gfx.rect(x - 1, y - 1, 3, 3, 0xff50a0ff, 1.0)
+    }
     let (ex, ey) = plot(a.game.exit, left, foot, size)
     a.gfx.frame(ex - 3, ey - 3, 7, 7, 0xffffffff, 0.8)
     let beat = std.f32.rem_euclid(a.desk.t, 1.2) / 1.2
     let (bx, by) = plot(a.game.bunny.at, left, foot, size)
     a.gfx.rect(bx - 1, by - 1, 3, 3, 0xffffffff, 1.0)
     a.gfx.arc(bx.to_f32() + 0.5, by.to_f32() + 0.5, beat * 9.0, beat * 9.0 + 1.0, 0.0, 1.0, 0xffffffff, 1.0 - beat)
-}
-
-/// Marks a fox's round with dots that run the way it walks.
-fn App.round(mut a: App, f: sim.Fox, left: i32, foot: i32, size: i32) {
-    let color: u32 = 0xff50a0ff
-    let (x, y) = plot(f.at, left, foot, size)
-    a.gfx.rect(x - 1, y - 1, 3, 3, color, 1.0)
-    for i: u32 in 0..f.stops {
-        let from = f.route[i.to_u64()]
-        let way = f.route[((i + 1) % f.stops).to_u64()].sub(from)
-        let long = m.v3(way.x, 0.0, way.z).len()
-        let s = std.f32.fract(a.desk.t * 0.7) * 2.0
-        while s < long {
-            let (px, py) = plot(from.add(way.scale(s / long)), left, foot, size)
-            a.gfx.rect(px, py, 1, 1, color, 0.85)
-            s += 2.0
-        }
-    }
 }
 
 fn App.wall(a: App, x: i32, z: i32) -> bool { a.game.level.cell(x, z) != .Void && a.game.tall(x, z, false) > 1.5 }

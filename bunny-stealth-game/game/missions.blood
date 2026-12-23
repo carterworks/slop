@@ -133,7 +133,6 @@ pub fn Game.load(mut g: Game, mission: u32) {
         3 => g.manor(),
         _ => g.grounds(),
     }
-    g.open_view()
     g.step_camera(NO_INPUT, 1.0)
 }
 
@@ -321,7 +320,7 @@ fn Game.glasshouse(mut g: Game) {
         F................................F
         F...^^...:::::::::::::...ss......F
         F...^^...:::::::::::::...........F
-        F........:::hhh::hhh::......^^...F
+        F........::::H:H:H::::......^^...F
         F........:::::::::::::......^^...F
         FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF
         """)
@@ -555,7 +554,7 @@ fn Game.grounds(mut g: Game) {
     g.fox([(13.0, 10.0, 2.0), (13.0, 19.0, 2.0), (26.0, 19.0, 2.0), (26.0, 10.0, 2.0)], SOUTH)
     g.fox([(22.0, 13.0, 4.0), (17.0, 13.0, 0.0), (17.0, 16.0, 4.0), (22.0, 16.0, 0.0)], NORTH)
     g.flower(2.0, 1.0, RED)
-    g.flower(37.0, 1.0, YELLOW)
+    g.flower(37.0, 2.0, YELLOW)
     g.flower(37.0, 27.0, BLUE)
     g.flower(1.0, 28.0, WHITE)
     g.vase(16.0, 12.0, RED)
