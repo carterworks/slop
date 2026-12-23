@@ -54,7 +54,7 @@ fn satchel(mut g: gfx.Gfx, s: sim.Game) {
         x += 24
     }
     row(mut g, LAVENDER, s.bunny.pouches, s.pouches, 236)
-    if s.neggs > 0 { row(mut g, SANDWICH, s.tally.eggs, s.neggs, 212) }
+    row(mut g, SANDWICH, s.tally.eggs, s.nfoxes, 212)
 }
 
 /// One icon for each there is to have, dim where the bunny has none.
@@ -202,6 +202,7 @@ fn Hud.prompt(mut h: Hud, mut g: gfx.Gfx, s: sim.Game, dt: f32) {
         .Nothing => { return }
         .Pick => ("PICK", 0.95),
         .Place => ("PLACE", 1.75),
+        .Take => ("TAKE", 1.1),
     }
     let rise = ((1.0 - m.clamp01(h.offer_t * 9.0)) * 6.0).to_i32()
     h.card(mut g, s.cam.project(c.at.add(m.v3(0.0, high, 0.0))), if h.pad { "Y" } else { "E" }, word, rise - 16)

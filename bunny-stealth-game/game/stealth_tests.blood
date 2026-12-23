@@ -179,3 +179,35 @@ test "a camera left alone settles square to the map" {
     g.wait(2.0, 0)
     assert m.wrap_angle(g.cam_yaw - SOUTH).abs() < 0.01
 }
+
+/// Reaches for the pocket of a fox that looks east, from `gap` metres away toward `yaw`.
+priv fn picks_from(yaw: f32, gap: f32) -> bool {
+    let g = lawn(4.0)
+    g.foxes[0].yaw = EAST
+    g.bunny.at = g.foxes[0].at.add(m.heading(yaw).scale(gap))
+    g.step(Input { held: ACT | SNEAK, hit: ACT, ..NO_INPUT }, STEP)
+    g.tally.eggs == 1 && !g.foxes[0].lunch
+}
+
+test "a sandwich is only taken from close behind" {
+    assert picks_from(WEST, 1.1) && picks_from(WEST + 0.8, 1.1)
+    assert !picks_from(WEST, 2.0) && !picks_from(EAST, 1.1) && !picks_from(NORTH, 1.1)
+}
+
+/// Whether a fox with its back turned looks round when the bunny leaps on the spot behind it.
+priv fn hears_leap(gap: f32) -> bool {
+    let g = lawn(4.0)
+    g.foxes[0].at = m.v3(20.5, 0.0, 2.5)
+    g.foxes[0].route[0] = g.foxes[0].at
+    g.bunny.at = m.v3(20.5 - gap, 0.0, 2.5)
+    g.step(Input { held: LEAP, hit: LEAP, ..NO_INPUT }, STEP)
+    let turned = false
+    for _: u32 in 0..90 {
+        g.nstings = 0
+        g.step(NO_INPUT, STEP)
+        turned = turned || g.foxes[0].mind == .Curious
+    }
+    turned
+}
+
+test "a fox comes to look when a bunny lands behind it" { assert hears_leap(5.5) && !hears_leap(9.0) }

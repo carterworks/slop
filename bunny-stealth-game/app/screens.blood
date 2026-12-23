@@ -164,13 +164,19 @@ fn App.open(mut a: App, scene: Scene) {
 /// Being seen costs a letter each time, and so does leaving sandwiches behind.
 fn grade(alerts: u32, left_behind: u32) -> u32 { 5 - std.num.min(std.num.min(alerts, 4) + if left_behind > 0 { 1 } else { 0 }, 4) }
 
-fn points(t: sim.Tally, pouches: u32) -> u32 { 1000 + (4 - std.num.min(t.alerts, 4)) * 500 + t.eggs * 500 + pouches * 250 }
+/// What staying unseen, the sandwiches and the lavender left over are each worth.
+fn earned(t: sim.Tally, pouches: u32) -> [u32; 3] { [1000 + (4 - std.num.min(t.alerts, 4)) * 500, t.eggs * 500, pouches * 250] }
+
+fn points(t: sim.Tally, pouches: u32) -> u32 {
+    let e = earned(t, pouches)
+    e[0] + e[1] + e[2]
+}
 
 fn App.score(mut a: App) {
     let i = std.num.min(a.desk.mission, 15).to_u64()
     let was = a.desk.best[i]
     let g = a.game
-    a.desk.rank = grade(g.tally.alerts, g.neggs - g.tally.eggs)
+    a.desk.rank = grade(g.tally.alerts, g.nfoxes - g.tally.eggs)
     let now = points(g.tally, g.bunny.pouches)
     a.desk.record = now > was.points
     a.desk.best[i] = Record { rank: std.num.max(was.rank, a.desk.rank), points: std.num.max(was.points, now) }
@@ -334,20 +340,25 @@ fn App.results(mut a: App, input: sim.Input, dt: f32) {
     let tally = a.game.tally
     a.head("MISSION", 41.0, 32.0, SOFT)
     let _ = a.gfx.number(a.desk.mission + 1, 2, 148, 33, 2, 0xffffffff)
-    let counts: [u32; 5] = [tally.alerts, tally.eggs, a.game.bunny.pouches, 0, points(tally, a.game.bunny.pouches)]
+    let pouches = a.game.bunny.pouches
+    let counts: [u32; 5] = [tally.alerts, tally.eggs, pouches, 0, points(tally, pouches)]
+    let worth = earned(tally, pouches)
     for i: u64 in 0..5 {
         let y = 66 + i.to_i32() * 20
         if t > 0.35 + i.to_f32() * 0.2 {
             a.beat(i.to_u32() + 1, .MenuMove)
             a.gfx.rect(40, y + 11, 210, 1, FAINT, 0.6)
+            if i < 3 { a.bonus(worth[i], y) }
             a.gfx.label(RESULT_ROWS[i], 41, y, 1, SOFT)
             let n = counts[i]
             let tone = if i == 0 && n > 0 { 0xff60a0ff } else { PALE }
             if i == 3 { a.gfx.clock(tally.time, 208, y, 1, PALE) }
-            else if i == 1 && a.game.neggs > 0 {
-                let _ = a.gfx.number(n, 1, 232, y, 1, tone)
-                a.gfx.label("/", 238, y, 1, SOFT)
-                let _ = a.gfx.number(a.game.neggs, 1, 244, y, 1, SOFT)
+            else if i == 1 || i == 2 {
+                let _ = a.gfx.number(n, 1, 158, y, 1, tone)
+                a.gfx.label("/", 164, y, 1, SOFT)
+                let _ = a.gfx.number(if i == 1 { a.game.nfoxes } else { a.game.pouches }, 1, 170, y, 1, SOFT)
+            } else if i == 0 {
+                let _ = a.gfx.number(n, 1, 170, y, 1, tone)
             } else {
                 let wide: i32 = if n > 999 { 4 } else if n > 99 { 3 } else if n > 9 { 2 } else { 1 }
                 let _ = a.gfx.number(n, 1, 250 - wide * 6, y, 1, tone)
@@ -355,6 +366,7 @@ fn App.results(mut a: App, input: sim.Input, dt: f32) {
             if i == 4 && a.desk.record { a.gfx.label("BEST", 186, y, 1, 0xff50d8ff) }
         }
     }
+    if t > 0.55 { a.platter(t - 0.55) }
     let s = t - STAMP_AT
     if s > 0.0 {
         a.beat(6, .Rank)
@@ -385,6 +397,31 @@ fn App.results(mut a: App, input: sim.Input, dt: f32) {
     } else {
         if choice == 0 { a.desk.mission += 1 }
         a.go(.Play)
+    }
+}
+
+fn App.bonus(mut a: App, n: u32, y: i32) {
+    let wide: i32 = if n > 999 { 4 } else if n > 99 { 3 } else { 1 }
+    a.gfx.label("+", 244 - wide * 6, y, 1, SOFT)
+    let _ = a.gfx.number(n, 1, 250 - wide * 6, y, 1, if n > 0 { 0xff50d8ff } else { SOFT })
+}
+
+/// The sandwiches there were to take, popping up in turn. Those left behind stay dark.
+fn App.platter(mut a: App, t: f32) {
+    let n = a.game.nfoxes
+    let apart = 0.8
+    a.gfx.lay_over()
+    a.gfx.cam = gfx.look_at(m.v3(0.0, 3.2, -6.6), m.ZERO, 3.6)
+    for i: u32 in 0..n {
+        let up = m.clamp01((t - i.to_f32() * 0.12) * 5.0)
+        if up <= 0.0 { continue }
+        let got = i < a.game.tally.eggs
+        let x = 1.96 + (i.to_f32() - (n - 1).to_f32() * 0.5) * apart
+        let turn = if got { t * 1.4 + i.to_f32() * 0.5 } else { 0.4 }
+        let size = up * (1.0 + std.f32.sin(up * std.f32.PI) * 0.4)
+        let at = m.move_to(m.v3(x, -1.32, 0.0)).ry(turn).scaled(m.v3(size, size, size))
+        let light = if got { gfx.FULL_LIGHT } else { gfx.Light { ambient: m.v3(0.16, 0.18, 0.22), ..gfx.Light { key: m.ZERO, ..gfx.FULL_LIGHT } } }
+        a.kit.show(mut a.gfx, .Sandwich, at, 0, light)
     }
 }
 
@@ -586,9 +623,9 @@ fn plot(p: m.V3, left: i32, foot: i32, size: i32) -> (i32, i32) {
     (left + (p.x * size.to_f32()).to_i32(), foot - (p.z * size.to_f32()).to_i32())
 }
 
-test "an S takes every sandwich and nobody noticing" {
+test "an S takes every sandwich and nobody noticing, and saved lavender scores" {
     assert grade(0, 0) == 5 && grade(0, 2) == 4 && grade(1, 0) == 4 && grade(9, 1) == 1
     let clean = sim.Tally { time: 60.0, alerts: 0, eggs: 3 }
     assert points(clean, 2) > points(sim.Tally { eggs: 2, ..clean }, 2)
-    assert points(clean, 2) > points(sim.Tally { alerts: 1, ..clean }, 2) && points(clean, 2) > points(clean, 1)
+    assert points(clean, 2) > points(sim.Tally { alerts: 1, ..clean }, 2) && points(clean, 2) - points(clean, 1) == 250
 }

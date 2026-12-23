@@ -179,6 +179,11 @@ pub fn Gfx.init(mut g: Gfx) {
     g.nspots = 0
 }
 
+/// Lets models be drawn over a finished picture.
+pub fn Gfx.lay_over(mut g: Gfx) {
+    for i: u64 in 0..PIXELS / 4 { std.simd.f32x4.store_slice(std.simd.f32x4.splat(0.0), mut g.depth, i * 4) }
+}
+
 pub fn Gfx.clear(mut g: Gfx, color: u32) {
     let (c, z) = (std.simd.u32x4.splat(color), std.simd.f32x4.splat(0.0))
     for i: u64 in 0..PIXELS / 4 {

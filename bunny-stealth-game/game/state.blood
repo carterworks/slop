@@ -91,6 +91,8 @@ pub struct Fox {
     /// What it was doing before it sneezed, and how long until lavender can make it sneeze again.
     pub dazed: Mind
     pub tickle: f32
+    /// Whether an egg sandwich is still in its back pocket.
+    pub lunch: bool
     pub look: f32
 }
 
@@ -99,9 +101,6 @@ pub struct Bloom { pub at: m.V3, pub color: u32, pub taken: bool }
 
 @repr(C) @derive(Copy)
 pub struct Vase { pub at: m.V3, pub color: u32, pub full: bool }
-
-@repr(C) @derive(Copy)
-pub struct Egg { pub at: m.V3, pub taken: bool }
 
 @repr(C) @derive(Copy)
 pub struct Eye {
@@ -147,8 +146,6 @@ pub struct Game {
     pub nblooms: u32
     pub vases: [Vase; 8]
     pub nvases: u32
-    pub eggs: [Egg; 8]
-    pub neggs: u32
     pub eyes: [Eye; 8]
     pub neyes: u32
     pub lasers: [Laser; 16]
@@ -201,12 +198,11 @@ pub const FOX0: Fox = Fox {
     goal: m.ZERO, step_to: m.ZERO, plan_t: 0.0,
     route: [m.ZERO; 8], rests: [0.0; 8], stops: 0, stop: 0, rest: 0.0,
     act: .Idle, act_t: 0.0, cycle: 0.0, speed: 0.0, reload: 0.0,
-    post_yaw: 0.0, tread: 0.5, dazed: .Patrol, tickle: 0.0, look: 0.0,
+    post_yaw: 0.0, tread: 0.5, dazed: .Patrol, tickle: 0.0, lunch: true, look: 0.0,
 }
 
 const BLOOM0: Bloom = Bloom { at: m.ZERO, color: 0, taken: true }
 const VASE0: Vase = Vase { at: m.ZERO, color: 0, full: false }
-const EGG0: Egg = Egg { at: m.ZERO, taken: true }
 const EYE0: Eye = Eye { at: m.ZERO, yaw: 0.0, swing: 0.0, now: 0.0, aware: 0.0, t: 0.0 }
 const LASER0: Laser = Laser { a: m.ZERO, b: m.ZERO, period: 0.0, offset: 0.0, tripped: 0.0 }
 const SHOT0: Flying = Flying { at: m.ZERO, vel: m.ZERO, life: 0.0 }
@@ -221,7 +217,6 @@ pub const BLANK: Game = Game {
     foxes: [FOX0; 16], nfoxes: 0,
     blooms: [BLOOM0; 8], nblooms: 0,
     vases: [VASE0; 8], nvases: 0,
-    eggs: [EGG0; 8], neggs: 0,
     eyes: [EYE0; 8], neyes: 0,
     lasers: [LASER0; 16], nlasers: 0,
     clouds: [Cloud { pouch: SHOT0, at: m.ZERO, age: 99.0 }; 8], next_cloud: 0,

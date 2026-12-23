@@ -63,13 +63,6 @@ fn Game.vase(mut g: Game, x: f32, z: f32, color: u32) {
     g.fill(g.spot_at(x, z), 1.0)
 }
 
-/// An egg sandwich, on top of whatever fills its cell.
-fn Game.egg(mut g: Game, x: f32, z: f32) {
-    let at = m.v3(x + 0.5, g.tall(x.to_i32(), z.to_i32(), false), z + 0.5)
-    g.eggs[g.neggs.to_u64()] = Egg { at, taken: false }
-    g.neggs += 1
-}
-
 /// Wall-mounted things sit against the wall behind the floor cell they are given.
 fn Game.lamp(mut g: Game, x: f32, z: f32, kind: lv.LampKind, yaw: f32) {
     let up = match kind {
@@ -192,9 +185,6 @@ fn Game.garden(mut g: Game) {
     g.fox([(20.0, 4.0, 2.0), (12.0, 4.0, 2.0), (3.0, 4.0, 2.0), (12.0, 4.0, 2.0)], WEST)
     g.flower(1.0, 11.0, RED)
     g.vase(4.0, 2.0, RED)
-    g.egg(10.0, 13.0)
-    g.egg(11.0, 3.0)
-    g.egg(21.0, 8.0)
     g.lamp(9.0, 9.0, .Post, SOUTH)
     g.lamp(16.0, 2.0, .Post, SOUTH)
     g.lamp(22.0, 17.0, .Post, SOUTH)
@@ -278,9 +268,6 @@ fn Game.maze(mut g: Game) {
     g.flower(8.0, 7.0, YELLOW)
     g.vase(9.0, 9.0, RED)
     g.vase(18.0, 16.0, YELLOW)
-    g.egg(1.0, 9.0)
-    g.egg(17.0, 7.0)
-    g.egg(26.0, 11.0)
     g.lamp(10.0, 12.0, .Post, SOUTH)
     g.lamp(17.0, 12.0, .Post, SOUTH)
     g.lamp(6.0, 13.0, .Post, SOUTH)
@@ -318,8 +305,8 @@ fn Game.glasshouse(mut g: Game) {
         F..,..........,,..........,......F
         F..,,,,,,,,,,,,,,,,,,,,,,,,......F
         F................................F
-        F...^^...:::::::::::::...ss......F
-        F...^^...:::::::::::::...........F
+        F.s.^^...:::::::::::::...ss......F
+        F.s.^^...:::::::::::::...........F
         F........::::H:H:H::::......^^...F
         F........:::::::::::::......^^...F
         FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF
@@ -363,9 +350,6 @@ fn Game.glasshouse(mut g: Game) {
     g.vase(12.0, 21.0, RED)
     g.vase(15.0, 21.0, BLUE)
     g.vase(18.0, 21.0, WHITE)
-    g.egg(15.0, 7.0)
-    g.egg(1.0, 8.0)
-    g.egg(26.0, 20.0)
     g.lamp(14.0, 9.0, .Hanging, SOUTH)
     g.lamp(9.0, 14.0, .Hanging, SOUTH)
     g.lamp(20.0, 14.0, .Hanging, SOUTH)
@@ -456,9 +440,6 @@ fn Game.manor(mut g: Game) {
     g.vase(14.0, 1.0, RED)
     g.vase(17.0, 1.0, YELLOW)
     g.vase(17.0, 24.0, VIOLET)
-    g.egg(1.0, 1.0)
-    g.egg(12.0, 16.0)
-    g.egg(30.0, 24.0)
     g.lamp(15.0, 4.0, .Hanging, SOUTH)
     g.lamp(15.0, 14.0, .Hanging, SOUTH)
     g.lamp(15.0, 21.0, .Hanging, SOUTH)
@@ -510,7 +491,7 @@ fn Game.grounds(mut g: Game) {
         H.....,........^^..,,............,.....H
         Hhh...,,,,,,,,,,,,,,,,,,,,,,,,,,,,.~~~~H
         H...h...........^^.....^^.........~~~~~H
-        H.^.h.......s...^^.....^^..s......~~::~H
+        H.^.h.......s...^s...s.^^..s......~~::~H
         H.................................~~~~~H
         HHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHH
         """)
@@ -561,9 +542,6 @@ fn Game.grounds(mut g: Game) {
     g.vase(23.0, 12.0, YELLOW)
     g.vase(23.0, 17.0, BLUE)
     g.vase(16.0, 17.0, WHITE)
-    g.egg(19.0, 14.0)
-    g.egg(1.0, 8.0)
-    g.egg(38.0, 19.0)
     g.lamp(19.0, 13.0, .Hanging, SOUTH)
     g.lamp(17.0, 5.0, .Post, SOUTH)
     g.lamp(22.0, 24.0, .Post, SOUTH)

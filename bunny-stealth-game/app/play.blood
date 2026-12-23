@@ -110,7 +110,7 @@ fn App.draw_world(mut a: App, dt: f32) {
         if f.mind != .Sneezing && f.at.flat_dist(a.game.cam.eye) < 24.0 {
             let dir = m.heading(f.gaze()).add(m.v3(0.0, -0.12, 0.0)).norm()
             a.gfx.spot(gfx.Spot {
-                at: f.at.add(m.v3(0.0, 1.3, 0.0)), dir, color: m.v3(1.5, 1.45, 1.2), reach: sim.TORCH_REACH + 1.0, cone: 0.9,
+                at: f.at.add(m.v3(0.0, 1.3, 0.0)), dir, color: m.v3(1.5, 1.45, 1.2), reach: sim.TORCH_REACH + 1.0, cone: 0.82,
             })
         }
     }
@@ -173,13 +173,6 @@ fn App.draw_things(mut a: App) {
         let v = a.game.vases[i]
         a.kit.show(mut a.gfx, .Vase, m.move_to(v.at), if v.full { v.color + 1 } else { 0 }, a.light_on(v.at.add(m.v3(0.0, 1.3, 0.0))))
     }
-    for i: u64 in 0..a.game.neggs.to_u64() {
-        let e = a.game.eggs[i]
-        if !e.taken {
-            let at = m.move_to(e.at.add(m.v3(0.0, 0.35 + std.f32.sin(time * 2.5) * 0.06, 0.0))).ry(time * 2.0)
-            a.kit.show(mut a.gfx, .Sandwich, at, 0, gfx.FULL_LIGHT)
-        }
-    }
     for i: u64 in 0..a.game.neyes.to_u64() {
         let e = a.game.eyes[i]
         let state: u32 = if e.aware >= 1.0 { 3 } else if e.aware > 0.15 { 2 } else { 1 }
@@ -210,5 +203,6 @@ fn App.draw_foxes(mut a: App, dt: f32) {
         let bones = cast.fox_bones(a.stage.foxes[i], m.move_to(f.at).ry(f.yaw))
         let light = a.light_on(f.at.add(m.v3(0.0, 1.0, 0.0)))
         a.gfx.draw(a.fox, bones, light)
+        if f.lunch { a.kit.show(mut a.gfx, .Sandwich, cast.fox_pocket(bones), 0, gfx.FULL_LIGHT) }
     }
 }

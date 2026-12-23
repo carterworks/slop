@@ -25,7 +25,7 @@ fn App.draw_effects(mut a: App) {
             let hand = f.at.add(m.heading(f.gaze()).scale(0.35)).add(m.v3(0.0, 1.15, 0.0))
             let dir = m.heading(f.gaze()).add(m.v3(0.0, -0.14, 0.0))
             a.mark_sight(f.sight(), TORCH)
-            scene.shaft(mut a.gfx, hand, dir, 3.6, 0.85, 0xff101618)
+            scene.shaft(mut a.gfx, hand, dir, 3.6, 1.2, 0xff101618)
             scene.glow(mut a.gfx, hand, 0.5, 0xff607078)
         }
     }
@@ -69,9 +69,9 @@ fn waft(mut g: gfx.Gfx, c: sim.Cloud) {
     }
 }
 
-/// Whether the light along one ray of a wedge falls just where the bunny would be seen.
+/// Whether the light along one ray of a wedge, `turn` of the way to its side, falls just where the bunny would be seen.
 priv fn lit_as_seen(g: sim.Game, w: sim.Sight, turn: f32) -> bool {
-    let dir = m.heading(w.yaw + turn)
+    let dir = m.heading(w.yaw + turn * w.half)
     let q = scene.Quarry { near: w.near, head: g.bunny.head(), low: g.bunny.low }
     let lane = scene.lane_of(g.level, w.at, dir, w.reach, q)
     for step: u32 in 1..70 {
@@ -94,7 +94,7 @@ test "light on the floor marks where the bunny is seen, standing or lying low" {
         g.load(mission)
         for low in [false, true] {
             g.bunny.low = low
-            for turn in [-0.4f32, -0.23, -0.07, 0.11, 0.29, 0.41] {
+            for turn in [-0.95f32, -0.55, -0.17, 0.26, 0.69, 0.98] {
                 for i: u64 in 0..g.neyes.to_u64() { assert lit_as_seen(g, g.eyes[i].sight(), turn) }
                 for i: u64 in 0..g.nfoxes.to_u64() { assert lit_as_seen(g, g.foxes[i].sight(), turn) }
             }

@@ -12,7 +12,9 @@ const LEAP_HIGH: f32 = 7.6
 const WIND_UP: f32 = 0.5
 /// How far running feet and a landing are heard on gravel, in metres.
 const RUN_CARRIES: f32 = 8.0
-const LANDING_CARRIES: f32 = 6.0
+const LANDING_CARRIES: f32 = 13.0
+/// How much of that a bunny landing at a sneak still makes.
+const SOFTLY: f32 = 0.7
 pub const LEAP_PULL: f32 = 20.0
 pub const LEDGE: f32 = 0.4
 pub const GLIDE: f32 = 4.4
@@ -241,7 +243,7 @@ fn Game.step_air(mut g: Game, dir: m.V3, push: f32, dt: f32) {
         let loud = g.level.cell_at(b.at).loudness()
         g.say(.Land, b.at, 0.4 + loud * 0.4)
         g.say(step_cue(g.level.cell_at(b.at)), b.at, loud)
-        g.noise(b.at, loud * LANDING_CARRIES * if b.soft { 0.5 } else { 1.0 })
+        g.noise(b.at, loud * LANDING_CARRIES * if b.soft { SOFTLY } else { 1.0 })
         g.burst(.Dust, b.at, 4, 0.8, 0xff607070)
         g.shake = std.f32.max(g.shake, 0.06)
     }
@@ -262,7 +264,7 @@ fn Game.toss(mut g: Game) {
 }
 
 @repr(C, u8) @derive(Copy, Eq)
-pub enum Offer { Nothing, Pick, Place }
+pub enum Offer { Nothing, Pick, Place, Take }
 
 @derive(Copy)
 pub struct Chance { pub offer: Offer, pub index: u64, pub at: m.V3 }
@@ -288,6 +290,13 @@ pub fn Game.chance(g: Game) -> Chance {
             best = Chance { offer: .Place, index: i, at: v.at }
         }
     }
+    for i: u64 in 0..g.nfoxes.to_u64() {
+        let f = g.foxes[i]
+        if f.pocket_near(b.at) && f.at.flat_dist(b.at) - 0.4 < near {
+            near = f.at.flat_dist(b.at) - 0.4
+            best = Chance { offer: .Take, index: i, at: f.at }
+        }
+    }
     best
 }
 
@@ -304,18 +313,17 @@ fn Game.step_touch(mut g: Game, input: Input) {
                 g.burst(.Petal, c.at.add(m.v3(0.0, 0.5, 0.0)), 8, 1.0, scene.FLOWERS[g.blooms[c.index].color.to_u64()])
             }
             .Place => g.place(c.index),
+            .Take => {
+                g.foxes[c.index].lunch = false
+                g.tally.eggs += 1
+                g.bunny.start(.Pick)
+                g.bunny.yaw = m.yaw_of(c.at.sub(g.bunny.at))
+                g.say(.Eat, g.bunny.at, 0.6)
+            }
             .Nothing => {}
         }
     }
     let b = g.bunny
-    for i: u64 in 0..g.neggs.to_u64() {
-        let e = g.eggs[i]
-        if !e.taken && e.at.flat_dist(b.at) < 0.7 && e.at.level_with(b.at) {
-            g.eggs[i].taken = true
-            g.tally.eggs += 1
-            g.say(.Eat, e.at, 0.9)
-        }
-    }
     if g.way_out() && b.grounded && g.at_the_mouth() {
         g.ending = .Won
         g.bunny.vel = m.ZERO

@@ -1,5 +1,13 @@
 namespace cast
 
+/// Beside the tail, facing back.
+const POCKET: m.Xf = m.Xf {
+    x: m.V3 { x: -0.9, y: 0.0, z: 0.436 },
+    y: m.V3 { x: 0.0, y: 1.0, z: 0.0 },
+    z: m.V3 { x: -0.436, y: 0.0, z: -0.9 },
+    p: m.V3 { x: 0.09, y: -0.06, z: -0.125 },
+}
+
 const TORCH: m.Xf = m.Xf {
     x: m.V3 { x: 1.0, y: 0.0, z: 0.0 },
     y: m.V3 { x: 0.0, y: 0.995, z: 0.0998 },
@@ -57,6 +65,8 @@ fn fox_gear(mut g: gfx.Gfx, mut pen: gfx.Pen) {
     pen.bone = HIPS.to_u32()
     pen.xf = m.rot_y(-1.95).moved(m.v3(0.0, -0.04, 0.145)).rx(-0.12)
     g.crate(mut pen, m.v3(-0.105, -0.1, -0.02), m.v3(0.105, 0.08, 0.055), F_SATCHEL, F_LEATHER, F_LEATHER, F_LEATHER)
+    pen.xf = POCKET
+    pocket(mut g, mut pen, m.v3(-0.1, -0.1, -0.03), m.v3(0.1, 0.05, 0.06), F_LEATHER, F_LEATHER)
 }
 
 fn fox_head(mut g: gfx.Gfx, mut pen: gfx.Pen) {
