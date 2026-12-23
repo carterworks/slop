@@ -4,8 +4,14 @@ pub const LEAP: u32 = 1
 pub const SNEAK: u32 = 2
 pub const ACT: u32 = 4
 pub const PUFF: u32 = 8
-pub const CROUCH: u32 = 256
+/// Each press turns the camera a quarter.
+pub const TURN_LEFT: u32 = 512
+pub const TURN_RIGHT: u32 = 1024
+/// Set while the player holds a gamepad, or plays on a touch screen.
 pub const PAD: u32 = 524288
+pub const TOUCH: u32 = 1048576
+/// Set while thumbs cover the bottom corners of the picture.
+pub const THUMBS: u32 = 2097152
 
 @repr(C) @derive(Copy)
 pub struct Input {
@@ -34,7 +40,10 @@ pub struct Bunny {
     pub yaw: f32
     pub grounded: bool
     pub low: bool
-    pub crouch_latch: bool
+    /// Stays down without the button. A tap sets it and the next press ends it.
+    pub sneak_lock: bool
+    /// How long the button has been down, or 0 while it is up.
+    pub sneak_t: f32
     /// Means to go quietly, in the air as well.
     pub soft: bool
     /// Above 0 while a leap is being wound up, and 1 when it can go no further.
@@ -173,6 +182,8 @@ pub struct Game {
     pub cam_lift: f32
     /// Time since the player last turned the camera.
     pub look_t: f32
+    /// How far the camera still has to turn for the presses so far.
+    pub cam_turn: f32
     pub cam_y: f32
     pub cam: gfx.Cam
     pub shake: f32
@@ -189,7 +200,7 @@ pub struct Game {
 
 const BUNNY0: Bunny = Bunny {
     at: m.ZERO, vel: m.ZERO, yaw: 0.0,
-    grounded: true, low: false, crouch_latch: false, soft: false,
+    grounded: true, low: false, sneak_lock: false, sneak_t: 0.0, soft: false,
     hop_t: 0.0, hop_charge: 0.0, edge_t: 0.0, toss_t: 9.0, charge: 0.0, stride: 0.0, speed: 0.0,
     act: .Idle, act_t: 0.0, air_t: 0.0, air_len: 1.0,
     pouches: 0, ring_t: 0.0, carried: [false; 5],
@@ -227,7 +238,7 @@ pub const BLANK: Game = Game {
     exit: m.ZERO, exit_yaw: 0.0, exit_open: false,
     phase: .Hidden, phase_t: 0.0,
     ending: .Playing, ending_t: 0.0,
-    cam_yaw: 0.0, cam_pitch: 0.36, cam_dist: 3.5, cam_out: 3.3, cam_up: 1.2, cam_lift: 0.0, look_t: 0.0, cam_y: 0.0, cam: gfx.CAM0,
+    cam_yaw: 0.0, cam_pitch: 0.36, cam_dist: 3.5, cam_out: 3.3, cam_up: 1.2, cam_lift: 0.0, look_t: 0.0, cam_turn: 0.0, cam_y: 0.0, cam: gfx.CAM0,
     shake: 0.0, slow: 0.0, time: 0.0,
     tally: TALLY0,
     pouches: 0,

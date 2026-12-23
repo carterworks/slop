@@ -1,0 +1,26 @@
+namespace app
+
+/// What the page draws on its touch buttons: the `Offer` tag, the color of the flower it is about,
+/// pouches left, whether the bunny is sneaking, and how far a leap is wound up.
+@export("app_buttons") pub fn app_buttons(a: App, mut out: [f32]) {
+    let c = a.game.chance()
+    let color: u32 = match c.offer {
+        .Pick => a.game.blooms[c.index].color,
+        .Place => a.game.vases[c.index].color,
+        _ => 0,
+    }
+    let b = a.game.bunny
+    let list = [c.offer.tag().to_f32(), color.to_f32(), b.pouches.to_f32(), if b.soft { 1.0 } else { 0.0 }, b.charge]
+    for i: u64 in 0..list.len() { out[i] = list[i] }
+}
+
+/// One of the HUD's 18 by 18 pictures: 0 to 4 are the flowers, 5 a sandwich and 6 lavender.
+@export("app_icon") pub fn app_icon(a: App, n: u32, mut out: [u32]) {
+    let icon = hud.flower_icon(n)
+    for v: u32 in 0..18 {
+        for u: u32 in 0..18 { out[(v * 18 + u).to_u64()] = a.gfx.texel(icon, u, v) }
+    }
+}
+
+/// One of a letter's 5 columns, with its top pixel in the low bit.
+@export("app_glyph") pub fn app_glyph(c: u32, column: u32) -> u32 { gfx.glyph_column(c.to_u8(), column.to_u64()).to_u32() }

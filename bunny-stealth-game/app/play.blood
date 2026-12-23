@@ -11,7 +11,7 @@ pub struct Stage {
 
 fn App.stage_mission(mut a: App, mission: u32) {
     a.game.load(mission)
-    a.hud = hud.Hud { pad: a.hud.pad, ..hud.FRESH }
+    a.hud = hud.Hud { hands: a.hud.hands, thumbs: a.hud.thumbs, ..hud.FRESH }
     a.kit.load(mut a.gfx, a.game.level)
     a.stage.bunny = cast.bunny_pose(.Idle, 0.0)
     for i: u64 in 0..16 { a.stage.foxes[i] = cast.fox_pose(.Idle, 0.0) }

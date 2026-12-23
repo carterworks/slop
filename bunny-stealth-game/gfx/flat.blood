@@ -160,6 +160,8 @@ pub fn Gfx.outline(mut g: Gfx, s: Area, x: i32, y: i32, color: u32, alpha: f32) 
 
 pub fn text_width(s: str, scale: i32) -> i32 { (s.len().to_i32() * 6 - 1) * scale }
 
+pub fn glyph_column(c: u8, column: u64) -> u8 { if c <= ' ' || c > 'z' { 0 } else { FONT[(c - ' ').to_u64() * 5 + column] } }
+
 pub fn Gfx.glyph(mut g: Gfx, c: u8, x: i32, y: i32, scale: i32, color: u32, alpha: f32) {
     if c <= ' ' || c > 'z' { return }
     let at = (c - ' ').to_u64() * 5
