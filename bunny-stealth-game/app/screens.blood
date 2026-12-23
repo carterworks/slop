@@ -4,6 +4,8 @@ namespace app
 const CONFIRM: u32 = 65536
 const BACK: u32 = 131072
 const START: u32 = 262144
+/// Goes back in a menu and does nothing in play. A gamepad's B sends it.
+const CANCEL: u32 = 256
 
 @repr(C, u32) @derive(Copy, Eq, std.EnumTag)
 pub enum Scene { Title, Select, Play, Pause, Results }
@@ -48,14 +50,19 @@ const NIGHT_INK: u32 = 0xff0a0806
 
 const RANKS: str = "-DCBAS"
 
-const KEYS: [(str, str); 8] = [
-    ("WASD", "MOVE"), ("MOUSE", "LOOK"), ("SHIFT", "SNEAK"), ("C", "STAY LOW"),
+const KEYS: [(str, str); 7] = [
+    ("WASD", "MOVE"), ("MOUSE", "LOOK"), ("SHIFT", "SNEAK: TAP OR HOLD"),
     ("SPACE", "LEAP"), ("E", "ACT"), ("F", "LAVENDER"), ("M", "MUTE"),
 ]
 
-const BUTTONS: [(str, str); 8] = [
-    ("LS", "MOVE"), ("RS", "LOOK"), ("LT", "SNEAK"), ("B", "STAY LOW"),
+const BUTTONS: [(str, str); 7] = [
+    ("LS", "MOVE"), ("RS", "LOOK"), ("LT", "SNEAK: TAP OR HOLD"),
     ("A", "LEAP"), ("Y", "ACT"), ("X", "LAVENDER"), ("START", "PAUSE"),
+]
+
+const TOUCHES: [(str, str); 6] = [
+    ("STICK", "MOVE"), ("SWIPE", "TURN"), ("SNEAK", "TAP OR HOLD"),
+    ("LEAP", "HOLD TO GO HIGHER"), ("ACT", "PICK, PLACE, TAKE"), ("POUCH", "LAVENDER"),
 ]
 
 /// Starts `mission` from the top, without a fade.
@@ -108,7 +115,8 @@ const BUTTONS: [(str, str); 8] = [
 @export("app_frame") pub fn app_frame(mut a: App, dt: f32) {
     a.game.nstings = 0
     a.desk.t += dt
-    a.hud.pad = a.stage.input.held & sim.PAD != 0
+    a.hud.hands = if a.stage.input.held & sim.TOUCH != 0 { .Touch } else if a.stage.input.held & sim.PAD != 0 { .Pad } else { .Keys }
+    a.hud.thumbs = a.stage.input.held & sim.THUMBS != 0
     a.desk.mute &= a.stage.input.held
     let open = ~a.desk.mute
     let input = sim.Input { held: a.stage.input.held & open, hit: a.stage.input.hit & open, freed: a.stage.input.freed & open, ..a.stage.input }
@@ -155,6 +163,7 @@ fn App.open(mut a: App, scene: Scene) {
         .Play => a.stage_mission(a.desk.mission),
         .Pause => {
             a.game.bunny.charge = 0.0
+            a.game.bunny.sneak_t = 0.0
             a.game.say(.MenuPick, a.game.bunny.at, 0.6)
         }
         .Results => a.score(),
@@ -238,7 +247,7 @@ fn App.steer(mut a: App, input: sim.Input, dt: f32) -> Move {
         }
     }
     if a.desk.cursor != was { a.game.say(.MenuMove, a.game.bunny.at, 0.6) }
-    let out = if input.hit & (CONFIRM | sim.LEAP) != 0 || a.desk.click && over { Move.Pick } else if input.hit & BACK != 0 || input.hit & sim.CROUCH != 0 && a.hud.pad { Move.Back } else { Move.None }
+    let out = if input.hit & (CONFIRM | sim.LEAP) != 0 || a.desk.click && over { Move.Pick } else if input.hit & (BACK | CANCEL) != 0 { Move.Back } else { Move.None }
     if out == .Pick { a.game.say(.MenuPick, a.game.bunny.at, 0.8) }
     out
 }
@@ -285,12 +294,16 @@ fn App.paused(mut a: App, input: sim.Input, dt: f32) {
     a.item(1, "RESTART")
     a.item(2, "QUIT")
     a.gfx.rect(268, 26, 1, 214, SOFT, 0.5)
-    let list = if a.hud.pad { BUTTONS } else { KEYS }
+    let list: [(str, str)] = match a.hud.hands {
+        .Keys => KEYS,
+        .Pad => BUTTONS,
+        .Touch => TOUCHES,
+    }
     for i: u64 in 0..list.len() {
         let (key, what) = list[i]
         let y = 27 + i.to_i32() * 18
         let w = gfx.text_width(key, 1) + 8
-        let _ = hud.keycap(mut a.gfx, key, 326 - w, y, a.hud.pad)
+        let _ = hud.keycap(mut a.gfx, key, 326 - w, y, a.hud.hands)
         a.gfx.label(what, 338, y + 3, 1, PALE)
     }
     if pick == .Back || input.hit & START != 0 || pick == .Pick && a.desk.cursor == 0 {
@@ -459,7 +472,11 @@ fn App.title(mut a: App, input: sim.Input, dt: f32) {
         }
     }
     if t > 1.4 && std.f32.rem_euclid(t, 1.1) < 0.75 {
-        let word = if a.hud.pad { "PRESS START" } else { "PRESS ENTER" }
+        let word = match a.hud.hands {
+            .Keys => "PRESS ENTER",
+            .Pad => "PRESS START",
+            .Touch => "TAP TO START",
+        }
         a.gfx.label(word, 240 - gfx.text_width(word, 1) / 2, 226, 1, PALE)
     }
     if !a.desk.leaving && (input.hit & (CONFIRM | START | sim.LEAP) != 0 || a.desk.click) {

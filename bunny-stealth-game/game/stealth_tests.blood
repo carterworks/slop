@@ -180,6 +180,41 @@ test "a camera left alone settles square to the map" {
     assert m.wrap_angle(g.cam_yaw - SOUTH).abs() < 0.01
 }
 
+priv fn Game.press(mut g: Game, held: u32, seconds: f32) {
+    g.step(Input { held, hit: held, ..NO_INPUT }, STEP)
+    g.wait(seconds, held)
+    g.wait(0.1, 0)
+}
+
+test "a tap of sneak lasts until the next press, and a long press only until it ends" {
+    let g = lawn(5.0)
+    g.nfoxes = 0
+    g.press(SNEAK, 0.1)
+    assert g.bunny.low
+    g.wait(3.0, 0)
+    assert g.bunny.low
+    g.press(SNEAK, 0.1)
+    assert !g.bunny.low
+    g.step(Input { held: SNEAK, hit: SNEAK, ..NO_INPUT }, STEP)
+    g.wait(1.0, SNEAK)
+    assert g.bunny.low
+    g.wait(0.1, 0)
+    assert !g.bunny.low
+    g.press(SNEAK, 0.1)
+    g.press(SNEAK, 1.0)
+    assert !g.bunny.low
+}
+
+test "each press of a turn button takes the camera a quarter round" {
+    let g = lawn(5.0)
+    g.nfoxes = 0
+    g.press(TURN_RIGHT, 1.5)
+    assert m.wrap_angle(g.cam_yaw - SOUTH).abs() < 0.01
+    g.press(TURN_LEFT, 0.05)
+    g.press(TURN_LEFT, 1.5)
+    assert m.wrap_angle(g.cam_yaw - NORTH).abs() < 0.01
+}
+
 /// Reaches for the pocket of a fox that looks east, from `gap` metres away toward `yaw`.
 priv fn picks_from(yaw: f32, gap: f32) -> bool {
     let g = lawn(4.0)

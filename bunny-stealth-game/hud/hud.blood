@@ -5,6 +5,9 @@ const DIM: u32 = 0xff7c8c80
 const INK: u32 = 0xff0c0a08
 
 @repr(C, u8) @derive(Copy, Eq)
+pub enum Hands { Keys, Pad, Touch }
+
+@repr(C, u8) @derive(Copy, Eq)
 pub enum Mark { Clear, Bang, Query }
 
 @repr(C) @derive(Copy)
@@ -19,11 +22,14 @@ pub struct Hud {
     pub over: [Over; 16]
     pub offer: sim.Offer
     pub offer_t: f32
-    pub pad: bool
+    pub hands: Hands
+    /// Whether thumbs cover the bottom corners. The rows then move to the top left, and the page shows
+    /// the lavender on its button.
+    pub thumbs: bool
 }
 
 pub const FRESH: Hud = Hud {
-    time: 0.0, over: [OVER0; 16], offer: .Nothing, offer_t: 0.0, pad: false,
+    time: 0.0, over: [OVER0; 16], offer: .Nothing, offer_t: 0.0, hands: .Keys, thumbs: false,
 }
 
 pub fn Hud.draw(mut h: Hud, mut g: gfx.Gfx, s: sim.Game, dt: f32) {
@@ -31,36 +37,41 @@ pub fn Hud.draw(mut h: Hud, mut g: gfx.Gfx, s: sim.Game, dt: f32) {
     h.watch(mut g, s, dt)
     h.prompt(mut g, s, dt)
     h.radar(mut g, s)
-    satchel(mut g, s)
+    h.satchel(mut g, s)
 }
 
-fn satchel(mut g: gfx.Gfx, s: sim.Game) {
+fn Hud.satchel(h: Hud, mut g: gfx.Gfx, s: sim.Game) {
     let x: i32 = 14
+    let top: i32 = if h.thumbs { 12 } else { 236 }
+    let mid = top.to_f32() + 11.0
     for i: u64 in 0..s.nblooms.to_u64() {
         let f = s.blooms[i]
         let icon = flower_icon(f.color)
         let held = s.bunny.carried[f.color.to_u64()]
-        g.panel(x - 2, 236, 22, 22, 4, INK, if held { 0.7 } else { 0.45 })
+        g.panel(x - 2, top, 22, 22, 4, INK, if held { 0.7 } else { 0.45 })
         if held {
-            g.sprite(icon, x.to_f32() + 9.0, 247.0, 1.0, 1.0, 1.0)
-            g.rect(x + 1, 259, 16, 1, scene.FLOWERS[f.color.to_u64()], 1.0)
+            g.sprite(icon, x.to_f32() + 9.0, mid, 1.0, 1.0, 1.0)
+            g.rect(x + 1, top + 23, 16, 1, scene.FLOWERS[f.color.to_u64()], 1.0)
         } else if f.taken {
-            g.sprite(icon, x.to_f32() + 9.0, 247.0, 1.0, 1.0, 0.35)
-            g.line(x.to_f32() + 10.0, 251.0, x.to_f32() + 12.0, 253.0, PALE)
-            g.line(x.to_f32() + 12.0, 253.0, x.to_f32() + 17.0, 247.0, PALE)
+            g.sprite(icon, x.to_f32() + 9.0, mid, 1.0, 1.0, 0.35)
+            g.line(x.to_f32() + 10.0, mid + 4.0, x.to_f32() + 12.0, mid + 6.0, PALE)
+            g.line(x.to_f32() + 12.0, mid + 6.0, x.to_f32() + 17.0, mid, PALE)
         } else {
-            g.outline(icon, x, 238, gfx.blend(scene.FLOWERS[f.color.to_u64()], DIM, 0.45), 0.9)
+            g.outline(icon, x, top + 2, gfx.blend(scene.FLOWERS[f.color.to_u64()], DIM, 0.45), 0.9)
         }
         x += 24
     }
-    row(mut g, LAVENDER, s.bunny.pouches, s.pouches, 236)
-    row(mut g, SANDWICH, s.tally.eggs, s.nfoxes, 212)
+    if h.thumbs {
+        row(mut g, SANDWICH, s.tally.eggs, s.nfoxes, 12, 38)
+    } else {
+        row(mut g, LAVENDER, s.bunny.pouches, s.pouches, 464 - s.pouches.to_i32() * 20, 236)
+        row(mut g, SANDWICH, s.tally.eggs, s.nfoxes, 464 - s.nfoxes.to_i32() * 20, 212)
+    }
 }
 
 /// One icon for each there is to have, dim where the bunny has none.
-fn row(mut g: gfx.Gfx, icon: gfx.Area, have: u32, most: u32, y: i32) {
+fn row(mut g: gfx.Gfx, icon: gfx.Area, have: u32, most: u32, x: i32, y: i32) {
     let wide = most.to_i32() * 20 + 4
-    let x = 468 - wide
     g.panel(x, y, wide, 22, 4, INK, 0.45)
     for i: u32 in 0..most { g.sprite(icon, (x + 12 + i.to_i32() * 20).to_f32(), (y + 11).to_f32(), 1.0, 1.0, if i < have { 1.0 } else { 0.25 }) }
 }
@@ -183,10 +194,10 @@ fn pointer(mut g: gfx.Gfx, s: sim.Game, f: sim.Fox, o: Over) {
     g.wedge(tip, notch, right, gfx.shade(color, 0.75), fade)
 }
 
-/// A key or pad button. Returns the x after it.
-pub fn keycap(mut g: gfx.Gfx, name: str, x: i32, y: i32, pad: bool) -> i32 {
+/// A key, or a round button. Returns the x after it.
+pub fn keycap(mut g: gfx.Gfx, name: str, x: i32, y: i32, hands: Hands) -> i32 {
     let w = gfx.text_width(name, 1) + 8
-    let r: i32 = if pad { 6 } else { 2 }
+    let r: i32 = if hands == .Keys { 2 } else { 6 }
     g.panel(x - 1, y - 1, w + 2, 16, r + 1, INK, 0.8)
     g.panel(x, y, w, 14, r, 0xff889080, 1.0)
     g.panel(x, y, w, 12, r, PALE, 1.0)
@@ -205,15 +216,20 @@ fn Hud.prompt(mut h: Hud, mut g: gfx.Gfx, s: sim.Game, dt: f32) {
         .Take => ("TAKE", 1.1),
     }
     let rise = ((1.0 - m.clamp01(h.offer_t * 9.0)) * 6.0).to_i32()
-    h.card(mut g, s.cam.project(c.at.add(m.v3(0.0, high, 0.0))), if h.pad { "Y" } else { "E" }, word, rise - 16)
+    let key = match h.hands {
+        .Keys => "E",
+        .Pad => "Y",
+        .Touch => "ACT",
+    }
+    h.card(mut g, s.cam.project(c.at.add(m.v3(0.0, high, 0.0))), key, word, rise - 16)
 }
 
 /// A button and what it does, near a point on the screen.
 fn Hud.card(h: Hud, mut g: gfx.Gfx, p: m.V3, key: str, word: str, down: i32) {
     if p.z < 0.3 { return }
-    let w = gfx.text_width(word, 1) + 18
+    let w = gfx.text_width(key, 1) + gfx.text_width(word, 1) + 12
     let x = std.num.clamp(p.x.to_i32() - w / 2, 8, 470 - w)
     let y = std.num.clamp(p.y.to_i32() + down, 60, 214)
-    let after = keycap(mut g, key, x, y, h.pad)
+    let after = keycap(mut g, key, x, y, h.hands)
     g.label(word, after + 4, y + 3, 1, 0xffffffff)
 }

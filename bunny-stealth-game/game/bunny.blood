@@ -20,6 +20,8 @@ pub const LEDGE: f32 = 0.4
 pub const GLIDE: f32 = 4.4
 /// Nothing taller than this can be stood on, from wherever the bunny comes down.
 const PERCH: f32 = 1.6
+/// A press of sneak shorter than this keeps the bunny down.
+const TAP: f32 = 0.25
 const TOSS_EVERY: f32 = 0.7
 const RING_EVERY: f32 = 1.4
 
@@ -112,8 +114,13 @@ pub fn Game.step_bunny(mut g: Game, input: Input, dt: f32) {
     }
     b.edge_t = if b.grounded { 0.1 } else { b.edge_t - dt }
 
-    if input.hit & CROUCH != 0 { b.crouch_latch = !b.crouch_latch }
-    b.soft = input.held & SNEAK != 0 || b.crouch_latch
+    if input.hit & SNEAK != 0 || b.sneak_t > 0.0 && input.held & SNEAK != 0 {
+        b.sneak_t += dt
+    } else if b.sneak_t > 0.0 {
+        b.sneak_lock = !b.sneak_lock && b.sneak_t < TAP
+        b.sneak_t = 0.0
+    }
+    b.soft = input.held & SNEAK != 0 || b.sneak_lock
     let in_burrow = g.level.cell_at(b.at) == .Burrow
     let cramped = !g.fits(b.at, false, STRIDE_UP)
     b.low = b.grounded && (b.soft || cramped || in_burrow) || cramped
@@ -263,7 +270,7 @@ fn Game.toss(mut g: Game) {
     g.say(.Throw, b.at, 0.35)
 }
 
-@repr(C, u8) @derive(Copy, Eq)
+@repr(C, u8) @derive(Copy, Eq, std.EnumTag)
 pub enum Offer { Nothing, Pick, Place, Take }
 
 @derive(Copy)
