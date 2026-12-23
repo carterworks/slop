@@ -6,9 +6,11 @@ pub const EYE_HALF: f32 = 0.42
 pub const EYE_BLIND: f32 = 1.4
 
 const QUARTER: f32 = std.f32.PI / 2.0
-const CAM_GIRTH: f32 = 0.12
+const CAM_GIRTH: f32 = 0.26
 /// Straight overhead, all but.
 const STEEPEST: f32 = 1.54
+/// As close as the camera likes to come before it climbs instead.
+const ROOMY: f32 = 3.2
 
 /// How long the mood outlasts what brought it on.
 const LINGER: f32 = 1.5
@@ -129,31 +131,75 @@ fn Game.step_camera(mut g: Game, input: Input, dt: f32) {
     let tall = if b.low { 0.75f32 } else { 1.0 }
     g.cam_y = m.damp(g.cam_y, b.at.y, 14.0, dt)
     let focus = m.v3(b.at.x, g.cam_y + tall, b.at.z)
-    let want = g.cam_dist
-    let enough = std.f32.min(want, 2.6)
-    let lift: f32 = 0.0
-    let most = g.room_behind(focus, ahead, g.cam_pitch, want)
-    for i: u32 in 0..14 {
-        if most >= enough { break }
-        // First a little lower, to look out from under a tree, then ever higher, to look over a wall.
-        let tilt = std.f32.min(if i < 2 { -0.15 * (i + 1).to_f32() } else { 0.12 * (i - 1).to_f32() }, STEEPEST - g.cam_pitch)
-        let free = g.room_behind(focus, ahead, g.cam_pitch + tilt, want)
+    // Rises ahead of time when the bunny backs toward a wall, rather than being squeezed against it.
+    let ahead_of = b.at.add(m.v3(b.vel.x, 0.0, b.vel.z).scale(if b.grounded && g.ending == .Playing { 0.22 } else { 0.0 }))
+    let soon = if g.tall_at(ahead_of) > b.at.y + 0.5 { focus } else { m.v3(ahead_of.x, focus.y, ahead_of.z) }
+    let lift = std.f32.max(g.clear_tilt(focus, ahead), g.clear_tilt(soon, ahead))
+    g.cam_lift = m.damp(g.cam_lift, lift, if lift > g.cam_lift { 11.0 } else { 4.0 }, dt)
+    let pitch = m.clamp(g.cam_pitch + g.cam_lift, -0.35, STEEPEST)
+    let (out, up) = g.perch(focus, ahead, pitch)
+    g.cam_out = if out < g.cam_out { std.f32.min(m.damp(g.cam_out, out, 25.0, dt), out + 0.1) } else { m.damp(g.cam_out, out, 5.0, dt) }
+    g.cam_up = m.damp(g.cam_up, up, 14.0, dt)
+    let jolt = m.v3(g.rng.span(-1.0, 1.0), g.rng.span(-1.0, 1.0), g.rng.span(-1.0, 1.0)).scale(g.shake * 0.12)
+    let eye = focus.sub(ahead.scale(g.cam_out)).add(m.v3(0.0, g.cam_up, 0.0)).add(jolt)
+    // From overhead it looks on past the bunny, so there is still something to see ahead.
+    let lead = m.clamp01((std.f32.atan2(g.cam_up, g.cam_out) - 0.9) / 0.5) * g.cam_up * 0.28
+    g.cam = gfx.look_at(eye, focus.add(ahead.scale(lead)).add(m.v3(0.0, 0.25, 0.0)), 1.65)
+}
+
+/// Where the camera can sit, as metres behind and above `focus`. With a wall at its back it slides up
+/// against it, and only comes closer when something hangs overhead.
+fn Game.perch(g: Game, focus: m.V3, ahead: m.V3, pitch: f32) -> (f32, f32) {
+    let (s, c) = std.f32.sin_cos(pitch)
+    let (out, up) = (g.cam_dist * c, g.cam_dist * s)
+    if g.sees_past(focus, ahead, out, up) { return (out, up) }
+    let (free, shut) = (0.0f32, out)
+    if up > 1.0 && g.sees_past(focus, ahead, free, up) {
+        for _: u32 in 0..6 {
+            let mid = (free + shut) * 0.5
+            if g.sees_past(focus, ahead, mid, up) { free = mid } else { shut = mid }
+        }
+        return (free, up)
+    }
+    let near = g.room_behind(focus, ahead, pitch, g.cam_dist)
+    (near * c, near * s)
+}
+
+fn Game.sees_past(g: Game, focus: m.V3, ahead: m.V3, out: f32, up: f32) -> bool {
+    let far = (out * out + up * up).sqrt()
+    g.room_behind(focus, ahead, std.f32.atan2(up, out), far) >= far
+}
+
+/// How much higher than asked the camera has to go to keep its distance: a little lower if that gets it
+/// out from under a tree, otherwise as little higher as looks over whatever is behind it.
+fn Game.clear_tilt(g: Game, focus: m.V3, ahead: m.V3) -> f32 {
+    let enough = std.f32.min(g.cam_dist, ROOMY)
+    let best = 0.0f32
+    let most = g.room_behind(focus, ahead, g.cam_pitch, g.cam_dist)
+    if most >= enough { return 0.0 }
+    let (s, c) = std.f32.sin_cos(g.cam_pitch)
+    if g.in_leaves(focus.add(m.v3(-ahead.x * c, s, -ahead.z * c).scale(most + 0.25))) {
+        for tilt in [-0.15f32, -0.3] { if g.room_behind(focus, ahead, g.cam_pitch + tilt, g.cam_dist) >= enough { return tilt } }
+    }
+    let low = 0.0f32
+    for i: u32 in 1..14 {
+        let tilt = std.f32.min(0.12 * i.to_f32(), STEEPEST - g.cam_pitch)
+        let free = g.room_behind(focus, ahead, g.cam_pitch + tilt, g.cam_dist)
+        if free >= enough {
+            let high = tilt
+            for _: u32 in 0..4 {
+                let mid = (low + high) * 0.5
+                if g.room_behind(focus, ahead, g.cam_pitch + mid, g.cam_dist) >= enough { high = mid } else { low = mid }
+            }
+            return high
+        }
         if free > most + 0.1 {
             most = free
-            lift = tilt
+            best = tilt
         }
+        low = tilt
     }
-    g.cam_lift = m.damp(g.cam_lift, lift, 7.0, dt)
-    let pitch = m.clamp(g.cam_pitch + g.cam_lift, -0.35, STEEPEST)
-    let now = g.room_behind(focus, ahead, pitch, want)
-    g.cam_pull = if now < g.cam_pull { m.damp(g.cam_pull, now, 25.0, dt) } else { m.damp(g.cam_pull, now, 5.0, dt) }
-    let (s, c) = std.f32.sin_cos(pitch)
-    let back = m.v3(-ahead.x * c, s, -ahead.z * c)
-    let jolt = m.v3(g.rng.span(-1.0, 1.0), g.rng.span(-1.0, 1.0), g.rng.span(-1.0, 1.0)).scale(g.shake * 0.12)
-    let eye = focus.add(back.scale(g.cam_pull)).add(jolt)
-    // From overhead it looks on past the bunny, so there is still something to see ahead.
-    let lead = m.clamp01((pitch - 0.9) / 0.5) * g.cam_pull * 0.42
-    g.cam = gfx.look_at(eye, focus.add(ahead.scale(lead)).add(m.v3(0.0, 0.25, 0.0)), 1.65)
+    best
 }
 
 /// How far the camera can back away from `focus` before something is in the way. It is as wide as

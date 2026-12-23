@@ -167,7 +167,9 @@ pub struct Game {
     pub cam_yaw: f32
     pub cam_pitch: f32
     pub cam_dist: f32
-    pub cam_pull: f32
+    /// How far the camera is behind and above the bunny's head.
+    pub cam_out: f32
+    pub cam_up: f32
     pub cam_lift: f32
     /// Time since the player last turned the camera.
     pub look_t: f32
@@ -225,7 +227,7 @@ pub const BLANK: Game = Game {
     exit: m.ZERO, exit_yaw: 0.0, exit_open: false,
     phase: .Hidden, phase_t: 0.0,
     ending: .Playing, ending_t: 0.0,
-    cam_yaw: 0.0, cam_pitch: 0.36, cam_dist: 3.5, cam_pull: 3.5, cam_lift: 0.0, look_t: 0.0, cam_y: 0.0, cam: gfx.CAM0,
+    cam_yaw: 0.0, cam_pitch: 0.36, cam_dist: 3.5, cam_out: 3.3, cam_up: 1.2, cam_lift: 0.0, look_t: 0.0, cam_y: 0.0, cam: gfx.CAM0,
     shake: 0.0, slow: 0.0, time: 0.0,
     tally: TALLY0,
     pouches: 0,
