@@ -1,0 +1,103 @@
+/// Where the disk is: this machine, or one that SSH can reach. Every tool Babesia runs goes
+/// through here, so a remote host needs nothing installed beyond a shell and what it manages.
+namespace babesia
+
+pub struct Host {
+    /// What to pass to `ssh`, or nothing for this machine.
+    dest: str = ""
+}
+
+pub struct Target { host: Host, path: str }
+
+pub fn Host.remote(h: Host) -> bool { h.dest != "" }
+
+/// Reads `PATH`, `HOST:PATH`, `HOST:` or `ssh://HOST/PATH`. As with scp, a colon after the first
+/// slash belongs to a path.
+pub fn parse_target(arg: str) -> Target {
+    let url = arg.starts_with("ssh://")
+    let rest = if url { arg[6..arg.len()].clone() } else { arg.clone() }
+    let colon = rest.find(":") ?? rest.len()
+    let slash = rest.find("/") ?? rest.len()
+    let cut = if url { slash } else { colon }
+    if !url && colon >= slash { return Target { host: Host {}, path: rest } }
+    let path = if url { rest[cut..rest.len()].clone() } else { rest[cut + 1..rest.len()].clone() }
+    Target { host: Host { dest: rest[0..cut].clone() }, path: if path == "" { "/" } else { path } }
+}
+
+/// `ssh` would read a leading dash as an option, `-oProxyCommand=…` included.
+pub fn Host.valid(h: Host) -> bool {
+    !h.dest.starts_with("-") && !h.dest.contains(" ") && !h.dest.contains("\n")
+}
+
+pub fn quoted(word: str) -> str { "'${std.text.replace(word, "'", "'\\''")}'" }
+
+/// The command for `argv` on this host. One SSH connection is shared by all of them.
+pub fn Host.command(h: Host, argv: Vec<str>) -> std.sys.Command {
+    if !h.remote() {
+        let cmd = std.sys.command(argv[0])
+        for i in 1..argv.len() { std.sys.arg(mut cmd, argv[i]) }
+        return cmd
+    }
+    let line = ""
+    for word in argv { if line != "" { line.push(" ") }; line.push(quoted(word)) }
+    let cmd = std.sys.command("ssh")
+    for a in [
+        "-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=15"
+        "-o", "ControlMaster=auto", "-o", "ControlPersist=60", "-o", "ControlPath=~/.ssh/babesia-%C", "--"
+    ] { std.sys.arg(mut cmd, a) }
+    std.sys.arg(mut cmd, h.dest)
+    // The login shell can be anything, and a plain user's PATH often lacks the ZFS tools.
+    std.sys.arg(mut cmd, "sh -c ${quoted("PATH=\"$$PATH:/usr/local/sbin:/usr/sbin:/sbin\"; exec $line")}")
+    cmd
+}
+
+/// `argv` for a shell script. `args` arrive as `$1`, `$2`, … so they need no quoting in it.
+pub fn script(text: str, args: Vec<str>) -> Vec<str> {
+    let argv: Vec<str> = ["sh", "-c", text.clone(), "babesia"]
+    for a in args { argv.push(a.clone()) }
+    argv
+}
+
+pub struct Ran { ok: bool = false, out: str = "", problem: str = "" }
+
+/// Runs `argv` to the end. `problem` is one line for a person.
+pub fn Host.run(h: Host, argv: Vec<str>) -> Ran needs { std.sys.Process } { h.run_with(argv, "") }
+
+pub fn Host.run_with(h: Host, argv: Vec<str>, input: str) -> Ran needs { std.sys.Process } {
+    try {
+        let child = std.sys.spawn_io(h.command(argv), std.sys.SpawnOptions.piped())?
+        if input != "" { let _ = try child.write_all(std.bytes.of_str(input).view_of()) }
+        let out = std.sys.IoChild.close(move child)?
+        if out.status is .Code { code: 0 } { return Ran { ok: true, out: out.stdout.clone() } }
+        let said = out.stderr.trim()
+        Ran { out: out.stdout.clone(), problem: if said == "" { "${argv[0]} failed" } else { said } }
+    } catch { std.sys.IoError { .. } => Ran { problem: "${if h.remote() { "ssh" } else { argv[0] }} did not start" } }
+}
+
+/// How a change that needs root went. The caller asks for a password only once it is needed.
+pub enum Outcome { Done(str), NeedsPassword(str), Failed(str) }
+
+pub fn refused(problem: str) -> bool {
+    let p = std.text.lower(problem)
+    p.contains("permission denied") || p.contains("operation not permitted") || p.contains("superuser")
+        || p.contains("must be root") || p.contains("insufficient privileges") || p.contains("delegated permission")
+}
+
+priv fn wants_password(problem: str) -> bool {
+    let p = std.text.lower(problem)
+    p.contains("password is required") || p.contains("incorrect password") || p.contains("sorry, try again") || p.contains("no password was provided")
+}
+
+/// Runs a change as the current user first, which is enough for root and after `zfs allow`, then
+/// with `sudo`. The password goes through a pipe, never through an argument list.
+pub fn Host.change(h: Host, argv: Vec<str>, password: str) -> Outcome needs { std.sys.Process } {
+    let plain = h.run(argv)
+    if plain.ok { return .Done(plain.out.clone()) }
+    if !refused(plain.problem) { return .Failed(plain.problem.clone()) }
+    let sudo: Vec<str> = if password == "" { ["sudo", "-n", "--"] } else { ["sudo", "-S", "-p", "", "--"] }
+    for a in argv { sudo.push(a.clone()) }
+    let root = h.run_with(sudo, if password == "" { "" } else { "$password\n" })
+    if root.ok { return .Done(root.out.clone()) }
+    if wants_password(root.problem) { return .NeedsPassword(if password == "" { "" } else { "That password did not work." }) }
+    .Failed(if root.problem.contains("sudo did not start") { plain.problem.clone() } else { root.problem.clone() })
+}

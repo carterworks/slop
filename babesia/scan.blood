@@ -1,0 +1,283 @@
+/// Reads a disk on this machine. Workers list folders and send what they found in batches; whoever
+/// owns the `Disk` merges the batches, so the tree can be drawn while it grows.
+namespace babesia
+
+/// Files from this size on get a node of their own. Smaller ones only count towards their folder.
+priv const BIG_FILE: u64 = 1_000_000
+/// More threads than this wait for each other in the file system instead of reading.
+priv const MAX_WORKERS: u64 = 12
+priv const CHUNK: u64 = 256 * 1024
+/// `statx` marks the root of a mount, even one on the same device.
+priv const MOUNT_ROOT: u64 = 0x2000
+
+pub extern service Volume { fn statfs(path: std.ffi.CStr, @ptr mut out: [u8]) -> i32 = "statfs"; }
+
+pub const NONE: u32 = 0xFFFF_FFFF
+
+/// One entry of a folder.
+@derive(Copy) pub struct Entry {
+    regular: bool = false, dir: bool = false
+    device: u64 = 0, ino: u64 = 0, links: u32 = 1
+    bytes: u64 = 0, logical: u64 = 0
+    modified: u32 = 0, nanos: u32 = 0
+}
+
+/// A folder to list.
+priv struct Work { id: u32, path: std.bytes.Bytes, identity: FolderId = FolderId {} }
+
+/// One listed folder. Its own entries are `kids[kids_at..kids_end]` and `links[links_at..links_end]`.
+@derive(Copy) pub struct Listed {
+    identity: FolderId = FolderId {}
+    id: u32
+    /// Bytes of the small files directly in the folder, on disk and before compression.
+    loose: u64 = 0
+    loose_logical: u64 = 0
+    files: u32 = 0
+    /// Unix seconds of the newest file directly in the folder.
+    newest: u32 = 0
+    marks: u16 = 0
+    kids_at: u32 = 0
+    kids_end: u32 = 0
+    links_at: u32 = 0
+    links_end: u32 = 0
+    denied: bool = false
+    skipped: bool = false
+}
+
+/// A subfolder, or a file large enough for a node.
+@derive(Copy) pub struct Kid { id: u32, name_at: u32, name_len: u16, dir: bool, bytes: u64, logical: u64, newest: u32 }
+
+/// A file with several names. The space exists once, so only the first one found counts.
+@derive(Copy) pub struct Link { shared: u64, id: u32, bytes: u64, logical: u64 }
+
+pub struct Batch { listed: Vec<Listed>, kids: Vec<Kid>, links: Vec<Link>, names: std.bytes.Bytes }
+
+pub fn Batch.new() -> Batch { Batch { listed: [], kids: [], links: [], names: std.bytes.Bytes.new() } }
+
+pub struct Scan {
+    priv todo: std.sync.Channel<Work>
+    priv found: std.sync.Channel<Batch>
+    /// Folders that are known but not listed yet. The scan is over at zero.
+    priv open: std.sync.Atomic<u64>
+    priv next_id: std.sync.Atomic<u32>
+    priv idle: std.sync.Atomic<u32>
+    priv stop: std.sync.Atomic<bool>
+}
+
+pub fn Scan.new() -> Scan {
+    Scan {
+        todo: std.sync.Channel.unbounded<Work>(), found: std.sync.Channel.unbounded<Batch>()
+        open: std.sync.Atomic.new(0u64), next_id: std.sync.Atomic.new(1u32)
+        idle: std.sync.Atomic.new(0u32), stop: std.sync.Atomic.new(false)
+    }
+}
+
+pub fn Scan.close(move s: Scan) {
+    let Scan { todo, found, .. } = move s
+    (move todo).release()
+    (move found).release()
+}
+
+pub fn Scan.cancel(s: Scan) { s.stop.store(true, .Release) }
+pub fn Scan.stopped(s: Scan) -> bool { s.stop.load(.Acquire) }
+fn Scan.new_id(s: Scan) -> u32 { s.next_id.fetch_add(1, .Relaxed) }
+
+/// Lists everything below `root`, on this machine or another, and returns when all of it is in
+/// the channel.
+pub fn Scan.run(s: Scan, h: Host, root: str) needs { std.tasks.Tasks, std.os.Libc, std.sys.Process, std.sys.Fs } {
+    if h.remote() { s.run_remote(h, root) } else {
+        let mounts = parse_mounts(std.sys.Fs.read_text("/proc/self/mountinfo") ?? "")
+        let enter = crossings(mounts, root)
+        s.open.store(1, .Release)
+        let path = std.bytes.Bytes.with_capacity(root.len())
+        path.push_str(root)
+        let _ = s.todo.send(Work { id: 0, path })
+        let n = std.num.clamp(std.os.cpu_count(), 2, MAX_WORKERS)
+        std.tasks.parallel_for(n, |_: u64| -> () { list_all(s, enter) })
+    }
+    s.found.close()
+}
+
+/// Waits for the next batch. Nothing once the scan is over.
+pub fn Scan.next(s: Scan) -> Option<Batch> { try { .Some(s.found.recv()?) } catch { std.sync.ChannelClosed {} => .None } }
+
+/// Merges what the workers found so far into `d`, for at most `budget_ns`. False once the scan is
+/// over and merged.
+pub fn Scan.merge_into(s: Scan, mut d: Disk, budget_ns: u64) -> bool {
+    let start = std.perf.now_ns()
+    loop {
+        let got = s.found.try_recv()
+        if got is .Ok(batch) { d.merge(move batch) } else { return !(s.found.is_closed() && s.found.len() == 0) }
+        if std.perf.now_ns() - start > budget_ns { return true }
+        continue()
+    }
+}
+
+priv fn list_all(s: Scan, enter: std.Set<str>) needs { std.os.Libc } {
+    let mine: Vec<Work> = []
+    let buf = std.bytes.Bytes.zeroed(CHUNK)
+    let out = Batch.new()
+    let sent = std.perf.now_ns()
+    loop {
+        if mine.is_empty() {
+            // Nobody may wait for this batch while this worker sleeps.
+            s.send(mut out)
+            let _ = s.idle.fetch_add(1, .AcqRel)
+            let got = try { s.todo.recv()? } catch { std.sync.ChannelClosed {} => return }
+            let _ = s.idle.fetch_sub(1, .AcqRel)
+            mine.push(move got)
+        }
+        let job = try { mine.pop()? } catch { NotFound {} => continue() }
+        let known = mine.len()
+        if !s.stopped() { s.list(job, enter, mut buf, mut mine, mut out) }
+        let added = mine.len() - known
+        let now = std.perf.now_ns()
+        if out.listed.len() >= 512 || now - sent > 30_000_000 { s.send(mut out); sent = now }
+        // Count the new folders before this one is done, so the count cannot reach zero early.
+        if added > 0 { let _ = s.open.fetch_add(added, .AcqRel) }
+        if s.open.fetch_sub(1, .AcqRel) == 1 { s.send(mut out); s.todo.close() }
+        // Give the older half away, which has the larger subtrees, when somebody has nothing to do.
+        if mine.len() > 1 && s.idle.load(.Acquire) > 0 {
+            let half = mine.len() / 2
+            let given: u64 = 0
+            let keep: Vec<Work> = []
+            for w in move mine { if given < half { let _ = s.todo.send(move w); given += 1 } else { keep.push(move w) } }
+            mine = move keep
+        }
+        continue()
+    }
+}
+
+fn Scan.send(s: Scan, mut out: Batch) {
+    if out.listed.is_empty() { return }
+    let full = std.mem.replace(mut out, Batch.new())
+    let _ = s.found.send(move full)
+}
+
+/// Lists one folder into `out` and puts its subfolders on `mine`.
+priv fn Scan.list(s: Scan, job: Work, enter: std.Set<str>, mut buf: std.bytes.Bytes, mut mine: Vec<Work>, mut out: Batch) needs { std.os.Libc } {
+    let me = Listed { id: job.id, identity: job.identity, kids_at: out.kids.len().to_u32(), links_at: out.links.len().to_u32() }
+    try {
+        let dir = std.os.DirFd.open_path_bytes(job.path.view_of(), false)?
+        defer std.os.DirFd.close_quiet(move dir)
+        let dev = std.sys.stat_dev(dir.borrow().fstat()?)
+        let cur = std.os.DirCursor.new()
+        while !s.stopped() {
+            let .Some(raw) = cur.next(dir, mut buf, CHUNK)? else { break }
+            let name = buf.view_range(raw.name_off, raw.name_off + raw.name_len)
+            let (e, edge) = try { stat_entry(dir, dev, buf, raw)? } catch {
+                std.os.Errno { code } => {
+                    // A name can disappear between reading the directory and statting it.
+                    if code != std.os.ENOENT { me.denied = true }
+                    continue
+                }
+            }
+            let path = if e.dir { child_path(job.path, name) } else { std.bytes.Bytes.new() }
+            if edge != .Inside && !(e.dir && may_enter(edge, name, job.path, path, enter)) { me.skipped = true; continue }
+            if e.dir && same(name, ".zfs") { continue }
+            s.add_entry(dir, e, name, mut out, mut me, move path, mut mine)
+        }
+    } catch { std.os.Errno { .. } => me.denied = true }
+    me.kids_end = out.kids.len().to_u32()
+    me.links_end = out.links.len().to_u32()
+    out.listed.push(me)
+}
+
+/// `Volume` is a change of device without a mount, which is how Btrfs shows a subvolume.
+@derive(Copy, Eq) priv enum Edge { Inside, Mount, Volume }
+
+priv fn may_enter(edge: Edge, name: [u8], around: std.bytes.Bytes, path: std.bytes.Bytes, enter: std.Set<str>) -> bool {
+    if edge == .Mount { return enter.contains(std.text.from_utf8_lossy(path.view_of())) }
+    // Snapper and Timeshift keep read-only subvolumes that share their blocks with the live ones.
+    let dir = std.text.from_utf8_lossy(around.view_of())
+    !same(name, ".snapshots") && !dir.contains("/.snapshots") && !dir.contains("/timeshift-btrfs")
+}
+
+priv fn child_path(dir: std.bytes.Bytes, name: [u8]) -> std.bytes.Bytes {
+    let path = std.bytes.Bytes.with_capacity(dir.len() + name.len + 1)
+    path.push_bytes(dir.view_of())
+    if path.byte(path.len() - 1) != '/' { path.push_byte('/') }
+    path.push_bytes(name)
+    path
+}
+
+/// Asks for the few fields we use and lets a network filesystem answer from its cache.
+priv fn stat_entry(dir: std.os.DirFd, dev: u64, buf: std.bytes.Bytes, raw: std.os.RawDirent) -> (Entry, Edge) needs { std.os.Libc } fails { std.os.Errno } {
+    let st = std.os.zero_statx()
+    dir.statx_in(buf, raw.name_off, raw.name_len, std.os.AT_SYMLINK_NOFOLLOW | std.os.AT_STATX_DONT_SYNC, std.os.STATX_LITE_MTIME, mut st)?
+    let kind = st.mode & 0xF000
+    let edge: Edge = if (st.attributes & MOUNT_ROOT) != 0 { .Mount } else if st.dev() != dev { .Volume } else { .Inside }
+    (Entry {
+        regular: kind == 0x8000, dir: kind == 0x4000, device: st.dev(), ino: st.ino, links: st.nlink
+        bytes: st.blocks * 512, logical: st.size, modified: seconds(st.mtime_sec), nanos: st.mtime_nsec
+    }, edge)
+}
+
+pub fn seconds(time: i64) -> u32 { std.num.clamp(time, 0, 0xFFFF_FFFF).to_u32() }
+
+priv fn Scan.add_entry(s: Scan, dir: std.os.DirFd, e: Entry, name: [u8], mut out: Batch, mut me: Listed, move path: std.bytes.Bytes, mut mine: Vec<Work>) needs { std.os.Libc } {
+    let mark = mark_of(name, e.regular)
+    if mark != CACHE_TAG || (e.regular && valid_cache_tag(dir, e.ino)) { me.marks = me.marks | mark }
+    if mark == GIT && e.regular && linked_tree(dir) { me.marks = me.marks | LINKED }
+    if e.dir {
+        let id = s.new_id()
+        out.add_kid(id, name, true, 0, 0, 0)
+        mine.push(Work { id, path, identity: FolderId { device: e.device, ino: e.ino, seconds: e.modified, nanos: e.nanos } })
+    } else { s.count_file(e, name, mut out, mut me) }
+}
+
+/// Inode numbers repeat across datasets, so the device is part of the key for a shared file.
+priv fn shared_key(e: Entry) -> u64 { ((e.device & 0xFFFF) << 48) | (e.ino & 0xFFFF_FFFF_FFFF) }
+
+fn Scan.count_file(s: Scan, e: Entry, name: [u8], mut out: Batch, mut me: Listed) {
+    me.files += 1
+    me.newest = std.num.max(me.newest, e.modified)
+    // The holes of a sparse file are not data that compression saved.
+    let logical = if e.regular && e.bytes > 0 { e.logical } else { 0 }
+    let shared = e.links > 1
+    let id = me.id
+    if e.bytes >= BIG_FILE {
+        id = s.new_id()
+        out.add_kid(id, name, false, if shared { 0 } else { e.bytes }, if shared { 0 } else { logical }, e.modified)
+    } else if !shared { me.loose += e.bytes; me.loose_logical += logical }
+    if shared && e.bytes > 0 { out.links.push(Link { shared: shared_key(e), id, bytes: e.bytes, logical }) }
+}
+
+fn Batch.add_kid(mut b: Batch, id: u32, name: [u8], dir: bool, bytes: u64, logical: u64, newest: u32) {
+    let name_at = b.names.len().to_u32()
+    b.names.push_bytes(name)
+    b.kids.push(Kid { id, name_at, name_len: name.len.to_u16(), dir, bytes, logical, newest })
+}
+
+// A marker may become a FIFO between enumeration and open.
+priv const MARKER_FLAGS: i32 = 0x800
+
+// A main checkout has a directory. A submodule normally points into modules/.
+// Read at most one small marker, relative to the same directory we just listed.
+priv const LINKED: u16 = 1024
+priv fn linked_tree(dir: std.os.DirFd) -> bool needs { std.os.Libc } {
+    try {
+        let file = dir.open_at_bytes(".git", std.os.o_nofollow() | MARKER_FLAGS, 0)?
+        defer std.os.close_quiet(move file)
+        let bytes = std.bytes.Bytes.zeroed(4096)
+        let n = { let buf: [u8] = bytes.slice_mut(0, 4096); file.read(mut buf)? }
+        let line = std.text.from_utf8_lossy(bytes.view_range(0, n)).trim()
+        let parts = line.split("/")
+        line.starts_with("gitdir: ") && parts.len() >= 3 && parts[parts.len() - 2] == "worktrees" && !line.contains("\n")
+    } catch { std.os.Errno { .. } => false }
+}
+
+/// Only the fixed header is significant. See https://bford.info/cachedir/
+priv fn valid_cache_tag(dir: std.os.DirFd, ino: u64) -> bool needs { std.os.Libc } {
+    let header = "Signature: 8a477f597d28d172789f06886806bc55"
+    try {
+        let file = dir.open_at_bytes("CACHEDIR.TAG", std.os.o_nofollow() | MARKER_FLAGS, 0)?
+        defer std.os.close_quiet(move file)
+        // Recheck the opened file, since the name can change after enumeration.
+        let st = file.fstat()?
+        if ino == 0 || std.sys.stat_ino(st) != ino || (std.sys.stat_mode(st) & 0xF000) != 0x8000 { return false }
+        let bytes = std.bytes.Bytes.zeroed(header.len())
+        let n = { let buf: [u8] = bytes.slice_mut(0, header.len()); file.read(mut buf)? }
+        n == header.len() && same(bytes.view_of(), header)
+    } catch { std.os.Errno { .. } => false }
+}

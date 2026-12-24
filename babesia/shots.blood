@@ -1,0 +1,144 @@
+/// Drives the real window without a display: `babesia PATH --render STEP…`.
+///
+///   size=1440x900   move=X,Y   click=X,Y   scroll=X,Y,DY   text=…   key=enter|escape|back
+///   drag=X,Y,DX      away            shot=FILE.ppm          changes
+///
+/// Every step waits until the scan, the jobs and the motion of the one before it are done. Steps
+/// that would change a disk or a pool are refused until `changes`.
+namespace babesia.shots
+
+struct Stage { sh: ui.Window, scene: ui.Scene<babesia.Msg>, frame: u64 = 0, changes: bool = false, slowest: u64 = 0 }
+
+pub fn run(move app: babesia.App, steps: Vec<str>) -> u8 needs { ui.WindowHost, babesia.Sweets, std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Process, std.os.Libc, std.tasks.Tasks } {
+    let (w, h) = (1440.0f32, 900.0f32)
+    let sh = ui.Window.open(w, h, "Babesia", ui.tokens.Theme.Dark, ui.SurfaceMode.Headless)
+    if !sh.is_open() { std.sys.Stdio.eprintln("babesia: no Vulkan driver"); return 3 }
+    if !babesia.dress(mut sh) { std.sys.Stdio.eprintln("babesia: the candy shader is not in place"); return 6 }
+    let scene = ui.Scene.open<babesia.Msg>(4096, w, h)
+    let stage = Stage { sh: move sh, scene: move scene }
+    app.resize(w, h)
+    app.jobs.push(.Pools)
+    let root = app.files.disk.root.clone()
+    app.read(root)
+    let at: u64 = 0
+    let code: Option<u8> = .None
+    while code is .None { code = act(mut app, mut stage, steps, mut at) }
+    std.sys.Stdio.eprintln("${app.files.cells.len()} cells, slowest frame on the CPU ${stage.slowest / 1000} µs")
+    stage.sh.close()
+    code ?? 0
+}
+
+/// One scan and the steps until the next one, which returns none.
+fn act(mut app: babesia.App, mut stage: Stage, steps: Vec<str>, mut at: u64) -> Option<u8> needs { ui.WindowHost, std.sys.Stdio, std.sys.Fs, std.sys.Process, std.os.Libc, std.tasks.Tasks } {
+    let scan = babesia.Scan.new()
+    defer (move scan).close()
+    let host = babesia.Host { dest: app.host.dest.clone() }
+    let root = app.files.disk.root.clone()
+    let code: Option<u8> = .None
+    scope {
+        let reader = fork { scan.run(host, root) }
+        loop {
+            if !settle(mut app, mut stage, scan) { break }
+            if at >= steps.len() { code = .Some(0); break }
+            let failed = step(mut app, mut stage, steps[at])
+            at += 1
+            if failed != 0 { code = .Some(failed); break }
+        }
+        scan.cancel()
+        reader.join_ok()
+    }
+    code
+}
+
+/// False when the app asked for a new scan.
+fn settle(mut app: babesia.App, mut stage: Stage, scan: babesia.Scan) -> bool needs { ui.WindowHost, std.sys.Stdio, std.sys.Fs, std.sys.Process, std.os.Libc, std.tasks.Tasks } {
+    let start = std.perf.now_ns()
+    let calm: u64 = 0
+    while calm < 3 {
+        let queued = std.mem.replace(mut app.jobs, [])
+        let again = false
+        let busy = !queued.is_empty()
+        for job in move queued {
+            if job is .Scan { again = true; continue }
+            if !stage.changes && (job is .Run { .. } || job is .Trash { .. } || job is .Restore { .. }) { std.sys.Stdio.eprintln("babesia: refused a change without `changes`"); continue }
+            let host = babesia.Host { dest: app.host.dest.clone() }
+            if babesia.do_job(host, move job) is .Some(done) { app.take(move done) }
+        }
+        if again { return false }
+        if app.reading {
+            app.grew(scan.merge_into(mut app.files.disk, 20_000_000))
+            app.took = ((std.perf.now_ns() - start).to_f64() / 1.0e9).to_f32()
+            if app.reading { let _ = try { std.tasks.sleep(std.time.millis(1))? } catch { std.tasks.Cancelled { .. } => {} } }
+        }
+        let moving = draw_frame(mut app, mut stage)
+        calm = if app.reading || moving || busy { 0 } else { calm + 1 }
+    }
+    true
+}
+
+fn draw_frame(mut app: babesia.App, mut stage: Stage) -> bool needs { ui.WindowHost } {
+    let start = std.perf.now_ns()
+    stage.frame += 1
+    let moving = app.advance(1.0 / 60.0)
+    send(mut app, mut stage, .Tick { now_ns: stage.frame * 16_666_667 })
+    stage.scene.invalidate()
+    let kind = stage.scene.step_host_with(app, mut stage.sh, babesia.draw)
+    babesia.focus_password(mut app, mut stage.scene)
+    stage.slowest = std.num.max(stage.slowest, std.perf.now_ns() - start)
+    if !moving { let _ = stage.sh.present_offscreen(mut stage.scene, kind, true) }
+    moving
+}
+
+fn send(mut app: babesia.App, mut stage: Stage, input: ui.Input) {
+    stage.scene.input_with(mut app, input, babesia.draw) { mut a, move msg, move cmds => a.act(msg); move cmds }
+}
+
+priv fn point(text: str) -> (f32, f32, f32) {
+    let n: [f32; 3] = [0.0; 3]
+    let i: u64 = 0
+    for part in text.split(",") { if i < 3 { n[i] = (std.num.parse_f64(part) ?? 0.0).to_f32(); i += 1 } }
+    (n[0], n[1], n[2])
+}
+
+fn step(mut app: babesia.App, mut stage: Stage, line: str) -> u8 needs { ui.WindowHost, std.sys.Stdio, std.sys.Fs } {
+    let cut = line.find("=") ?? line.len()
+    let name = line[0..cut]
+    let value = if cut < line.len() { line[cut + 1..line.len()] } else { "" }
+    let (x, y, z) = point(value)
+    match name {
+        "changes" => { stage.changes = true }
+        "move" => { send(mut app, mut stage, .Move { x, y }) }
+        "away" => { send(mut app, mut stage, .Move { x: -100.0, y: -100.0 }); app.act(.Away) }
+        "click" => {
+            send(mut app, mut stage, .Move { x, y })
+            send(mut app, mut stage, .Down { x, y })
+            send(mut app, mut stage, .Up { x, y })
+        }
+        "drag" => {
+            send(mut app, mut stage, .Move { x, y })
+            send(mut app, mut stage, .Down { x, y })
+            send(mut app, mut stage, .Move { x: x + z, y })
+            send(mut app, mut stage, .Up { x: x + z, y })
+        }
+        "scroll" => { send(mut app, mut stage, .Wheel { x, y, dy: z }) }
+        "text" => { send(mut app, mut stage, .Commit { text: value.clone() }) }
+        "key" => { send(mut app, mut stage, .Key { key: match value { "enter" => ui.KeyIn.Enter, "back" => ui.KeyIn.Backspace, _ => ui.KeyIn.Escape } }) }
+        "shot" => { return shoot(mut stage, value) }
+        _ => { std.sys.Stdio.eprintln("babesia: unknown step $line"); return 2 }
+    }
+    0
+}
+
+fn shoot(mut stage: Stage, path: str) -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Stdio } {
+    let size = stage.sh.pixel_size()
+    let n = size.byte_len()
+    let px: buf<u8> = std.buf.filled<u8>(n, 0)
+    let got = { let into: [u8] = std.buf.slice_u8_mut(mut px, 0, n); stage.sh.read_pixels(mut into) }
+    if got != n { std.sys.Stdio.eprintln("babesia: no pixels"); return 4 }
+    let out: Vec<u8> = Vec.with_capacity(n)
+    let head = "P6\n${size.w} ${size.h}\n255\n"
+    for k in 0..head.len() { out.push(head.byte(k)) }
+    let i: u64 = 0
+    while i < n { out.push(px[i + 2]); out.push(px[i + 1]); out.push(px[i]); i += 4 }
+    try { std.sys.Fs.write(path, out)?; 0 } catch { _ => 5 }
+}

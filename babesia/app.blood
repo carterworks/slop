@@ -1,0 +1,776 @@
+/// What the window shows and how it reacts. No drawing and no disk access here.
+namespace babesia
+
+pub const PANEL_W: f32 = 372.0
+pub const TOP_H: f32 = 104.0
+pub const FOOT_H: f32 = 38.0
+pub const PAD: f32 = 16.0
+
+pub const AGES: [u64; 5] = [0, 30, 90, 180, 365]
+
+/// While the disk is read, the map is laid out again this often, in seconds.
+priv const REFRESH: f32 = 0.16
+
+@derive(Copy, Eq) pub enum Tab { Files, Pools }
+@derive(Copy, Eq) pub enum Pane { Overview, Snapshots, Settings }
+
+@derive(Eq) pub enum Msg {
+    Show(Tab), Hover { x: f32, y: f32 }, Leave, Point { x: f32, y: f32 }, Away, Press { x: f32, y: f32 }, Release { x: f32, y: f32 }, Solid(bool), Go(u32), Up, Rescan, CopyPath
+    // Files
+    ToggleFolder(u32), ClearBulk, ReviewBulk, MoveBulk, Trees(bool), CheckTree(bool), Search(str), Size(u64), Age(u64), Category(Kind)
+    ResetFilters, Layout(bool), Sort, Page(bool), Locate, Pick(u32), Drain, Reveal, Trace(u32), Review(bool), FindVersions, Restore(u64), Live
+    // Pools
+    Free, Select(u32), Open(Pane), Mark(str), MarkAll, MarkNone, MarkTo(str), Browse(str), Compare(str), Explore, Name(str), Deep, Child(str), Quota(str)
+    Ask(Action), Confirm, Dismiss, Type(str), Erase
+}
+
+/// The size of the filesystem and what is free on it, in bytes. Zero when unknown.
+@derive(Copy) pub struct Space { total: u64 = 0, free: u64 = 0 }
+
+/// The pointer as a light. It follows with a little weight and fades when the pointer leaves.
+@derive(Copy) pub struct Lamp { x: f32 = 400.0, y: f32 = 200.0, to_x: f32 = 400.0, to_y: f32 = 200.0, on: f32 = 0.0, lit: bool = false }
+
+pub enum Want { Act(Action), Compare { set: str, name: str } }
+@derive(Copy, Eq) pub enum Phase { Ready, Running, Password, Failed }
+/// A change that waits for the user, or has failed.
+pub struct Ask { want: Want, phase: Phase = .Ready, said: str = "" }
+
+/// Stable node IDs survive sorting and paging. A new search or scan drops the selection.
+pub struct Bulk { nodes: Vec<u32> = [], review: bool = false, pending: u64 = 0, failed: u64 = 0, moved: u64 = 0 }
+
+pub struct Diff { set: str, name: str, lines: Vec<str>, running: bool = false }
+
+pub struct App {
+    host: Host = Host {}
+    home: str = ""
+    /// What to scan again after a visit to a snapshot.
+    live_root: str = "/"
+    tab: Tab = .Files
+    lamp: Lamp = Lamp {}
+    solid: Solid = Solid {}
+    /// Lists the folders to clean up beside the 3D view, not its largest files.
+    review: bool = false
+    w: f32 = 0.0
+    h: f32 = 0.0
+    now: u32
+    note: str = ""
+    copy_path: Option<str> = .None
+    /// The password box is about to appear and takes the keyboard.
+    to_password: bool = false
+    jobs: Vec<Job> = []
+
+    files: Chart
+    /// The disk is still being read.
+    reading: bool = false
+    stale: f32 = 0.0
+    took: f32 = 0.0
+    space: Space = Space {}
+    filters: Filters = Filters {}
+    results: Vec<u32> = []
+    oldest: bool = false
+    page: u64 = 0
+    reviews: std.Map<u32, Review> = std.Map.new()
+    checking: Option<u32> = .None
+    /// The next press of the button moves the picked folder to the Trash.
+    armed: bool = false
+    bulk: Bulk = Bulk {}
+    busy: bool = false
+    /// The large number, on its way to the true one.
+    shown: f64 = 0.0
+    /// Older states of the picked path, once asked for.
+    versions: Option<Vec<Version>> = .None
+    versions_of: str = ""
+
+    pools: Chart
+    zfs: Zfs = Zfs {}
+    zfs_known: bool = false
+    zfs_problem: str = ""
+    slots: Vec<Slot> = []
+    free: bool = true
+    set: Option<u32> = .None
+    pane: Pane = .Overview
+    snaps: std.Map<str, Snaps> = std.Map.new()
+    marked: Vec<str> = []
+    /// What destroying the marked snapshots frees, once ZFS has worked it out.
+    weight: Option<u64> = .None
+    weighing: bool = false
+    diff: Option<Diff> = .None
+    ask: Option<Ask> = .None
+    name: str = ""
+    deep: bool = false
+    child: str = ""
+    quota: str = ""
+    typed: str = ""
+    /// Kept until the window closes, and only in memory.
+    password: str = ""
+}
+
+pub fn App.new(move host: Host, root: str, home: str, now: u32) -> App {
+    App {
+        host, home: home.clone(), live_root: root.clone(), now, name: "babesia-${stamp(now)}"
+        files: Chart { disk: Disk.new(root, now), files: true }, pools: Chart { disk: Disk.new("Pools", now) }
+    }
+}
+
+pub fn App.map_size(a: App) -> (f32, f32) {
+    (std.num.max(a.w - PANEL_W - PAD, 100.0), std.num.max(a.h - TOP_H - FOOT_H, 100.0))
+}
+
+pub fn App.resize(mut a: App, w: f32, h: f32) {
+    if a.w == w && a.h == h { return }
+    a.w = w
+    a.h = h
+    let (mw, mh) = a.map_size()
+    a.files.resize(mw, mh)
+    a.pools.resize(mw, mh)
+    a.page = 0
+}
+
+/// The picked folder when it can be cleaned up.
+pub fn App.item(a: App) -> Option<Item> {
+    let .Some(node) = a.files.picked else { return .None }
+    let .Some(ix) = a.files.disk.item_at(node) else { return .None }
+    .Some(a.files.disk.items[ix])
+}
+
+/// The path below which a snapshot is on the map, if one is.
+pub fn App.in_snapshot(a: App) -> bool { a.files.disk.root.contains("/.zfs/snapshot/") }
+
+/// More of the disk was merged, or, with `reading` false, all of it.
+pub fn App.grew(mut a: App, reading: bool) {
+    if reading { a.stale += 0.0001; return }
+    a.reading = false
+    a.busy = false
+    a.stale = 0.0
+    a.files.disk.finish()
+    if a.files.focus != 0 || a.filters.active() { a.refilter() } else { a.collect_results() }
+    a.files.lay_out()
+}
+
+pub fn App.take(mut a: App, move done: Done) {
+    match move done {
+        .Checked { node, review } => {
+            a.busy = false
+            a.checking = .None
+            a.reviews.insert(node, move review)
+        }
+        .Trashed { node, problem } => {
+            if a.bulk.pending > 0 { a.folder_done(node, problem); return }
+            a.busy = false
+            if problem != "" { a.note = move problem; return }
+            let bytes = a.files.disk.bytes(node)
+            a.files.disk.remove(node)
+            a.note = "${size_text(bytes)} is in the Trash."
+            a.after_trash()
+        }
+        .Pools { zfs, problem } => {
+            a.zfs = move zfs
+            a.zfs_known = true
+            a.zfs_problem = move problem
+            a.rebuild_pools()
+            a.measure_space()
+        }
+        .Snapshots { set, snaps } => a.snaps.insert(move set, move snaps)
+        .Weighed { set, names, bytes, .. } => {
+            if a.set_name() == set && a.marked == names { a.weight = bytes; a.weighing = false }
+        }
+        .Ran { action, outcome } => match move outcome {
+            .Done(_) => {
+                a.ask = .None
+                a.typed = ""
+                a.note = "Done: ${std.text.join(action.argv(), " ")}"
+                a.marked.clear()
+                a.weight = .None
+                a.diff = .None
+                if action is .Snapshot { .. } { a.now += 1; a.name = "babesia-${stamp(a.now)}" }
+                a.jobs.push(.Pools)
+                // A recursive snapshot changes datasets that may be cached too.
+                a.snaps = std.Map.new()
+                a.load_snaps()
+            }
+            other => a.not_done(.Act(move action), move other)
+        }
+        .Compared { set, name, outcome } => match move outcome {
+            .Done(text) => {
+                a.ask = .None
+                a.typed = ""
+                let lines: Vec<str> = []
+                for line in text.lines() { if line != "" { lines.push(line.clone()) } }
+                a.diff = .Some(Diff { set, name, lines })
+            }
+            other => { a.diff = .None; a.not_done(.Compare { set, name }, move other) }
+        }
+        .Versions { path, list } => { if path == a.versions_of { a.versions = .Some(move list) } }
+        .Restored { problem, to } => { a.busy = false; a.note = if problem == "" { "Restored as $to" } else { move problem } }
+    }
+}
+
+priv fn App.not_done(mut a: App, move want: Want, move outcome: Outcome) {
+    a.to_password = outcome is .NeedsPassword(_)
+    match move outcome {
+        .NeedsPassword(said) => { a.password = ""; a.typed = ""; a.ask = .Some(Ask { want, phase: .Password, said }) }
+        .Failed(said) => a.ask = .Some(Ask { want, phase: .Failed, said })
+        .Done(_) => {}
+    }
+}
+
+// ---- Files
+
+fn App.after_trash(mut a: App) {
+    a.files.picked = .None
+    a.refilter()
+    a.files.lay_out()
+}
+
+fn App.refilter(mut a: App) {
+    a.bulk = Bulk {}
+    a.armed = false
+    let focus = a.files.focus
+    a.files.disk.measure(a.filters, focus)
+    a.collect_results()
+    a.files.aim()
+}
+
+fn App.collect_results(mut a: App) {
+    a.results.clear()
+    a.page = 0
+    for i in 0..a.files.disk.items.len() { if a.files.disk.items[i].matched { a.results.push(i.to_u32()) } }
+    if a.oldest {
+        let items: view Vec<Item> = a.files.disk.items
+        a.results.sort_by { (x: u32, y: u32) -> Ordering =>
+            let by_age = items[x.to_u64()].touched.cmp(items[y.to_u64()].touched)
+            if by_age == .Equal { x.cmp(y) } else { by_age }
+        }
+    }
+}
+
+pub fn App.page_size(a: App) -> u64 { std.num.clamp(std.num.max((a.h - 560.0) / 38.0, 3.0).to_u64(), 3u64, 9u64) }
+
+fn App.filter_changed(mut a: App) {
+    a.files.matches = a.filters.active()
+    a.files.picked = .None
+    a.files.hover = .None
+    a.note = ""
+    a.files.past.clear()
+    a.files.zoom = 1.0
+    a.refilter()
+    a.files.lay_out()
+}
+
+fn App.go_files(mut a: App, node: u32) {
+    a.armed = false
+    if node == a.files.focus { return }
+    a.files.go(node)
+    if !a.reading { a.refilter(); a.files.lay_out() }
+}
+
+/// Reads `root` instead of what is on the map now.
+pub fn App.read(mut a: App, root: str) {
+    a.files.disk = Disk.new(root, a.now)
+    a.files.focus = 0
+    a.files.matches = false
+    a.files.zoom = 1.0
+    a.files.hover = .None
+    a.files.picked = .None
+    a.files.cells.clear()
+    a.files.past.clear()
+    a.files.plates.clear()
+    a.files.traces.clear()
+    a.files.pinned = NONE
+    a.busy = true
+    a.reading = true
+    a.armed = false
+    a.bulk = Bulk {}
+    a.note = ""
+    a.reviews = std.Map.new()
+    a.versions = .None
+    a.results.clear()
+    a.page = 0
+    a.filters = Filters {}
+    a.took = 0.0
+    a.measure_space()
+    a.jobs.push(.Scan)
+}
+
+/// `statfs` on ZFS only counts one dataset plus the free space, so the pool's own numbers win.
+fn App.measure_space(mut a: App) {
+    let .Some(i) = a.zfs.set_of(a.files.disk.root) else { return }
+    let pool = pool_of(a.zfs.sets[i].name)
+    for s in a.zfs.sets { if s.name == pool { a.space = Space { total: s.used + s.avail, free: s.avail } } }
+}
+
+pub fn App.can_trash(a: App, node: u32) -> bool {
+    if a.host.remote() || a.in_snapshot() { return false }
+    let d: view Disk = a.files.disk
+    let .Some(ix) = d.item_at(node) else { return false }
+    let it = d.items[ix]
+    node != 0 && it.matched && it.kind.drains() && d.is_dir(node) && d.bloat(node) > 0
+}
+
+fn App.trash_job(a: App, node: u32) -> Job {
+    let d: view Disk = a.files.disk
+    let identity = if d.item_at(node) is .Some(ix) { d.items[ix].identity } else { FolderId {} }
+    .Trash { node, path: d.path(node), identity }
+}
+
+pub fn App.bulk_size(a: App) -> u64 {
+    let bytes: u64 = 0
+    for node in a.bulk.nodes { bytes += a.files.disk.bytes(node) }
+    bytes
+}
+
+fn App.toggle_folder(mut a: App, node: u32) {
+    if a.busy || a.reading || a.files.picked.is_some() || !a.can_trash(node) { return }
+    a.armed = false
+    a.note = ""
+    a.bulk.review = false
+    for i in 0..a.bulk.nodes.len() { if a.bulk.nodes[i] == node { let _ = a.bulk.nodes.try_remove(i); return } }
+    a.bulk.nodes.push(node)
+}
+
+fn App.move_folders(mut a: App) {
+    if a.busy || a.reading || !a.bulk.review || a.bulk.nodes.is_empty() { return }
+    // Validate the entire selection before queueing the first move.
+    for node in a.bulk.nodes {
+        if !a.can_trash(node) { a.bulk = Bulk {}; a.note = "Selection changed. Review the folders again."; return }
+    }
+    a.busy = true
+    a.bulk.pending = a.bulk.nodes.len()
+    a.bulk.failed = 0
+    a.bulk.moved = 0
+    for i in 0..a.bulk.nodes.len() { let job = a.trash_job(a.bulk.nodes[i]); a.jobs.push(move job) }
+}
+
+/// The worker sends one result per folder. Leave failures on disk and update the
+/// map once, after all replies arrive, including when only some moves succeed.
+fn App.folder_done(mut a: App, node: u32, problem: str) {
+    if problem == "" {
+        a.bulk.moved += a.files.disk.bytes(node)
+        a.files.disk.remove(node)
+    } else { a.bulk.failed += 1 }
+    a.bulk.pending -= 1
+    if a.bulk.pending != 0 { return }
+    a.busy = false
+    let (bytes, failed) = (a.bulk.moved, a.bulk.failed)
+    a.bulk = Bulk {}
+    a.note = if failed == 0 { "${size_text(bytes)} moved to Trash." } else { "${size_text(bytes)} moved · $failed failed." }
+    a.after_trash()
+}
+
+// ---- Pools
+
+pub fn App.set_name(a: App) -> str { if a.set is .Some(i) { a.zfs.sets[i.to_u64()].name.clone() } else { "" } }
+
+fn App.node_of(a: App, set: str) -> u32 {
+    for i in 0..a.slots.len() { if a.slots[i].part is .Set && a.zfs.sets[a.slots[i].set.to_u64()].name == set { return i.to_u32() } }
+    0
+}
+
+/// Builds the pool map again and keeps the place and the selection by name.
+fn App.rebuild_pools(mut a: App) {
+    let focus = if a.pools.focus != 0 && a.pools.focus.to_u64() < a.slots.len() { a.pools.disk.below(a.pools.focus) } else { "" }
+    let selected = if a.pools.picked is .Some(n) { a.pools.disk.below(n) } else { "" }
+    let (disk, slots) = pool_disk(a.zfs, "All pools", a.free)
+    a.pools.disk = move disk
+    a.slots = move slots
+    a.pools.focus = if focus == "" { 0 } else { a.pools.disk.find("${a.pools.disk.root}$focus") }
+    a.set = .None
+    a.pools.picked = .None
+    a.pools.pinned = NONE
+    if selected != "" { a.select(a.pools.disk.find("${a.pools.disk.root}$selected")) }
+    a.pools.past.clear()
+    a.pools.zoom = 1.0
+    a.pools.hover = .None
+    a.pools.lay_out()
+}
+
+/// Selects the dataset that a node of the pool map belongs to.
+fn App.select(mut a: App, node: u32) {
+    let set = a.slots[node.to_u64()].set
+    if set == NONE { a.set = .None; a.pools.picked = .None; return }
+    if a.set != Option.Some(set) {
+        a.marked.clear()
+        a.weight = .None
+        a.diff = .None
+        a.quota = ""
+        a.child = ""
+    }
+    a.set = .Some(set)
+    let name = a.set_name()
+    let at = a.node_of(name)
+    a.pools.picked = .Some(at)
+    a.pools.pinned = at
+    a.pools.restack()
+    a.load_snaps()
+}
+
+fn App.load_snaps(mut a: App) {
+    let set = a.set_name()
+    if set != "" && !a.snaps.contains(set) { a.jobs.push(.Snapshots { set }) }
+}
+
+fn App.marks_changed(mut a: App) {
+    a.weight = .None
+    a.weighing = !a.marked.is_empty()
+    let set = a.set_name()
+    if !a.marked.is_empty() { a.jobs.push(.Weigh { set, names: a.marked.clone() }) }
+}
+
+/// A click on a cell of the pool map. `group` is false for a cell with nothing inside.
+fn App.press_pool(mut a: App, node: u32, group: bool) {
+    if node == REST { return }
+    a.note = ""
+    let slot = a.slots[node.to_u64()].part
+    let before = a.set
+    a.select(node)
+    match slot {
+        .Snaps => a.pane = .Snapshots
+        .Host => {}
+        _ => { if before == a.set && group { a.pools.go(node) } }
+    }
+}
+
+fn App.press_file(mut a: App, node: u32) {
+    if a.files.disk.bytes(node) == 0 { return }
+    a.armed = false
+    a.note = ""
+    a.versions = .None
+    if a.files.disk.is_dir(node) && !(a.files.disk.item_at(node) is .Some(_)) { a.files.picked = .None; a.go_files(node); return }
+    a.files.picked = .Some(node)
+}
+
+/// Snapshots whose removal ZFS would refuse are never offered.
+pub fn App.protects(a: App, names: Vec<str>) -> bool {
+    if a.snaps.get_view(a.set_name()) is .Some(s) { for one in s.list { if one.holds > 0 && one_of(one.name, names.view_of()) { return true } } }
+    false
+}
+
+fn App.unheld(a: App) -> Vec<str> {
+    let out: Vec<str> = []
+    if a.snaps.get_view(a.set_name()) is .Some(s) { for one in s.list { if one.holds == 0 { out.push(one.name.clone()) } } }
+    out
+}
+
+fn App.ask_for(mut a: App, move action: Action) {
+    a.note = ""
+    let problem = match action {
+        .Snapshot { name, .. } => if name_ok(name) { "" } else { "Use letters, digits, and - _ . : in a snapshot name." }
+        .Create { set } => if name_ok(last_part(set)) { "" } else { "Use letters, digits, and - _ . : in a dataset name." }
+        .Destroy { names, .. } => if names.is_empty() { "Select snapshots first." } else if a.protects(names) { "A selected snapshot is protected." } else { "" }
+        .Rollback { set, .. } => {
+            let at = ""
+            for s in a.zfs.sets { if s.name == set && s.mounted { at = s.at.clone() } }
+            // Replacing the files under a running system leaves its programs with a mix of both.
+            if at == "/" { "Babesia does not roll back the running system. Do that from a rescue system." } else { "" }
+        }
+        _ => ""
+    }
+    if problem != "" { a.note = move problem; return }
+    a.typed = ""
+    a.ask = .Some(Ask { want: .Act(move action) })
+}
+
+fn App.confirm(mut a: App) {
+    let .Some(ask) = std.mem.replace(mut a.ask, .None) else { return }
+    if ask.phase == .Running { a.ask = .Some(move ask); return }
+    if ask.phase == .Password {
+        if a.typed == "" { a.ask = .Some(move ask); return }
+        a.password = std.mem.replace(mut a.typed, "")
+    }
+    let job: Job = match ask.want {
+        .Act(action) => .Run { action: action.clone(), password: a.password.clone() }
+        .Compare { set, name } => .Compare { set: set.clone(), name: name.clone(), password: a.password.clone() }
+    }
+    a.jobs.push(move job)
+    a.ask = .Some(Ask { phase: .Running, said: "", ..move ask })
+}
+
+// ---- Both
+
+pub fn App.act(mut a: App, msg: Msg) {
+    if a.bulk.pending > 0 && !(msg is .Point { .. } | .Away) { return }
+    if !a.bulk.nodes.is_empty() {
+        match msg {
+            .Up => { if a.bulk.review { a.bulk.review = false } else { a.bulk = Bulk {} }; return }
+            .Release { .. } | .ToggleFolder(_) | .ReviewBulk | .MoveBulk | .ClearBulk | .Sort | .Page(_) | .Hover { .. } | .Leave | .Point { .. } | .Away => {}
+            _ => a.bulk = Bulk {}
+        }
+    }
+    match msg {
+        .Point { x, y } => {
+            if !a.lamp.lit && a.lamp.on < 0.05 { a.lamp.x = x; a.lamp.y = y }
+            a.lamp.to_x = x
+            a.lamp.to_y = y
+            a.lamp.lit = true
+        }
+        .Away => a.lamp.lit = false
+        .Show(tab) => { a.tab = tab; a.note = "" }
+        .Hover { x, y } => {
+            a.act(.Point { x: x + PAD, y: y + TOP_H })
+            if a.solid.spread > 0.0 { a.hover_solid(x, y); return }
+            if a.tab == .Files { a.files.hover = if a.files.target(x, y) is .Some(i) { .Some(a.files.cells[i].top) } else { .None } }
+            else { a.pools.hover = if hit(a.pools.cells, x, y) is .Some(i) { .Some(a.pools.cells[i].top) } else { .None } }
+        }
+        .Leave => { a.solid.drag = .None; a.files.hover = .None; a.pools.hover = .None }
+        .Press { x, y } => {
+            if a.solid.spread > 0.0 { a.solid.drag = .Some((x, a.solid.turn)); a.solid.dragged = false; return }
+            if a.tab == .Pools {
+                if a.pools.zoom >= 0.55 && hit(a.pools.cells, x, y) is .Some(i) { a.press_pool(a.pools.cells[i].node, a.pools.cells[i].group) }
+                return
+            }
+            if a.files.zoom >= 0.55 && a.files.target(x, y) is .Some(i) { a.press_file(a.files.cells[i].node) }
+        }
+        .Release { x, y } => {
+            if a.solid.drag.is_none() { return }
+            a.solid.drag = .None
+            if a.solid.dragged { return }
+            let .Some(k) = a.solid_hit(x, y) else { return }
+            if a.tab == .Pools { a.press_pool(k.node, k.group) } else { a.press_file(k.node) }
+        }
+        .Solid(on) => a.unfold(on)
+        .Go(node) => {
+            a.note = ""
+            if a.tab == .Pools { a.pools.go(node); if node != 0 { a.select(node) }; return }
+            a.files.picked = .None
+            a.go_files(node)
+        }
+        .Up => {
+            if a.ask is .Some(ask) { if ask.phase != .Running { a.act(.Dismiss) }; return }
+            if a.tab == .Pools {
+                if a.diff.is_some() { a.diff = .None; return }
+                let up = a.pools.disk.parent(a.pools.focus)
+                a.pools.go(up)
+                return
+            }
+            if a.files.picked is .Some(_) { a.files.picked = .None; a.armed = false; a.note = ""; return }
+            let up = a.files.disk.parent(a.files.focus)
+            a.go_files(up)
+        }
+        .Rescan => {
+            if a.tab == .Pools { a.snaps = std.Map.new(); a.jobs.push(.Pools); a.load_snaps(); return }
+            if a.busy { return }
+            let root = a.files.disk.root.clone()
+            a.read(root)
+        }
+        .CopyPath => {
+            if a.tab == .Pools { let name = a.set_name(); if name != "" { a.copy_path = .Some(name) }; return }
+            a.copy_path = .Some(a.files.disk.path(a.files.picked ?? a.files.focus))
+        }
+        .Live => { let root = a.live_root.clone(); if !a.busy { a.read(root) } }
+
+        .ToggleFolder(node) => a.toggle_folder(node)
+        .ClearBulk => a.bulk = Bulk {}
+        .ReviewBulk => { if !a.bulk.nodes.is_empty() { a.bulk.review = true } }
+        .MoveBulk => a.move_folders()
+        .Trees(on) => {
+            if a.reading || a.busy || a.filters.trees == on { return }
+            a.filters.trees = on
+            a.filters.categories = 0
+            a.filter_changed()
+        }
+        .CheckTree(online) => {
+            let .Some(it) = a.item() else { return }
+            if it.kind != .Tree || a.busy || a.reading || a.host.remote() { return }
+            a.checking = .Some(it.node)
+            a.busy = true
+            a.jobs.push(.Check { node: it.node, path: a.files.disk.path(it.node), online })
+        }
+        .Search(query) => { if !a.reading { a.filters.query = query.clone(); a.filter_changed() } }
+        .Layout(on) => {
+            if a.reading || on == a.files.matches { return }
+            a.filter_changed()
+            a.files.matches = on
+            a.files.lay_out()
+        }
+        .Sort => { a.oldest = !a.oldest; a.collect_results() }
+        .Page(next) => {
+            if next && (a.page + 1) * a.page_size() < a.results.len() { a.page += 1 }
+            if !next && a.page > 0 { a.page -= 1 }
+        }
+        .ResetFilters => { if !a.reading { a.filters = Filters {}; a.filter_changed() } }
+        .Age(i) => { if !a.reading { a.filters.age = i; a.filter_changed() } }
+        .Size(i) => { if !a.reading { a.filters.size = i; a.filter_changed() } }
+        .Category(k) => {
+            if a.filters.trees || a.reading { return }
+            a.filters.categories = a.filters.categories ^ k.bit()
+            a.filter_changed()
+        }
+        .Pick(node) => {
+            if a.reading || a.files.disk.bloat(node) == 0 { return }
+            a.armed = false
+            a.note = ""
+            a.versions = .None
+            a.files.picked = .Some(node)
+        }
+        .Trace(node) => {
+            if !a.files.traces.contains(node) { return }
+            a.armed = false
+            a.note = ""
+            a.versions = .None
+            if a.files.pinned == node { a.files.picked = .Some(node); return }
+            a.files.pinned = node
+            a.solid.clock = 0.0
+            a.files.restack()
+        }
+        .Review(on) => a.review = on
+        .Locate => { if a.files.picked is .Some(node) { a.go_files(a.files.disk.parent(node)) } }
+        .Drain => {
+            let .Some(it) = a.item() else { return }
+            if a.busy || a.reading || !a.can_trash(it.node) { return }
+            if !a.armed { a.armed = true; return }
+            a.armed = false
+            a.busy = true
+            let job = a.trash_job(it.node)
+            a.jobs.push(move job)
+        }
+        .Reveal => { if a.files.picked is .Some(node) { a.jobs.push(.Reveal { path: a.files.disk.path(node) }) } }
+        .FindVersions => {
+            let .Some(node) = a.files.picked else { return }
+            let path = a.files.disk.path(node)
+            let .Some(i) = a.zfs.set_of(path) else { return }
+            let s: view Set = a.zfs.sets[i]
+            if path.len() <= s.at.len() { return }
+            let rest = path[(if s.at == "/" { 1 } else { s.at.len() + 1 })..path.len()].clone()
+            let at = if s.at == "/" { "" } else { s.at.clone() }
+            a.versions = .None
+            a.versions_of = "$at/$rest"
+            a.jobs.push(.Versions { set: s.name.clone(), at, rest })
+        }
+        .Restore(i) => {
+            let .Some(list) = a.versions else { return }
+            if i >= list.len() || a.busy { return }
+            a.busy = true
+            a.jobs.push(.Restore { from: list[i].path.clone(), to: "${a.versions_of}.from-${list[i].snap}" })
+        }
+
+        .Free => { a.free = !a.free; a.rebuild_pools() }
+        .Select(node) => { a.note = ""; a.select(node) }
+        .Open(pane) => { a.pane = pane; a.note = ""; a.diff = .None }
+        .Mark(name) => {
+            let at = NONE.to_u64()
+            for i in 0..a.marked.len() { if a.marked[i] == name { at = i } }
+            if at != NONE.to_u64() { let _ = a.marked.try_remove(at) } else { a.marked.push(name.clone()) }
+            a.marks_changed()
+        }
+        .MarkAll => { a.marked = a.unheld(); a.marks_changed() }
+        .MarkNone => { a.marked.clear(); a.marks_changed() }
+        .MarkTo(name) => {
+            a.marked.clear()
+            if a.snaps.get_view(a.set_name()) is .Some(s) {
+                for one in s.list { if one.holds == 0 { a.marked.push(one.name.clone()) }; if one.name == name { break } }
+            }
+            a.marks_changed()
+        }
+        .Browse(name) => {
+            let .Some(i) = a.set else { return }
+            let s: view Set = a.zfs.sets[i.to_u64()]
+            if !s.mounted || !s.at.starts_with("/") || a.busy { a.note = "Mount the dataset to look inside its snapshots."; return }
+            let root = "${if s.at == "/" { "" } else { s.at.clone() }}/.zfs/snapshot/$name"
+            a.tab = .Files
+            a.read(root)
+        }
+        .Explore => {
+            let .Some(i) = a.set else { return }
+            let s: view Set = a.zfs.sets[i.to_u64()]
+            if !s.mounted || !s.at.starts_with("/") || a.busy { a.note = "This dataset is not mounted."; return }
+            let root = s.at.clone()
+            a.live_root = root.clone()
+            a.tab = .Files
+            a.read(root)
+        }
+        .Compare(name) => {
+            let set = a.set_name()
+            a.diff = .Some(Diff { set: set.clone(), name: name.clone(), lines: [], running: true })
+            a.jobs.push(.Compare { set, name: name.clone(), password: a.password.clone() })
+        }
+        .Name(text) => a.name = text.clone()
+        .Child(text) => a.child = text.clone()
+        .Quota(text) => a.quota = text.clone()
+        .Deep => a.deep = !a.deep
+        .Ask(action) => a.ask_for(action.clone())
+        .Confirm => a.confirm()
+        .Dismiss => { a.ask = .None; a.typed = "" }
+        .Type(text) => { if text != "\n" { a.typed.push(text) } }
+        .Erase => a.typed = ""
+    }
+}
+
+/// Moves everything on by `dt` seconds. False when nothing moves any more.
+pub fn App.advance(mut a: App, dt: f32) -> bool {
+    let moving = a.reading
+    if a.stale > 0.0 && a.reading {
+        a.stale += dt
+        if a.stale > REFRESH && a.files.zoom >= 1.0 { a.stale = 0.0; a.files.disk.sort(); a.files.lay_out() }
+    }
+    if a.files.advance(dt, a.reading) { moving = true }
+    if a.pools.advance(dt, false) { moving = true }
+    if a.step_solid(dt) { moving = true }
+    let goal = a.files.disk.bloat(a.files.focus).to_f64()
+    if (goal - a.shown).abs() > 5.0e6 {
+        a.shown += (goal - a.shown) * (1.0 - std.f64.exp(-dt.to_f64() * 8.0))
+        moving = true
+    } else { a.shown = goal }
+    if a.lamp.step(dt) { moving = true }
+    moving
+}
+
+priv fn Lamp.step(mut l: Lamp, dt: f32) -> bool {
+    let k = 1.0 - std.f32.exp(-dt * 26.0)
+    let want: f32 = if l.lit { 1.0 } else { 0.0 }
+    let (dx, dy, fade) = (l.to_x - l.x, l.to_y - l.y, want - l.on)
+    if dx.abs() < 0.25 && dy.abs() < 0.25 && fade.abs() < 0.01 { l.x = l.to_x; l.y = l.to_y; l.on = want; return false }
+    l.x += dx * k
+    l.y += dy * k
+    l.on += fade * (1.0 - std.f32.exp(-dt * 9.0))
+    true
+}
+
+// ---- Text
+
+pub fn size_text(bytes: u64) -> str {
+    let b = bytes.to_f64()
+    if b >= 1.0e12 { return "${fixed(b / 1.0e12, 2)} TB" }
+    if b >= 1.0e9 { return "${fixed(b / 1.0e9, 1)} GB" }
+    if b >= 1.0e6 { return "${fixed(b / 1.0e6, 0)} MB" }
+    if bytes == 0 { return "0 B" }
+    if bytes < 500 { return "$bytes B" }
+    "${fixed(b / 1.0e3, 0)} KB"
+}
+
+pub fn fixed(v: f64, places: u64) -> str {
+    let scale: u64 = if places == 0 { 1 } else if places == 1 { 10 } else { 100 }
+    let n = (v * scale.to_f64() + 0.5).to_u64()
+    let part = n % scale
+    if places == 0 { "$n" } else if places == 2 && part < 10 { "${n / scale}.0$part" } else { "${n / scale}.$part" }
+}
+
+pub fn count_text(n: u64) -> str {
+    if n < 1000 { return "$n" }
+    let low = n % 1000
+    let zeros = if low < 10 { "00" } else if low < 100 { "0" } else { "" }
+    "${count_text(n / 1000)},$zeros$low"
+}
+
+pub fn age_text(days: u64) -> str {
+    if days < 1 { "today" } else if days < 2 { "yesterday" } else if days < 45 { "$days days ago" }
+    else if days < 700 { "${(days + 15) / 30} months ago" } else { "${days / 365} years ago" }
+}
+
+/// Year, month and day in UTC (Howard Hinnant, "chrono-Compatible Low-Level Date Algorithms").
+pub fn civil(secs: u64) -> (u64, u64, u64) {
+    let z = secs / 86400 + 719468
+    let doe = z % 146097
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
+    let mp = (5 * doy + 2) / 153
+    let month = if mp < 10 { mp + 3 } else { mp - 9 }
+    (yoe + z / 146097 * 400 + (if month <= 2 { 1 } else { 0 }), month, doy - (153 * mp + 2) / 5 + 1)
+}
+
+priv fn two(n: u64) -> str { if n < 10 { "0$n" } else { "$n" } }
+pub fn date_text(secs: u64) -> str { let (y, m, d) = civil(secs); "$y-${two(m)}-${two(d)}" }
+/// Names a snapshot. Seconds keep two in one minute apart.
+pub fn stamp(now: u32) -> str {
+    let s = now.to_u64()
+    "${date_text(s)}_${two(s / 3600 % 24)}${two(s / 60 % 60)}${two(s % 60)}"
+}

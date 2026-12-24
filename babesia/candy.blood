@@ -1,0 +1,109 @@
+/// Sweets: the flavours and the marks that `native/candy.wgsl.inc` turns into candy.
+namespace babesia
+
+extern service Sweets { fn ready() -> u32 = "babesia_candy_ready"; }
+
+pub const CANDY: u32 = 1
+pub const HOT: u32 = 1
+pub const PICKED: u32 = 2
+pub const TRAY: u32 = 4
+pub const SPILL: u32 = 8
+pub const FREE: u32 = 16
+pub const FLAT: u32 = 32
+/// The material of a sweet on a tilted plate.
+priv const SLAB: u32 = 2
+/// How far the light of a sweet reaches around it. The same as `SPILL_REACH` in the shader.
+priv const REACH: f32 = 16.0
+
+pub const LEMON: u32 = 0xffdc4a
+pub const TANGERINE: u32 = 0xff9d3f
+pub const BUBBLEGUM: u32 = 0xff86cf
+pub const GRAPE: u32 = 0xb288ff
+pub const RASPBERRY: u32 = 0x4db0ff
+pub const MINT: u32 = 0x4fe0bd
+pub const LIME: u32 = 0x9ee04f
+pub const LILAC: u32 = 0xd9a6ff
+/// Liquorice, for controls that are off.
+pub const DARK: u32 = 0x43366b
+/// In the order of the rainbow, without red. Neighbours mix into another clean colour, while
+/// flavours further apart would mix into mud.
+priv const FLAVOURS: [u32; 8] = [TANGERINE, LEMON, LIME, MINT, RASPBERRY, GRAPE, LILAC, BUBBLEGUM]
+
+priv fn hash(name: str) -> u64 {
+    let h: u64 = 7
+    for i in 0..name.len() { h = (h * 31 + name.byte(i).to_u64()) % 1_000_003 }
+    h
+}
+
+/// The same name tastes the same everywhere, unless a larger neighbour in `taken` has the flavour.
+pub fn flavour(name: str, taken: u32) -> u64 {
+    let first = hash(name) % 8
+    // Steps of 3 reach every flavour and land far from the one that is taken.
+    for k in 0..8u64 { let i = (first + 3 * k) % 8; if (taken >> i.to_u32()) & 1 == 0 { return i } }
+    first
+}
+
+/// A sweet inside a section: up to one flavour to either side of the section's own.
+pub fn mixed(base: u64, name: str) -> ui.Color {
+    let at = std.num.clamp(base.to_f32() + (hash(name) % 200).to_f32() / 100.0 - 1.0, 0.0, 6.999)
+    let i = at.to_u64()
+    blend(taste(i), taste(i + 1), at - i.to_f32())
+}
+
+pub fn Kind.flavour(k: Kind) -> u32 { FLAVOURS[k.ix() % 8] }
+
+pub fn taste(i: u64) -> ui.Color { ui.Color.from_rgb(FLAVOURS[i % 8], 1.0) }
+
+pub fn blend(a: ui.Color, b: ui.Color, k: f32) -> ui.Color {
+    ui.Color { r: a.r + (b.r - a.r) * k, g: a.g + (b.g - a.g) * k, b: a.b + (b.b - a.b) * k, a: 1.0 }
+}
+
+/// Packs one sweet into the few numbers that reach the shader.
+pub fn sweet(at: ui.Rect, c: ui.Color, alpha: f32, radius: f32, bits: u32, lamp: Lamp) -> ui.PaintRect {
+    ui.PaintRect {
+        at, material: CANDY, radius, border_w: 1.0 + 8.0 * lamp.on
+        fill: ui.Color { a: std.num.clamp(alpha, 0.0, 1.0), ..c }
+        border_color: ui.Color { r: lamp.x, g: lamp.y, b: bits.to_f32(), a: 1.0 }
+    }
+}
+
+pub fn spill(at: ui.Rect, c: ui.Color, alpha: f32, lamp: Lamp) -> ui.PaintRect {
+    sweet(ui.Rect.new(at.x - REACH, at.y - REACH, at.w + 2.0 * REACH, at.h + 2.0 * REACH), c, alpha, 0.0, SPILL, lamp)
+}
+
+@derive(Copy, Eq) pub enum Facet { Face, Tray, Side(f32) }
+
+/// One visible part of a sweet on a tilted plate: `w` by `h` points before the tilt, with the
+/// centre of its face at `x`, `y`. The side hangs below the face.
+pub fn slab(x: f32, y: f32, w: f32, h: f32, skew: f32, slope: f32, part: Facet, c: ui.Color, alpha: f32, picked: bool, lamp: Lamp) -> ui.PaintRect {
+    let bw = w + h * skew.abs()
+    let bh = h + w * slope.abs()
+    let on = std.num.clamp(lamp.on, 0.0, 1.0)
+    let (code, below) = match part {
+        .Face => (std.f32.floor(on * 255.0), 0.0f32)
+        .Tray => (512.0 + std.f32.floor(on * 255.0), 0.0f32)
+        .Side(height) => {
+            let steps = std.f32.floor(std.num.clamp(height, 0.0, 15.0) * 4.0)
+            (1024.0 + steps * 8.0 + std.f32.floor(on * 7.0), steps * 0.25)
+        }
+    }
+    ui.PaintRect {
+        at: ui.Rect.new(x - bw * 0.5, y - bh * 0.5, bw, bh + below), material: SLAB
+        border_w: 1.0 + std.num.max(lamp.x, 0.0), radius: 1.0 + std.num.max(lamp.y, 0.0)
+        fill: ui.Color { a: std.num.clamp(alpha, 0.0, 1.0), ..c }
+        border_color: ui.Color { r: skew, g: slope, b: if picked { -code } else { code }, a: 1.0 }
+    }
+}
+
+/// Fredoka, a round face for the name and the large numbers.
+pub const ROUND: u8 = ui.FACE_USER
+
+/// Loads the font. It lies beside the program, or in `share` of a checkout.
+pub fn dress(mut sh: ui.Window) -> bool needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Process, Sweets } {
+    let exe = std.sys.Process.self_path() ?? ""
+    let prefix = std.path.parent(std.path.parent(exe) ?? "") ?? ""
+    for path in ["$prefix/share/babesia/Fredoka.ttf", "${std.path.parent(exe) ?? ""}/share/Fredoka.ttf", "${std.sys.Env.var("PWD") ?? ""}/share/Fredoka.ttf"] {
+        if std.sys.Fs.exists(path) ?? false { let _ = sh.font(ROUND, path, 2); break }
+    }
+    Sweets.ready() == 1
+}

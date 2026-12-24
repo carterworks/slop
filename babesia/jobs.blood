@@ -1,0 +1,136 @@
+/// Everything that waits for another program, away from the window's thread.
+namespace babesia
+
+pub enum Job {
+    /// Handled by the window's loop: read the disk again, or read another folder.
+    Scan
+    Check { node: u32, path: str, online: bool }
+    Trash { node: u32, path: str, identity: FolderId }
+    Reveal { path: str }
+    Pools
+    Snapshots { set: str }
+    /// What destroying these would free.
+    Weigh { set: str, names: Vec<str> }
+    Run { action: Action, password: str }
+    Compare { set: str, name: str, password: str }
+    Versions { set: str, at: str, rest: str }
+    Restore { from: str, to: str }
+}
+
+pub enum Done {
+    Checked { node: u32, review: Review }
+    Trashed { node: u32, problem: str }
+    Pools { zfs: Zfs, problem: str }
+    Snapshots { set: str, snaps: Snaps }
+    Weighed { set: str, names: Vec<str>, bytes: Option<u64>, problem: str }
+    Ran { action: Action, outcome: Outcome }
+    Compared { set: str, name: str, outcome: Outcome }
+    Versions { path: str, list: Vec<Version> }
+    Restored { problem: str, to: str }
+}
+
+/// A different state of one file or folder in a snapshot.
+pub struct Version { snap: str, path: str, bytes: u64, changed: u64, dir: bool }
+
+/// Entering a snapshot mounts it, so only the newest few dozen are opened.
+priv const VERSIONS: str = r#"
+cd "$2/.zfs/snapshot" 2>/dev/null || exit 0
+zfs list -H -d 1 -t snapshot -S createtxg -o name "$1" | head -n 40 | while IFS= read -r s; do
+  s=${s#*@}
+  [ -e "$s/$3" ] && stat -c "%F	%s	%Y	$s" -- "$s/$3"
+done
+true
+"#
+
+/// Not a plain pipe into `head`, which would hide that `zfs diff` failed.
+priv const COMPARE: str = r#"out=$(zfs diff -FH "$1@$2" "$1") || exit 1; printf '%s\n' "$out" | head -n 4000"#
+
+pub fn parse_versions(text: str, at: str, rest: str) -> Vec<Version> {
+    let out: Vec<Version> = []
+    for line in text.lines() {
+        let f = line.split("\t")
+        if f.len() != 4 { continue }
+        let (bytes, changed) = (number(f[1]), number(f[2]))
+        if !out.is_empty() && out[out.len() - 1].bytes == bytes && out[out.len() - 1].changed == changed { continue }
+        out.push(Version { snap: f[3].clone(), path: "$at/.zfs/snapshot/${f[3]}/$rest", bytes, changed, dir: f[0] == "directory" })
+    }
+    out
+}
+
+pub fn work_off(h: Host, jobs: std.sync.Channel<Job>, results: std.sync.Channel<Done>) needs { std.sys.Process, std.sys.Fs, std.os.Libc } {
+    loop {
+        let job = try { jobs.recv()? } catch { std.sync.ChannelClosed {} => return }
+        if do_job(h, move job) is .Some(done) { let _ = results.try_send(move done) }
+        continue()
+    }
+}
+
+pub fn do_job(h: Host, move job: Job) -> Option<Done> needs { std.sys.Process, std.sys.Fs, std.os.Libc } {
+    match move job {
+        .Scan => .None
+        .Check { node, path, online } => .Some(.Checked { node, review: review_tree(path, online) })
+        .Trash { node, path, identity } => {
+            let problem = if h.remote() { "Babesia only moves files to the Trash on this machine." }
+                else if !same_folder(path, identity) { "The folder changed. Rescan before you clean up." }
+                else { trash_path(path) }
+            .Some(.Trashed { node, problem })
+        }
+        .Reveal { path } => { if !h.remote() { reveal_path(path) }; .None }
+        .Pools => {
+            let ran = h.run(script(READ_ZFS, []))
+            .Some(.Pools { zfs: if ran.ok { parse_zfs(ran.out) } else { Zfs {} }, problem: ran.problem.clone() })
+        }
+        .Snapshots { set } => {
+            let ran = h.run(list_snaps(set))
+            .Some(.Snapshots { set, snaps: Snaps { list: parse_snaps(ran.out), problem: ran.problem.clone() } })
+        }
+        .Weigh { set, names } => {
+            let ran = h.run(dry_run(set, names))
+            .Some(.Weighed { set, names, bytes: if ran.ok { parse_reclaim(ran.out) } else { .None }, problem: ran.problem.clone() })
+        }
+        .Run { action, password } => {
+            let outcome = h.change(action.argv(), password)
+            .Some(.Ran { action, outcome })
+        }
+        .Compare { set, name, password } => {
+            let outcome = h.change(script(COMPARE, [set.clone(), name.clone()]), password)
+            .Some(.Compared { set, name, outcome })
+        }
+        .Versions { set, at, rest } => {
+            let ran = h.run(script(VERSIONS, [set, at.clone(), rest.clone()]))
+            .Some(.Versions { path: "$at/$rest", list: parse_versions(ran.out, at, rest) })
+        }
+        .Restore { from, to } => {
+            // Never over something that exists. A copy beside the original can be compared first.
+            let ran = h.run(script("[ ! -e \"$2\" ] || { echo 'A restored copy is already there' >&2; exit 1; }; cp -a --reflink=auto -- \"$1\" \"$2\"", [from, to.clone()]))
+            .Some(.Restored { problem: ran.problem.clone(), to })
+        }
+    }
+}
+
+/// Compare the final path without following a replacement symlink. A pathname
+/// can still change between this check and the external Trash command.
+fn same_folder(path: str, identity: FolderId) -> bool needs { std.os.Libc } {
+    if identity.device == 0 || identity.ino == 0 { return false }
+    let st = std.sys.zero_stat()
+    if std.os.lstat_code(path, mut st) != 0 || (std.sys.stat_mode(st) & 0xF000) != 0x4000 { return false }
+    let modified = std.sys.stat_mtime(st)
+    std.sys.stat_dev(st) == identity.device && std.sys.stat_ino(st) == identity.ino &&
+        modified.sec == identity.seconds.to_i64() && modified.nsec == identity.nanos.to_i64()
+}
+
+fn trash_path(path: str) -> str needs { std.sys.Process } {
+    // Disk.path uses display names. A replacement character may stand for an invalid UTF-8
+    // byte, so the path could name a different file that must not be moved to the trash.
+    if !path.starts_with("/") || path.contains("�") { return "Cannot safely move this path to Trash" }
+    Host {}.run(["gio", "trash", "--", path.clone()]).problem.clone()
+}
+
+fn reveal_path(path: str) needs { std.sys.Process } {
+    // xdg-open cannot select the item. Open only its containing directory, not the item
+    // itself. Keep a trailing slash so a non-directory cannot be opened as a file.
+    let parent = std.path.parent(path) ?? "/"
+    if !path.starts_with("/") || parent.contains("�") { return }
+    let dir = if parent.ends_with("/") { parent.clone() } else { "$parent/" }
+    let _ = Host {}.run(["xdg-open", dir])
+}

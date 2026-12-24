@@ -1,0 +1,394 @@
+/// The tree of a disk with its bloat marked, complete or still growing.
+namespace babesia
+
+@derive(Copy) pub struct FolderId { device: u64 = 0, ino: u64 = 0, seconds: u32 = 0, nanos: u32 = 0 }
+
+@derive(Copy) pub struct Node {
+    /// Bytes in and below the node.
+    bytes: u64 = 0
+    /// The same before compression, with holes counted.
+    logical: u64 = 0
+    /// How much of `bytes` is bloat that matches the filter.
+    bloat: u64 = 0
+    parent: u32 = 0
+    first: u32 = NONE
+    next: u32 = NONE
+    name_at: u32 = 0
+    newest: u32 = 0
+    name_len: u16 = 0
+    marks: u16 = 0
+    role: u8 = UNSEEN
+    dir: bool = false
+    incomplete: bool = false
+}
+
+// What a node is to the bloat rules.
+priv const UNSEEN: u8 = 0
+priv const PROJECT: u8 = 1
+priv const SYSTEM: u8 = 2
+priv const BLOAT: u8 = 3
+priv const INSIDE: u8 = 4
+
+/// One folder that can go.
+@derive(Copy) pub struct Item {
+    identity: FolderId = FolderId {}
+    node: u32
+    kind: Kind
+    /// Unix seconds of the last change to the project around it, or to the folder itself if that is later.
+    touched: u32 = 0
+    gone: bool = false
+    matched: bool = false
+}
+
+@derive(Copy) pub struct Sum { bytes: u64 = 0, count: u64 = 0 }
+
+pub struct Disk {
+    /// The folder that was read and the path to show for it.
+    root: str
+    nodes: Vec<Node>
+    names: std.bytes.Bytes
+    /// Largest first once the disk is complete.
+    items: Vec<Item> = []
+    trees: Vec<u32> = []
+    worktrees: bool = false
+    /// The item that is a node or holds it, by node, for bloat only.
+    owner: std.Map<u32, u32> = std.Map.new()
+    /// Folders that arrived before their parent.
+    /// Folders that arrived before their parent, by ID, and the batches they lie in.
+    priv waiting: std.Map<u32, Late> = std.Map.new()
+    priv late: Vec<LateBatch> = []
+    priv woken: Vec<Late> = []
+    counted: std.Set<u64> = std.Set.new()
+    sums: [Sum; 16] = [Sum {}; 16]
+    files: u64 = 0
+    denied: u64 = 0
+    now: u32
+}
+
+pub fn Disk.new(root: str, now: u32) -> Disk {
+    let d = Disk { root: root.clone(), nodes: [Node { dir: true }], names: std.bytes.Bytes.new(), now }
+    let project = !root.contains("/.") || root.contains("/.zfs/snapshot/")
+    d.nodes[0].role = if project { PROJECT } else { SYSTEM }
+    d
+}
+
+/// Adds one batch to the tree and to every total above it.
+@derive(Copy) priv struct Late { batch: u64, listed: Listed }
+priv struct LateBatch { batch: Batch, left: u64 }
+
+pub fn Disk.merge(mut d: Disk, move b: Batch) {
+    let left: u64 = 0
+    for l in b.listed {
+        if d.add_folder(b, l) { d.wake(b, l) }
+        else { let _ = d.waiting.insert(l.id, Late { batch: d.late.len(), listed: l }); left += 1 }
+    }
+    if left > 0 { d.late.push(LateBatch { batch: move b, left }) }
+    loop {
+        let next = try { d.woken.pop()? } catch { NotFound {} => return }
+        let from = std.mem.replace(mut d.late[next.batch].batch, Batch.new())
+        let _ = d.add_folder(from, next.listed)
+        d.wake(from, next.listed)
+        d.late[next.batch].left -= 1
+        if d.late[next.batch].left > 0 { d.late[next.batch].batch = move from }
+        continue()
+    }
+}
+
+/// A folder can arrive before its parent. The parent then finds it here.
+priv fn Disk.wake(mut d: Disk, b: Batch, parent: Listed) {
+    if d.waiting.len() == 0 { return }
+    for k in parent.kids_at.to_u64()..parent.kids_end.to_u64() {
+        if !b.kids[k].dir { continue }
+        if d.waiting.remove(b.kids[k].id) is .Some(late) { d.woken.push(late) }
+    }
+}
+
+/// False when the folder's parent has not arrived yet.
+priv fn Disk.add_folder(mut d: Disk, b: Batch, l: Listed) -> bool {
+    let i = l.id.to_u64()
+    if i >= d.nodes.len() || d.nodes[i].role == UNSEEN { return false }
+    d.nodes[i].marks = l.marks
+    if (l.marks & BARE) == BARE { d.nodes[i].marks = l.marks | GIT }
+    if (l.marks & LINKED) != 0 { d.trees.push(l.id) }
+    d.nodes[i].newest = std.num.max(d.nodes[i].newest, l.newest)
+    d.files += l.files.to_u64()
+    if l.denied || l.skipped {
+        // Parents have already arrived. Keep unrelated siblings eligible.
+        let at = i
+        while !d.nodes[at].incomplete {
+            d.nodes[at].incomplete = true
+            if at == 0 { break }
+            at = d.nodes[at].parent.to_u64()
+        }
+    }
+    if l.denied { d.denied += 1 }
+    if i != 0 { d.judge(l.id, l.identity) }
+    let role = d.nodes[i].role
+    let inside = role == BLOAT || role == INSIDE
+    let sum = l.loose
+    let logical = l.loose_logical
+    for k in l.kids_at.to_u64()..l.kids_end.to_u64() {
+        let kid = b.kids[k]
+        let at = d.names.len().to_u32()
+        d.names.push_bytes(b.names.view_range(kid.name_at.to_u64(), kid.name_at.to_u64() + kid.name_len.to_u64()))
+        let c = kid.id.to_u64()
+        while d.nodes.len() <= c { d.nodes.push(Node {}) }
+        d.nodes[c] = Node {
+            bytes: kid.bytes, logical: kid.logical, bloat: if inside { kid.bytes } else { 0 }, parent: l.id, next: d.nodes[i].first
+            name_at: at, name_len: kid.name_len, newest: kid.newest, dir: kid.dir, role: if inside { INSIDE } else { role }
+        }
+        d.nodes[i].first = kid.id
+        sum += kid.bytes
+        logical += kid.logical
+    }
+    d.add_bytes(l.id, sum, logical)
+    for k in l.links_at.to_u64()..l.links_end.to_u64() {
+        let same_file = b.links[k]
+        if d.counted.insert(same_file.shared) { d.add_bytes(same_file.id, same_file.bytes, same_file.logical) }
+    }
+    true
+}
+
+/// Decides what a folder is, now that the names in it are known.
+priv fn Disk.judge(mut d: Disk, node: u32, identity: FolderId) {
+    let i = node.to_u64()
+    if d.nodes[i].role == INSIDE { return }
+    // Git metadata is never a project directory to clean inside.
+    if (d.nodes[i].marks & BARE) == BARE { d.nodes[i].role = SYSTEM; return }
+    // A real checkout may itself be named target, .next, or node_modules.
+    if (d.nodes[i].marks & GIT) != 0 { d.nodes[i].role = PROJECT; return }
+    let p = d.nodes[i].parent
+    let project = d.nodes[p.to_u64()].role == PROJECT
+    let name = d.name(node)
+    let grand = if p == 0 { "" } else { d.name(d.nodes[p.to_u64()].parent) }
+    if classify(name, d.name(p), grand, d.nodes[i].marks, d.nodes[p.to_u64()].marks, project) is .Some(kind) {
+        d.nodes[i].role = BLOAT
+        d.owner.insert(node, d.items.len().to_u32())
+        d.items.push(Item { node, kind, identity })
+        d.sums[kind.ix()].count += 1
+    } else { d.nodes[i].role = if holds_projects(name, d.nodes[i].marks, project) { PROJECT } else { SYSTEM } }
+}
+
+/// Counts bytes for a node and everything around it.
+priv fn Disk.add_bytes(mut d: Disk, node: u32, bytes: u64, logical: u64) {
+    if bytes == 0 && logical == 0 { return }
+    let i = node.to_u64()
+    let bad = d.nodes[i].role == BLOAT || d.nodes[i].role == INSIDE
+    loop {
+        d.nodes[i].bytes += bytes
+        d.nodes[i].logical += logical
+        if bad {
+            d.nodes[i].bloat += bytes
+            if d.nodes[i].role == BLOAT {
+                let k = d.items[(d.owner.get(i.to_u32()) ?? 0).to_u64()].kind.ix()
+                d.sums[k].bytes += bytes
+            }
+        }
+        if i == 0 { break }
+        i = d.nodes[i].parent.to_u64()
+        continue()
+    }
+}
+
+/// Finishes a disk that will not grow any more: the age of every item, and the order of the list.
+pub fn Disk.finish(mut d: Disk) {
+    d.late = []
+    d.waiting = std.Map.new()
+    d.counted = std.Set.new()
+    // A parent always comes before its children, so one pass in reverse goes up the tree.
+    // Bloat does not count for the project around it.
+    let n = d.nodes.len()
+    for k in 1..n {
+        let i = n - k
+        if d.nodes[i].role == BLOAT || d.nodes[i].role == UNSEEN { continue }
+        let p = d.nodes[i].parent.to_u64()
+        // Propagate checkout markers only inside the enclosing cache.
+        if (d.nodes[p].role == INSIDE || d.nodes[p].role == BLOAT) && (d.nodes[i].marks & GIT) != 0 {
+            d.nodes[p].marks = d.nodes[p].marks | GIT
+        }
+        d.nodes[p].newest = std.num.max(d.nodes[p].newest, d.nodes[i].newest)
+    }
+    // Protect both ordinary checkouts and linked worktrees inside caches.
+    let candidates = std.mem.replace(mut d.items, [])
+    for item in candidates {
+        if (d.nodes[item.node.to_u64()].marks & GIT) == 0 { d.items.push(item) }
+    }
+    for node in d.trees { d.items.push(Item { node, kind: .Tree }) }
+    for it in mut d.items {
+        let own = d.nodes[it.node.to_u64()]
+        it.touched = if it.kind.in_project() { std.num.max(own.newest, d.nodes[own.parent.to_u64()].newest) } else { own.newest }
+    }
+    if d.nodes[0].incomplete {
+        let scanned = std.mem.replace(mut d.items, [])
+        for item in scanned {
+            if !item.kind.drains() || !d.nodes[item.node.to_u64()].incomplete { d.items.push(item) }
+        }
+    }
+    d.sort()
+    // The scan also marked descendants inside a cache. Only its root
+    // and ancestors participate in subsequent filter updates.
+    for n in mut d.nodes { n.bloat = 0 }
+    d.measure(Filters {}, 0)
+}
+
+/// Puts the largest item first.
+pub fn Disk.sort(mut d: Disk) {
+    let items = std.mem.replace(mut d.items, [])
+    let nodes: view Vec<Node> = d.nodes
+    items.sort_by { (a: Item, b: Item) -> Ordering => nodes[b.node.to_u64()].bytes.cmp(nodes[a.node.to_u64()].bytes) }
+    d.items = move items
+    d.owner = std.Map.new()
+    for ix in 0..d.items.len() { d.owner.insert(d.items[ix].node, ix.to_u32()) }
+}
+
+pub fn Item.age_days(it: Item, now: u32) -> u64 { now.saturating_sub(it.touched).to_u64() / 86400 }
+
+pub const MIN_BYTES: [u64; 5] = [0, 10_000_000, 100_000_000, 1_000_000_000, 5_000_000_000]
+
+pub struct Filters {
+    age: u64 = 0
+    size: u64 = 0
+    categories: u32 = 0
+    query: str = ""
+    trees: bool = false
+}
+
+fn Filters.active(f: Filters) -> bool { f.trees || f.age != 0 || f.size != 0 || f.categories != 0 || f.query != "" }
+
+fn Kind.bit(k: Kind) -> u32 { 1u32 << k.ix().to_u32() }
+fn Filters.selected(f: Filters, k: Kind) -> bool { (f.categories & k.bit()) != 0 }
+
+fn Disk.under(d: Disk, node: u32, scope: u32) -> bool {
+    if scope == 0 { return true }
+    let at = node
+    while at != 0 && at != scope { at = d.parent(at) }
+    at == scope
+}
+
+/// Only revisit the paths of known candidates. A search keystroke must
+/// not walk millions of nodes. Category totals ignore the category mask
+/// so users can add another category even after selecting the first.
+pub fn Disk.measure(mut d: Disk, f: Filters, scope: u32) {
+    for it in d.items {
+        let i = it.node.to_u64()
+        while d.nodes[i].bloat > 0 {
+            d.nodes[i].bloat = 0
+            if i == 0 { break }
+            i = d.nodes[i].parent.to_u64()
+        }
+    }
+    d.worktrees = f.trees
+    let terms = std.text.lower(f.query.trim()).split(" ")
+    d.sums = [Sum {}; 16]
+    for ix in 0..d.items.len() {
+        let it = d.items[ix]
+        d.items[ix].matched = false
+        let bytes = d.bytes(it.node)
+        if (it.kind == .Tree) != f.trees || it.gone || bytes == 0 || bytes < MIN_BYTES[f.size] || it.age_days(d.now) < AGES[f.age] { continue }
+        if !d.under(it.node, scope) { continue }
+        if f.query != "" {
+            let path = std.text.lower("${d.below(it.node)} ${it.kind.label()}")
+            let ok = for term in terms { if term != "" && !path.contains(term) { break false } } else { true }
+            if !ok { continue }
+        }
+        // The size order puts a containing worktree ahead of its children.
+        if f.trees && d.covered(it.node) { continue }
+        d.sums[it.kind.ix()].bytes += bytes
+        d.sums[it.kind.ix()].count += 1
+        if f.categories != 0 && !f.selected(it.kind) { continue }
+        d.items[ix].matched = true
+        let i = it.node.to_u64()
+        loop {
+            d.nodes[i].bloat += bytes
+            if i == 0 { break }
+            i = d.nodes[i].parent.to_u64()
+            continue()
+        }
+    }
+}
+
+fn Disk.covered(d: Disk, node: u32) -> bool {
+    let at = node
+    while at != 0 {
+        at = d.parent(at)
+        if (d.nodes[at.to_u64()].marks & LINKED) != 0 && d.bloat(at) == d.bytes(at) { return true }
+    }
+    false
+}
+
+/// Takes a folder that went to the Trash out of every total.
+pub fn Disk.remove(mut d: Disk, node: u32) {
+    let bytes = d.bytes(node)
+    let i = node.to_u64()
+    let logical = d.nodes[i].logical
+    loop {
+        d.nodes[i].bytes = d.nodes[i].bytes.saturating_sub(bytes)
+        d.nodes[i].logical = d.nodes[i].logical.saturating_sub(logical)
+        if i == 0 { break }
+        i = d.nodes[i].parent.to_u64()
+        continue()
+    }
+    if d.item_at(node) is .Some(ix) { d.items[ix].gone = true }
+}
+
+pub fn Disk.item_at(d: Disk, node: u32) -> Option<u64> {
+    let index = d.owner.get(node) ?? NONE
+    if index == NONE { return .None }
+    let ix = index.to_u64()
+    if d.worktrees && !d.items[ix].matched || (d.items[ix].kind == .Tree) != d.worktrees || d.items[ix].gone { .None } else { .Some(ix) }
+}
+
+pub fn Disk.name(d: Disk, node: u32) -> str {
+    if node == 0 { return if d.root.ends_with("/") { d.root.clone() } else { last_part(d.root) } }
+    let n = d.nodes[node.to_u64()]
+    std.text.from_utf8_lossy(d.names.view_range(n.name_at.to_u64(), n.name_at.to_u64() + n.name_len.to_u64()))
+}
+
+fn last_part(path: str) -> str {
+    let parts = path.split("/")
+    if parts.is_empty() { "" } else { parts[parts.len() - 1].clone() }
+}
+
+pub fn Disk.path(d: Disk, node: u32) -> str {
+    if node == 0 { return d.root.clone() }
+    let below = d.below(node)
+    if d.root.ends_with("/") { "${d.root}${below[1..below.len()]}" } else { "${d.root}$below" }
+}
+
+/// The path of `node` below the root, with its leading slash.
+pub fn Disk.below(d: Disk, node: u32) -> str {
+    let out = ""
+    let at = node
+    while at != 0 { out = "/${d.name(at)}$out"; at = d.parent(at) }
+    out
+}
+
+pub fn Disk.bytes(d: Disk, node: u32) -> u64 { d.nodes[node.to_u64()].bytes }
+pub fn Disk.bloat(d: Disk, node: u32) -> u64 { d.nodes[node.to_u64()].bloat }
+pub fn Disk.parent(d: Disk, node: u32) -> u32 { d.nodes[node.to_u64()].parent }
+pub fn Disk.is_dir(d: Disk, node: u32) -> bool { d.nodes[node.to_u64()].dir }
+
+/// Adds a node by hand, for trees that no scan made.
+pub fn Disk.add(mut d: Disk, parent: u32, name: str, dir: bool, bytes: u64) -> u32 {
+    let node = d.nodes.len().to_u32()
+    let name_at = d.names.len().to_u32()
+    d.names.push_str(name)
+    d.nodes.push(Node { parent, next: d.nodes[parent.to_u64()].first, name_at, name_len: name.len().to_u16(), dir, role: SYSTEM })
+    d.nodes[parent.to_u64()].first = node
+    d.add_bytes(node, bytes, bytes)
+    node
+}
+
+/// The node for `path`, as far down as the tree goes.
+pub fn Disk.find(d: Disk, path: str) -> u32 {
+    let at: u32 = 0
+    let rest = if d.root.ends_with("/") { path[d.root.len()..path.len()].clone() } else { path[std.num.min(d.root.len() + 1, path.len())..path.len()].clone() }
+    for part in rest.split("/") {
+        if part == "" { continue }
+        let c = d.nodes[at.to_u64()].first
+        while c != NONE && d.name(c) != part { c = d.nodes[c.to_u64()].next }
+        if c == NONE { return at }
+        at = c
+    }
+    at
+}

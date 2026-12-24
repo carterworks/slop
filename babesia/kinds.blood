@@ -1,0 +1,129 @@
+/// What counts as bloat: folders that a tool can build or download again.
+namespace babesia
+
+@derive(Copy, Eq) pub enum Kind { Node, Rust, Web, Python, Go, Java, Flutter, Cpp, Terraform, Blood, Packages, Shaders, Models, Caches, Trash, Tree }
+
+pub const KIND_COUNT: u64 = 16
+pub const KINDS: [Kind; 16] = [.Node, .Rust, .Web, .Python, .Go, .Java, .Flutter, .Cpp, .Terraform, .Blood, .Packages, .Shaders, .Models, .Caches, .Trash, .Tree]
+
+pub fn Kind.ix(k: Kind) -> u64 {
+    for i in 0..KINDS.len { if KINDS[i] == k { return i } }
+    0
+}
+
+pub fn Kind.label(k: Kind) -> str {
+    match k {
+        .Node => "node_modules", .Rust => "Rust builds", .Web => "Web builds", .Python => "Python envs"
+        .Go => "Go caches", .Java => "Java builds", .Flutter => "Flutter builds", .Cpp => "CMake builds"
+        .Terraform => "Terraform", .Blood => "Blood builds", .Packages => "Package downloads", .Shaders => "Shader caches", .Models => "AI models"
+        .Caches => "App caches", .Trash => "Trash", .Tree => "Git worktrees"
+    }
+}
+
+/// What brings the folder back, as the end of a sentence.
+pub fn Kind.remedy(k: Kind) -> str {
+    match k {
+        .Node => "Comes back with npm install", .Rust => "Comes back with cargo build", .Web => "Comes back with the next build"
+        .Python => "Comes back with a new venv", .Go => "Comes back with go build", .Java => "Comes back with the next build"
+        .Flutter => "Comes back with flutter build", .Cpp => "Comes back with cmake", .Terraform => "Comes back with terraform init"
+        .Blood => "Comes back with blood build", .Packages => "Comes back with the next install", .Shaders => "The game compiles them again"
+        .Models => "Comes back with a new download", .Caches => "The app makes it again", .Trash => "Empty the Trash to free the space", .Tree => "Check local changes and the pull request"
+    }
+}
+
+/// Whether the project around the folder says when it was last used.
+pub fn Kind.in_project(k: Kind) -> bool {
+    match k { .Node | .Rust | .Web | .Python | .Java | .Flutter | .Cpp | .Terraform | .Blood => true, .Go | .Packages | .Shaders | .Models | .Caches | .Trash | .Tree => false }
+}
+
+/// Whether Babesia can move the folder to the Trash. The Trash itself can only be emptied.
+pub fn Kind.drains(k: Kind) -> bool { k != .Trash && k != .Tree }
+
+// Files and folders that say what the folder around them is.
+priv const GIT: u16 = 1
+priv const CARGO: u16 = 2
+priv const PACKAGE: u16 = 4
+priv const VENV: u16 = 8
+priv const CACHE_TAG: u16 = 16
+priv const PUBSPEC: u16 = 32
+priv const GRADLE: u16 = 64
+priv const MAVEN: u16 = 128
+priv const PODFILE: u16 = 256
+priv const CMAKE_CACHE: u16 = 512
+
+// Bare repositories have no .git child. Require the three markers together.
+priv const GIT_HEAD: u16 = 2048
+priv const GIT_REFS: u16 = 4096
+priv const GIT_OBJECTS: u16 = 8192
+priv const BARE: u16 = GIT_HEAD | GIT_REFS | GIT_OBJECTS
+priv const CARGO_NON_FILE: u16 = 16384 // Keep the CMake exclusion for non-file Cargo.toml entries.
+
+priv fn mark_of(name: [u8], regular: bool) -> u16 {
+    // Runs once per file on the disk, so the length sorts most of them out.
+    match name.len {
+        4 => if ascii_name(name, ".git") { GIT } else if same(name, "HEAD") { GIT_HEAD } else if same(name, "refs") { GIT_REFS } else { 0 }
+        7 => if same(name, "objects") { GIT_OBJECTS } else if same(name, "pom.xml") { MAVEN } else if same(name, "Podfile") { PODFILE } else { 0 }
+        10 => if same(name, "Cargo.toml") { if regular { CARGO } else { CARGO_NON_FILE } } else if same(name, "pyvenv.cfg") { VENV } else { 0 }
+        12 => if same(name, "package.json") { PACKAGE } else if same(name, "pubspec.yaml") { PUBSPEC } else if same(name, "CACHEDIR.TAG") { CACHE_TAG } else if same(name, "build.gradle") { GRADLE } else { 0 }
+        14 => if same(name, "CMakeCache.txt") { CMAKE_CACHE } else { 0 }
+        16 => if same(name, "build.gradle.kts") { GRADLE } else { 0 }
+        _ => 0
+    }
+}
+
+/// Protect mixed-case .git names on case-insensitive volumes.
+priv fn ascii_name(raw: [u8], lower: str) -> bool {
+    if raw.len != lower.len() { return false }
+    for i in 0..raw.len {
+        let c = raw[i]
+        let folded = if c >= 65 && c <= 90 { c + 32 } else { c }
+        if folded != lower.byte(i) { return false }
+    }
+    true
+}
+
+priv fn same(raw: [u8], want: str) -> bool {
+    if raw.len != want.len() { return false }
+    for i in 0..raw.len { if raw[i] != want.byte(i) { return false } }
+    true
+}
+
+/// The bloat rule for the folder `name` in `parent` in `grand`. `own` and `beside` are the markers
+/// in the folder and next to it. `project` is false inside hidden folders, where a `node_modules` belongs to an installed program and cannot be built again.
+pub fn classify(name: str, parent: str, grand: str, own: u16, beside: u16, project: bool) -> Option<Kind> {
+    if project {
+        if name == "node_modules" && (beside & PACKAGE) != 0 { return .Some(.Node) }
+        if name == "target" && ((beside & CARGO) != 0 || (own & CACHE_TAG) != 0) { return .Some(.Rust) }
+        if name == "build" && (beside & PUBSPEC) != 0 || name == ".dart_tool" { return .Some(.Flutter) }
+        if name == "build" && (beside & GRADLE) != 0 || name == "target" && (beside & MAVEN) != 0 || name == ".gradle" && (beside & (GIT | GRADLE)) != 0 { return .Some(.Java) }
+        if (own & CMAKE_CACHE) != 0 && (own & (GIT | PACKAGE | CARGO | CARGO_NON_FILE)) == 0 { return .Some(.Cpp) }
+        if name == ".next" || name == ".nuxt" || name == ".turbo" || name == ".svelte-kit" || name == ".parcel-cache" || name == ".angular" { return .Some(.Web) }
+        if (own & VENV) != 0 || name == "__pycache__" || name == ".mypy_cache" || name == ".pytest_cache" || name == ".ruff_cache" || name == ".tox" { return .Some(.Python) }
+        if name == ".terraform" { return .Some(.Terraform) }
+        if name == ".blood" { return .Some(.Blood) }
+    }
+    if name == "Trash" && parent == "share" && grand == ".local" || name.starts_with(".Trash-") { return .Some(.Trash) }
+    if name == "mod" && parent == "pkg" && grand == "go" { return .Some(.Go) }
+    if (name == "registry" || name == "git") && parent == ".cargo" { return .Some(.Packages) }
+    if name == "caches" && parent == ".gradle" || name == "repository" && parent == ".m2" { return .Some(.Java) }
+    if name == "_cacache" && parent == ".npm" || name == "store" && parent == "pnpm" || name == ".pnpm-store" || name == "cache" && parent == "install" && grand == ".bun" || name == ".pub-cache" { return .Some(.Packages) }
+    if name == "shadercache" && parent == "steamapps" || name == "mesa_shader_cache" || name == "nv" && parent == ".cache" { return .Some(.Shaders) }
+    if name == "models" && (parent == ".ollama" || parent == ".lmstudio") || name == "huggingface" && parent == ".cache" { return .Some(.Models) }
+    if name == "archives" && parent == "apt" || name == "pkg" && parent == "pacman" { return .Some(.Packages) }
+    if parent == ".cache" {
+        return if name == "go-build" { .Some(.Go) }
+            else if name == "pnpm" || name == "Yarn" || name == "pip" || name == "uv" || name == "node-gyp" || name == "ms-playwright" { .Some(.Packages) }
+            else { .Some(.Caches) }
+    }
+    if (own & CACHE_TAG) != 0 || name == "Code Cache" || name == "GPUCache" || name == "Cache_Data" || name == "CachedData" || name == "CacheStorage" { return .Some(.Caches) }
+    .None
+}
+
+/// Whether projects can live in the folder `name`, given the answer for its parent. A git checkout
+/// is always a project, so worktrees in hidden folders count. A `node_modules` that is not bloat
+/// itself has lost its project, so what is in it cannot be installed again.
+priv fn holds_projects(name: str, own: u16, parent: bool) -> bool {
+    if (own & GIT) != 0 { return true }
+    if !parent { return false }
+    !name.starts_with(".") && name != "extensions" && name != "node_modules"
+}

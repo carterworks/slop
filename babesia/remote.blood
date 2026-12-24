@@ -1,0 +1,198 @@
+/// Reads a disk over SSH with the `find` that is already there. TrueNAS and other appliances mount
+/// every writable place `noexec`, so sending a program of our own would not work.
+namespace babesia
+
+/// SSH servers allow ten sessions per connection by default. Leave some for the tools.
+priv const REMOTE_WORKERS: u64 = 6
+priv const REMOTE_BATCH: u64 = 24
+
+/// `find` prints folders before what is in them, so depth and name are enough to rebuild paths and
+/// each record stays short. `R` starts the next of the folders that were asked for, `x` marks a
+/// folder that this user cannot list, and `E` ends it all. GNU only: BusyBox has no `-printf`.
+/// The `/.` makes ZFS mount a snapshot first. Otherwise `find` would start on the empty folder
+/// under the mount and take the files in the snapshot for another disk.
+priv const FIND: str = r#"
+deep=$1; shift
+for p; do
+  printf 'R\0'
+  find -P "$p/." -xdev $deep -name .zfs -prune -o -type d \( ! -readable -o ! -executable \) -printf 'x' -o -true , -not -name .zfs -printf '%y %d %D %i %n %b %s %T@ %f\0' 2>/dev/null
+done
+printf 'E\0'
+"#
+
+priv struct Far { id: u32, path: str }
+
+/// The folders on the way from the root of a `find` to the current record. A folder is complete
+/// once a record at its own depth or above arrives.
+priv struct Level { me: Listed, path: str, kids: Vec<Kid>, links: Vec<Link>, names: std.bytes.Bytes, dev: u64 }
+
+pub struct Reader {
+    asked: Vec<Far>
+    next: u64 = 0
+    /// Folders at this depth are reported but not listed, and become work of their own.
+    limit: u64
+    levels: Vec<Level> = []
+    enter: std.Set<str>
+    out: Batch
+    more: Vec<Far> = []
+    rest: std.bytes.Bytes = std.bytes.Bytes.new()
+    /// False when the connection broke before the end.
+    ended: bool = false
+}
+
+pub fn Reader.new(move asked: Vec<Far>, limit: u64, enter: std.Set<str>) -> Reader {
+    let mine: std.Set<str> = std.Set.new()
+    for p in enter.items_view() { let _ = mine.insert(p.clone()) }
+    Reader { asked, limit, enter: move mine, out: Batch.new() }
+}
+
+/// Takes the next piece of output, which can end anywhere.
+pub fn Reader.feed(mut r: Reader, s: Scan, bytes: [u8]) {
+    let from: u64 = 0
+    for i in 0..bytes.len {
+        if bytes[i] != 0 { continue }
+        if r.rest.is_empty() { r.record(s, bytes[from..i]) }
+        else {
+            r.rest.push_bytes(bytes[from..i])
+            let whole = std.mem.replace(mut r.rest, std.bytes.Bytes.new())
+            r.record(s, whole.view_of())
+        }
+        from = i + 1
+    }
+    if from < bytes.len { r.rest.push_bytes(bytes[from..bytes.len]) }
+}
+
+priv fn Reader.record(mut r: Reader, s: Scan, raw: [u8]) {
+    if raw.len == 1 && raw[0] == 'R' { r.unwind(0); r.next += 1; return }
+    if raw.len == 1 && raw[0] == 'E' { r.unwind(0); r.ended = true; return }
+    if raw.len < 4 || r.next == 0 { return }
+    let closed = raw[0] == 'x'
+    let at: u64 = if closed { 1 } else { 0 }
+    let kind = raw[at]
+    let f: [u64; 7] = [0; 7]
+    let p = at + 2
+    for k in 0..7u64 {
+        // The time has a fraction, which only matters for the space after it.
+        while p < raw.len && raw[p] >= '0' && raw[p] <= '9' { f[k] = f[k].wrapping_mul(10).wrapping_add((raw[p] - '0').to_u64()); p += 1 }
+        while p < raw.len && raw[p] != ' ' { p += 1 }
+        p += 1
+    }
+    if p > raw.len { return }
+    let name = raw[p..raw.len]
+    let depth = f[0]
+    let e = Entry {
+        dir: kind == 'd', regular: kind == 'f', device: f[1], ino: f[2], links: std.num.min(f[3], 0xFFFF_FFFF).to_u32()
+        bytes: f[4] * 512, logical: f[5], modified: std.num.min(f[6], 0xFFFF_FFFF).to_u32()
+    }
+    if depth == 0 {
+        if r.next > r.asked.len() { return }
+        let far: view Far = r.asked[r.next - 1]
+        r.levels.push(Level { me: Listed { id: far.id, denied: closed || !e.dir }, path: far.path.clone(), kids: [], links: [], names: std.bytes.Bytes.new(), dev: e.device })
+        return
+    }
+    r.unwind(depth)
+    if r.levels.len() != depth { return }
+    let up = depth - 1
+    let mark = mark_of(name, e.regular)
+    r.levels[up].me.marks = r.levels[up].me.marks | mark
+    if !e.dir {
+        let part = Batch { listed: [], kids: std.mem.take(mut r.levels[up].kids), links: std.mem.take(mut r.levels[up].links), names: std.mem.replace(mut r.levels[up].names, std.bytes.Bytes.new()) }
+        let me = r.levels[up].me
+        s.count_file(e, name, mut part, mut me)
+        let Batch { kids, links, names, .. } = move part
+        r.levels[up].me = me
+        r.levels[up].kids = move kids
+        r.levels[up].links = move links
+        r.levels[up].names = move names
+        return
+    }
+    let text = std.text.from_utf8_lossy(name)
+    let dir = r.levels[up].path.clone()
+    let path = if dir.ends_with("/") { "$dir$text" } else { "$dir/$text" }
+    let mounted = e.device != r.levels[up].dev
+    if mounted && !r.enter.contains(path) { r.levels[up].me.skipped = true; return }
+    let id = s.new_id()
+    let name_at = r.levels[up].names.len().to_u32()
+    r.levels[up].names.push_bytes(name)
+    r.levels[up].kids.push(Kid { id, name_at, name_len: name.len.to_u16(), dir: true, bytes: 0, logical: 0, newest: 0 })
+    if closed { r.out.listed.push(Listed { id, denied: true }) }
+    else if mounted || depth == r.limit { r.more.push(Far { id, path }) }
+    else { r.levels.push(Level { me: Listed { id }, path, kids: [], links: [], names: std.bytes.Bytes.new(), dev: e.device }) }
+}
+
+/// Completes every folder at `depth` or below it.
+fn Reader.unwind(mut r: Reader, depth: u64) {
+    while r.levels.len() > depth {
+        let l = try { r.levels.pop()? } catch { NotFound {} => return }
+        let me = l.me
+        let base = r.out.names.len().to_u32()
+        me.kids_at = r.out.kids.len().to_u32()
+        me.links_at = r.out.links.len().to_u32()
+        for k in l.kids { r.out.kids.push(Kid { name_at: base + k.name_at, ..k }) }
+        for k in l.links { r.out.links.push(k) }
+        r.out.names.push_bytes(l.names.view_of())
+        me.kids_end = r.out.kids.len().to_u32()
+        me.links_end = r.out.links.len().to_u32()
+        r.out.listed.push(me)
+    }
+}
+
+/// First the top two levels in one go, then the folders below them on several sessions at once.
+fn Scan.run_remote(s: Scan, h: Host, root: str) needs { std.tasks.Tasks, std.sys.Process } {
+    let mounts = parse_mounts(h.run(["cat", "/proc/self/mountinfo"]).out)
+    let enter = crossings(mounts, root)
+    let jobs: std.sync.Channel<Far> = std.sync.Channel.unbounded()
+    defer (move jobs).release()
+    let first: Vec<Far> = [Far { id: 0, path: root.clone() }]
+    let more = s.find(h, move first, 2, enter)
+    s.open.store(more.len(), .Release)
+    if more.is_empty() { return }
+    for far in move more { let _ = jobs.send(move far) }
+    std.tasks.parallel_for(REMOTE_WORKERS, |_: u64| -> () { s.find_all(h, jobs, enter) })
+}
+
+priv fn Scan.find_all(s: Scan, h: Host, jobs: std.sync.Channel<Far>, enter: std.Set<str>) needs { std.sys.Process } {
+    loop {
+        let asked: Vec<Far> = []
+        asked.push(try { jobs.recv()? } catch { std.sync.ChannelClosed {} => return })
+        // Take a fair share, so a folder that turns out to be huge does not hold up small ones.
+        let share = std.num.min(jobs.len() / (REMOTE_WORKERS * 2), REMOTE_BATCH)
+        while asked.len() <= share { if jobs.try_recv() is .Ok(far) { asked.push(move far) } else { break } }
+        let count = asked.len()
+        let more = if s.stopped() { [] } else { s.find(h, move asked, std.u64.MAX, enter) }
+        if !more.is_empty() { let _ = s.open.fetch_add(more.len(), .AcqRel) }
+        for far in move more { let _ = jobs.send(move far) }
+        if s.open.fetch_sub(count, .AcqRel) == count { jobs.close() }
+        continue()
+    }
+}
+
+/// Runs one `find` and sends what it prints. Returns the folders that still need listing.
+priv fn Scan.find(s: Scan, h: Host, move asked: Vec<Far>, limit: u64, enter: std.Set<str>) -> Vec<Far> needs { std.sys.Process } {
+    let args: Vec<str> = [if limit == std.u64.MAX { "" } else { "-maxdepth $limit" }]
+    for far in asked { args.push(far.path.clone()) }
+    let total = asked.len()
+    let ids: Vec<u32> = []
+    for far in asked { ids.push(far.id) }
+    let r = Reader.new(move asked, limit, enter)
+    let _ = try {
+        let child = std.sys.spawn_io(h.command(script(FIND, args)), std.sys.SpawnOptions.piped())?
+        let buf = std.bytes.Bytes.with_capacity(CHUNK)
+        let sent = std.perf.now_ns()
+        loop {
+            buf.clear()
+            let n = try { child.read_stdout_some(mut buf)? } catch { std.sys.IoError { .. } => 0 }
+            if n == 0 || s.stopped() { break }
+            r.feed(s, buf.view_of())
+            let now = std.perf.now_ns()
+            if r.out.listed.len() >= 512 || now - sent > 60_000_000 { s.send(mut r.out); sent = now }
+        }
+        std.sys.IoChild.abort(move child)
+    }
+    // What is missing must not look empty.
+    if !r.ended && !r.levels.is_empty() { r.levels[0].me.denied = true }
+    r.unwind(0)
+    for i in std.num.min(r.next, total)..total { r.out.listed.push(Listed { id: ids[i], denied: true }) }
+    s.send(mut r.out)
+    move r.more
+}
