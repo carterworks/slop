@@ -296,6 +296,15 @@ test "squarify fills the area and gives each size its share" (seed: u64, mut ran
     }
 }
 
+test "a folder that is read before the window has a size waits for it" {
+    let a = App.new(Host {}, "/x", "", 0)
+    let _ = a.files.disk.add(0, "big.bin", false, 9_000_000)
+    a.grew(false)
+    assert a.files.cells.is_empty()
+    a.resize(1440.0, 900.0)
+    assert a.files.cells.len() == 1
+}
+
 test "the largest sections all taste different, and none is red" {
     let taken: u32 = 0
     for name in ["a", "a", "b", "imgen", "code", "home", "x", "y"] { taken = taken | (1u32 << flavour(name, taken).to_u32()) }

@@ -78,7 +78,8 @@ pub fn squarify(sizes: [f64], area: ui.Rect) -> Vec<ui.Rect> {
 priv fn parts(d: Disk, node: u32, area: f32, matches: bool) -> Vec<Share> {
     let all: Vec<Share> = []
     let total = if matches { d.bloat(node) } else { d.bytes(node) }
-    if total == 0 { return all }
+    // A small folder can be read before the window has a size.
+    if total == 0 || !(area > MIN_AREA) { return all }
     let least = (total.to_f64() * (MIN_AREA / area).to_f64()).to_u64() + 1
     let c = d.nodes[node.to_u64()].first
     let kept: u64 = 0
