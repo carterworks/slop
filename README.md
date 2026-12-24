@@ -5,6 +5,7 @@ toolchain and lockfile, and its commands run from inside it.
 
 | Folder | What it is |
 | --- | --- |
+| [`babesia`](babesia) | Disk treemap and ZFS manager made of candy, here or over SSH, in Blood |
 | [`bank-simulation`](bank-simulation) | Simulator for strategies in the dice game BANK |
 | [`bunny-stealth-game`](bunny-stealth-game) | Browser stealth game about a bunny, in Blood |
 | [`clipsmash`](clipsmash) | Search your media library by what is said in it |
