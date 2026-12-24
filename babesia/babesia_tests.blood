@@ -736,6 +736,8 @@ test "the command line" {
     assert time is .Some(a) && a.mode == "--time" && a.where == "/srv"
     let shot = parse_args(["/srv", "--render", "wait", "shot=x.png"])
     assert shot is .Some(a) && a.where == "/srv" && a.rest.len() == 2
+    let last = parse_args(["nas:/srv", "--time", "--with=helper"])
+    assert last is .Some(a) && a.where == "nas:/srv" && a.way is .Some(w) && w == .Helper
     assert parse_args([]) is .Some(a) && a.where == "/" && a.mode == ""
     assert parse_args(["--tiem"]) is .None
     assert parse_args(["/a", "/b"]) is .None

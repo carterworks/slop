@@ -12,23 +12,21 @@ usage: babesia [PATH | HOST:PATH | ssh://HOST/PATH] [--pools] [--with=WAY]
   --zfs     print pools and datasets, without a window
 """
 
-/// What the command line asks for. `rest` are the words after `mode`.
+/// What the command line asks for. `rest` are the steps after `--render`.
 pub struct Asked { where: str = "", mode: str = "", rest: Vec<str> = [], pools: bool = false, way: Option<Way> = .None }
 
 /// Nothing for a command line that makes no sense.
 pub fn parse_args(args: Vec<str>) -> Option<Asked> {
     let a = Asked {}
     for word in args {
-        if a.mode != "" { a.rest.push(word.clone()) }
+        if a.mode == "--render" { a.rest.push(word.clone()) }
         else if word == "--help" || word == "-h" { a.mode = "--help" }
         else if word == "--pools" { a.pools = true }
         else if word.starts_with("--with=") { a.way = way_of(word[7..word.len()]); if a.way.is_none() { return .None } }
-        else if word == "--time" || word == "--zfs" || word == "--render" { a.mode = word.clone() }
+        else if a.mode == "" && (word == "--time" || word == "--zfs" || word == "--render") { a.mode = word.clone() }
         else if word.starts_with("-") || a.where != "" { return .None }
         else { a.where = word.clone() }
     }
-    // The path may also come after the option, as in other tools.
-    if a.mode == "--time" && a.where == "" && a.rest.len() == 1 { a.where = a.rest[0].clone() }
     if a.where == "" { a.where = "/" }
     .Some(a)
 }
