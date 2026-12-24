@@ -78,8 +78,21 @@ string of beads leads to the largest file, or to the dataset you selected.
 
 ## Other machines
 
-Nothing is installed there. Babesia needs a login without a password prompt (a key or an agent) and
-GNU `find`, which TrueNAS has. Moving to the Trash and the worktree checks work on this machine only.
+Babesia needs a login without a password prompt (a key or an agent) and GNU `find`, which TrueNAS
+has. Moving to the Trash and the worktree checks work on this machine only.
+
+*Read with* chooses how the disk is read:
+
+- **find** installs nothing there.
+- **Helper** copies `babesia-probe` there, our own scanner in one static file of less than 1 MB, to
+  `~/.cache/babesia` or, if that may not hold programs, `/var/tmp`. It only lists folders. Delete the
+  file to remove it.
+- **Automatic** lets both read different folders of the same scan in turn, gives the rest to the
+  faster one and remembers it for that machine. Choose it again to compare again.
+
+Babesia asks once per machine before the first copy, after a scan that took longer than three
+seconds. If the helper cannot run there, `find` takes over. The package holds the helper for its own
+kind of processor only. In a terminal, `--with=find`, `helper` or `auto` chooses for one run.
 
 ## How it stays fast
 
@@ -90,7 +103,9 @@ GNU `find`, which TrueNAS has. Moving to the Trash and the worktree checks work 
 - `--time` runs in a small program of its own that does not load the window's libraries.
 - A scan enters child datasets and other disks, but no network or virtual filesystems. Bind mounts
   and hard links count once. Snapshots stay out.
-- Remote scans run several `find`s at once over one SSH connection.
+- Remote scans run several `find`s at once over one SSH connection, or the helper, which sends a
+  hundred thousand files in about 160 KB.
+- Twelve threads read, also with fewer cores: with a cold cache they mostly wait for the disk.
 - Snapshots are listed per dataset. Listing a whole pool can take seconds.
 
 Median time to sum up a folder on ZFS with a warm cache, on a busy 6-core i7-8700K, with the tools

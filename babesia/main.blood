@@ -2,15 +2,18 @@
 namespace babesia
 
 priv const USAGE: str = """
-usage: babesia [PATH | HOST:PATH | ssh://HOST/PATH] [--pools] [--time | --zfs | --render …]
+usage: babesia [PATH | HOST:PATH | ssh://HOST/PATH] [--pools] [--with=WAY]
+               [--time | --zfs | --render …]
 
   --pools   open on the pools instead of the files
+  --with=   how to read another machine: find, helper (copies a small program there), or auto,
+            which copies it, compares the two and keeps the faster one
   --time    print a summary of a scan, without a window
   --zfs     print pools and datasets, without a window
 """
 
 /// What the command line asks for. `rest` are the words after `mode`.
-pub struct Asked { where: str = "", mode: str = "", rest: Vec<str> = [], pools: bool = false }
+pub struct Asked { where: str = "", mode: str = "", rest: Vec<str> = [], pools: bool = false, way: Option<Way> = .None }
 
 /// Nothing for a command line that makes no sense.
 pub fn parse_args(args: Vec<str>) -> Option<Asked> {
@@ -19,6 +22,7 @@ pub fn parse_args(args: Vec<str>) -> Option<Asked> {
         if a.mode != "" { a.rest.push(word.clone()) }
         else if word == "--help" || word == "-h" { a.mode = "--help" }
         else if word == "--pools" { a.pools = true }
+        else if word.starts_with("--with=") { a.way = way_of(word[7..word.len()]); if a.way.is_none() { return .None } }
         else if word == "--time" || word == "--zfs" || word == "--render" { a.mode = word.clone() }
         else if word.starts_with("-") || a.where != "" { return .None }
         else { a.where = word.clone() }
@@ -46,7 +50,7 @@ pub fn main() -> u8 {
     provide { std.sys.Host, std.sys.FsSys, std.os.Libc, ui.WindowHost, Volume, Sweets, std.tasks.Tasks = std.tasks.PoolTasks } {
         let .Some(asked) = parse_args(std.os.args()) else { std.sys.Stdio.eprintln(USAGE); return 2 }
         if asked.mode == "--help" { return printed("$USAGE\n") }
-        let Asked { where, mode, rest, pools } = move asked
+        let Asked { where, mode, rest, pools, way } = move asked
         let Target { host, path } = parse_target(where)
         if !host.valid() { std.sys.Stdio.eprintln("babesia: ${host.dest} is not a host name"); return 2 }
         let root = path
@@ -57,10 +61,13 @@ pub fn main() -> u8 {
             let found = host.run(script("cd -- \"$1\" && pwd -P", [root]))
             if !found.ok { std.sys.Stdio.eprintln("babesia: ${found.problem}"); return 1 }
             root = found.out.trim()
+            host.places = find_places()
+            // Asking for a way on the command line allows the copy, for this run.
+            host.choice = if way is .Some(w) { Choice { way: w, asked: true, allowed: w != .Find } } else { host.recall_choice() }
         }
         let now = (std.sys.Clock.wall().ns / 1_000_000_000).to_u32()
         if mode == "--time" { return time_scan(host, root, now) }
-        let app = App.new(Host { dest: host.dest.clone() }, root, if host.remote() { "" } else { std.sys.Env.var("HOME") ?? "" }, now)
+        let app = App.new(host.twin(), root, if host.remote() { "" } else { std.sys.Env.var("HOME") ?? "" }, now)
         if pools { app.tab = .Pools }
         if !host.remote() { app.space = space_of(root) }
         if mode == "--zfs" { return print_zfs(host) }
@@ -113,6 +120,7 @@ pub fn time_scan(h: Host, root: str, now: u32) -> u8 needs { std.tasks.Tasks, st
         while scan.next() is .Some(batch) { d.merge(move batch) }
         reader.join_ok()
     }
+    if h.remote() && h.choice.measured(scan) is .Some(c) { std.sys.Stdio.eprintln("find ${count_text(c.find.to_u64())}/s, helper ${count_text(c.helper.to_u64())}/s") }
     d.finish()
     let ms = (std.perf.now_ns() - start) / 1_000_000
     let out = "${count_text(d.files)} files, ${count_text(d.nodes.len())} nodes, ${count_text(d.denied)} unreadable folders in $ms ms\n"
@@ -153,7 +161,7 @@ fn session(mut app: App, mut sh: ui.Window, mut scene: ui.Scene<Msg>, jobs: std.
     let scan = Scan.new()
     defer (move scan).close()
     let root = app.files.disk.root.clone()
-    let host = Host { dest: app.host.dest.clone() }
+    let host = app.host.twin()
     let again = false
     let queued = std.mem.replace(mut app.jobs, [])
     for j in move queued { if !(j is .Scan) { app.jobs.push(move j) } }
@@ -185,6 +193,7 @@ fn turn(mut app: App, mut sh: ui.Window, mut scene: ui.Scene<Msg>, scan: Scan, j
         // Merges for at most a third of a frame, so the map stays smooth while the disk pours in.
         if app.reading {
             app.grew(scan.merge_into(mut app.files.disk, 5_000_000))
+            app.compared(scan)
             app.took = ((std.perf.now_ns() - started).to_f64() / 1.0e9).to_f32()
         }
         let size = scene.vp()

@@ -1,0 +1,17 @@
+/// The program for the other machine. `babesia-probe all|alone ROOT` lists the folders that standard
+/// input names, each ended by a zero byte and at or below ROOT, and writes what it finds in the
+/// format of `wire.blood`.
+namespace babesia.probe
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let args = std.os.args()
+        if args.len() == 1 && args[0] == "--hello" { return if (try { std.sys.Stdio.write_out("babesia\n")?; true } catch { std.sys.IoError { .. } => false }) { 0 } else { 1 } }
+        if args.len() != 2 || (args[0] != "all" && args[0] != "alone") { std.sys.Stdio.eprintln("usage: babesia-probe all|alone ROOT < FOLDERS"); return 2 }
+        let input = std.bytes.Bytes.new()
+        loop { if (std.sys.Stdio.read_in(mut input) ?? 0) == 0 { break } }
+        let folders: Vec<str> = []
+        for part in std.text.from_utf8_lossy(input.view_of()).split("\0") { if part != "" { folders.push(part.clone()) } }
+        babesia.report(args[1], folders, args[0] == "alone")
+    }
+}

@@ -24,6 +24,7 @@ def press(*steps, target="/tank/data"):
     drive(target, "--pools", "--render", "changes", "click=1010,76", "click=400,500", *steps)
 
 
+HELPER, COPY = "click=1370,181", "click=1250,185"
 TAKE, RUN, SNAPSHOTS = "click=1384,362", "click=1300,138", "click=1253,154"
 
 try:
@@ -108,5 +109,31 @@ try:
         machine.succeed(f"su - alice -c 'babesia {t} --time'").splitlines()[1] for t in ("/tank", "alice@localhost:/tank")
     )
     assert near == far, (near, far)
+
+    # The helper reads the same. Where the home folder runs no programs, it goes to /var/tmp.
+    def helped(way="helper"):
+        out = machine.succeed(f"su - alice -c 'babesia alice@localhost:/tank --with={way} --time' 2>&1").splitlines()
+        assert near in out, (near, out)
+
+    PROBES = "ls /home/alice/.cache/babesia/probe-* /var/tmp/babesia-*/probe-* 2>/dev/null || true"
+    helped("find")
+    assert machine.succeed(PROBES) == "", "a scan with find copied something"
+    helped()
+    assert machine.succeed(PROBES).startswith("/home/alice/.cache/babesia/probe-"), machine.succeed(PROBES)
+    helped("auto")
+    machine.succeed("rm -r /home/alice/.cache/babesia; mount -t tmpfs -o noexec,mode=1777 none /home/alice/.cache")
+    helped()
+    assert machine.succeed(PROBES).startswith("/var/tmp/babesia-"), machine.succeed(PROBES)
+    machine.succeed("rm -r /var/tmp/babesia-*; mount -t tmpfs -o noexec,mode=1777 none /var/tmp")
+    helped()
+    assert machine.succeed(PROBES) == "", "a copy that cannot run was left behind"
+    machine.succeed("umount /var/tmp /home/alice/.cache")
+
+    # In the window it asks before the first copy, and remembers the answer.
+    drive("alice@localhost:/tank", "--render", "changes", HELPER, "shot=/shots/20-helper.ppm")
+    assert machine.succeed(PROBES) == "", "the copy came before the answer"
+    drive("alice@localhost:/tank", "--render", "changes", HELPER, COPY, "shot=/shots/21-helped.ppm")
+    assert machine.succeed(PROBES) != ""
+    assert "yes" in machine.succeed("cat /home/alice/.local/state/babesia/machines")
 finally:
     machine.copy_from_machine("/shots")

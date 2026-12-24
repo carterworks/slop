@@ -223,8 +223,10 @@ test "a real tree gives the numbers that du gives, here and through the remote r
         // Without a server, the same script runs here, so both readers see the same files.
         let near = read_disk(root, Host {})
         let far = far_disk(root)
+        let helped = helped_disk(root)
         assert near.files == far.files && near.nodes.len() == far.nodes.len()
-        for d in [move near, move far] {
+        assert near.files == helped.files && near.nodes.len() == helped.nodes.len()
+        for d in [move near, move far, move helped] {
             assert d.bytes(0) == bytes
             assert d.denied == 1
             assert d.items.len() == 1
@@ -248,6 +250,63 @@ priv fn far_disk(root: str) -> Disk needs { std.sys.Process } {
     d.merge(std.mem.replace(mut r.out, Batch.new()))
     d.finish()
     move d
+}
+
+/// Sends a scan through the format of the helper, one odd-sized piece at a time.
+priv fn helped_disk(root: str) -> Disk needs { std.tasks.Tasks, std.os.Libc, std.sys.Fs } {
+    let there = Scan.new()
+    defer (move there).close()
+    let here = Scan.new()
+    defer (move here).close()
+    there.read_folders(root, [root.clone()], false)
+    there.finish()
+    let u = Unpacker.new([0])
+    while there.next() is .Some(batch) {
+        let raw = encode(batch)
+        let at: u64 = 0
+        while at < raw.len() { let end = std.num.min(at + 7, raw.len()); u.feed(here, raw.view_range(at, end)); at = end }
+    }
+    u.feed(here, b"\0\0\0\0")
+    assert u.ended && !u.bad && u.missing().listed.is_empty()
+    here.finish()
+    let d = Disk.new(root, 1_800_000_000)
+    while here.next() is .Some(b) { d.merge(move b) }
+    d.finish()
+    move d
+}
+
+test "a helper that breaks off leaves no folder that looks empty" {
+    let s = Scan.new()
+    defer (move s).close()
+    let b = one(0, 1, 5)
+    let u = Unpacker.new([0])
+    let raw = encode(b)
+    u.feed(s, raw.view_range(0, raw.len() - 1))
+    assert !u.ended && u.missing().listed.len() == 1
+    u.feed(s, raw.view_range(raw.len() - 1, raw.len()))
+    // The folder arrived and named another one, which never came.
+    let lost = u.missing()
+    assert !u.ended && !u.bad && lost.listed.len() == 1 && lost.listed[0].denied
+}
+
+test "damage does not pass for a listing" {
+    let s = Scan.new()
+    defer (move s).close()
+    let u = Unpacker.new([0])
+    u.feed(s, b"\x03\0\0\0\x09\xff\xff")
+    assert u.bad && !u.ended
+}
+
+test "the way to read a machine is remembered" {
+    let a = Choice { way: .Auto, asked: true, allowed: true, find: 100, helper: 900 }
+    let text = with_choice(with_choice("", "nas", Choice { way: .Find, asked: true }), "root@nas", a)
+    assert choice_in(text, "root@nas").helps() && choice_in(text, "root@nas").find == 100
+    assert choice_in(text, "nas").asked && !choice_in(text, "nas").helps()
+    assert !choice_in(text, "other").asked
+    let slower = with_choice(text, "root@nas", Choice { helper: 50, ..a })
+    assert !choice_in(slower, "root@nas").helps() && slower.lines().len() == 2
+    // Without a yes nothing is copied, whatever else is chosen.
+    assert !Choice { way: .Helper }.helps()
 }
 
 test "a listing that breaks off is not taken for a small folder" {

@@ -10,6 +10,8 @@ pub const AGES: [u64; 5] = [0, 30, 90, 180, 365]
 
 /// While the disk is read, the map is laid out again this often, in seconds.
 priv const REFRESH: f32 = 0.16
+/// A remote scan that takes longer than this, in seconds, is worth a helper.
+priv const SLOW: f32 = 3.0
 
 @derive(Copy, Eq) pub enum Tab { Files, Pools }
 @derive(Copy, Eq) pub enum Pane { Overview, Snapshots, Settings }
@@ -17,7 +19,7 @@ priv const REFRESH: f32 = 0.16
 @derive(Eq) pub enum Msg {
     Show(Tab), Hover { x: f32, y: f32 }, Leave, Point { x: f32, y: f32 }, Away, Press { x: f32, y: f32 }, Release { x: f32, y: f32 }, Solid(bool), Go(u32), Up, Rescan, CopyPath
     // Files
-    ToggleFolder(u32), ClearBulk, ReviewBulk, MoveBulk, Trees(bool), CheckTree(bool), Search(str), Size(u64), Age(u64), Category(Kind)
+    Read(Way), ToggleFolder(u32), ClearBulk, ReviewBulk, MoveBulk, Trees(bool), CheckTree(bool), Search(str), Size(u64), Age(u64), Category(Kind)
     ResetFilters, Layout(bool), Sort, Page(bool), Locate, Pick(u32), Drain, Reveal, Trace(u32), Review(bool), FindVersions, Restore(u64), Live
     // The history of a folder
     History(bool), Seek { x: f32 }, Slide { x: f32, y: f32 }, Drop, Step(bool), Play, Inside, Revive
@@ -32,7 +34,7 @@ priv const REFRESH: f32 = 0.16
 /// The pointer as a light. It follows with a little weight and fades when the pointer leaves.
 @derive(Copy) pub struct Lamp { x: f32 = 400.0, y: f32 = 200.0, to_x: f32 = 400.0, to_y: f32 = 200.0, on: f32 = 0.0, lit: bool = false }
 
-pub enum Want { Act(Action), Compare { set: str, name: str } }
+pub enum Want { Act(Action), Compare { set: str, name: str }, Helper(Way) }
 @derive(Copy, Eq) pub enum Phase { Ready, Running, Password, Failed }
 /// A change that waits for the user, or has failed.
 pub struct Ask { want: Want, phase: Phase = .Ready, said: str = "" }
@@ -155,6 +157,30 @@ pub fn App.grew(mut a: App, reading: bool) {
     a.files.disk.finish()
     if a.files.focus != 0 || a.filters.active() { a.refilter() } else { a.collect_results() }
     a.files.lay_out()
+    // Once per machine, and only where the copy could save time.
+    if a.host.remote() && !a.host.choice.asked && a.took > SLOW && a.ask.is_none() { a.ask = .Some(Ask { want: .Helper(.Auto) }) }
+}
+
+/// What the finished scan of another machine found out about the ways to read it.
+pub fn App.compared(mut a: App, s: Scan) {
+    if !a.host.remote() || a.reading { return }
+    if s.unhelped.load(.Acquire) { a.note = "The helper does not run on ${a.host.dest}, so find read it." }
+    if a.host.choice.measured(s) is .Some(c) { a.settle_way(c) }
+}
+
+fn App.settle_way(mut a: App, c: Choice) {
+    a.host.choice = c
+    a.jobs.push(.Keep { choice: c })
+}
+
+/// Reads the disk again in another way. The first copy to a machine needs a yes.
+fn App.read_with(mut a: App, way: Way, allow: bool) {
+    let c = a.host.choice
+    if way != .Find && !c.allowed && !allow { a.ask = .Some(Ask { want: .Helper(way) }); return }
+    // Choosing automatic again compares again.
+    a.settle_way(Choice { way, asked: true, allowed: c.allowed || allow })
+    let root = a.files.disk.root.clone()
+    a.read(root)
 }
 
 pub fn App.take(mut a: App, move done: Done) {
@@ -489,9 +515,11 @@ fn App.confirm(mut a: App) {
         if a.typed == "" { a.ask = .Some(move ask); return }
         a.password = std.mem.replace(mut a.typed, "")
     }
+    if ask.want is .Helper(way) { a.read_with(way, true); return }
     let job: Job = match ask.want {
         .Act(action) => .Run { action: action.clone(), password: a.password.clone() }
         .Compare { set, name } => .Compare { set: set.clone(), name: name.clone(), password: a.password.clone() }
+        .Helper(_) => return
     }
     a.jobs.push(move job)
     a.ask = .Some(Ask { phase: .Running, said: "", ..move ask })
@@ -715,7 +743,12 @@ pub fn App.act(mut a: App, msg: Msg) {
         .Deep => a.deep = !a.deep
         .Ask(action) => a.ask_for(action.clone())
         .Confirm => a.confirm()
-        .Dismiss => { a.ask = .None; a.typed = "" }
+        .Dismiss => {
+            if a.ask is .Some(ask) && ask.want is .Helper(_) && !a.host.choice.asked { a.settle_way(Choice { asked: true, ..a.host.choice }) }
+            a.ask = .None
+            a.typed = ""
+        }
+        .Read(way) => { if !a.reading { a.read_with(way, false) } }
         .Type(text) => { if text != "\n" { a.typed.push(text) } }
         .Erase => a.typed = ""
     }

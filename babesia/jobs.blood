@@ -17,6 +17,8 @@ pub enum Job {
     Restore { from: str, to: str }
     /// Read a folder as it was at one moment of `History`.
     Recall { path: str, moment: u64, visit: u64 }
+    /// Remember how this machine is read.
+    Keep { choice: Choice }
 }
 
 pub enum Done {
@@ -72,6 +74,7 @@ pub fn work_off(h: Host, jobs: std.sync.Channel<Job>, results: std.sync.Channel<
 pub fn do_job(h: Host, move job: Job, now: std.sync.Atomic<u64>) -> Option<Done> needs { std.sys.Process, std.sys.Fs, std.os.Libc, std.tasks.Tasks } {
     match move job {
         .Scan => .None
+        .Keep { choice } => { h.keep_choice(choice); .None }
         .Check { node, path, online } => .Some(.Checked { node, review: review_tree(path, online) })
         .Trash { node, path, identity } => {
             let problem = if h.remote() { "Babesia only moves files to the Trash on this machine." }
@@ -111,10 +114,12 @@ pub fn do_job(h: Host, move job: Job, now: std.sync.Atomic<u64>) -> Option<Done>
         }
         .Recall { path, moment, visit } => {
             let d = Disk.new(path, 0)
+            let host = h.twin()
+            if h.remote() { host.choice = h.recall_choice() }
             let scan = Scan.new()
             defer (move scan).close()
             scope {
-                let reader = fork { scan.read(h, path, true) }
+                let reader = fork { scan.read(host, path, true) }
                 while scan.merge_into(mut d, 50_000_000) {
                     if now.load(.Acquire) != visit { scan.cancel() }
                     let _ = try { std.tasks.sleep(std.time.millis(1))? } catch { std.tasks.Cancelled { .. } => break }

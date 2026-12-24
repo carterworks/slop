@@ -1,0 +1,175 @@
+/// What `babesia-probe` sends: frames of a length and a batch, and an empty frame at the end.
+/// Numbers are LEB128, since most of them are small.
+namespace babesia
+
+priv const HEAD: u64 = 4
+
+fn put(mut b: std.bytes.Bytes, n: u64) {
+    let left = n
+    while left >= 128 { b.push_byte(((left & 127) | 128).to_u8()); left = left >> 7 }
+    b.push_byte(left.to_u8())
+}
+
+/// Reads numbers from a frame. A frame that is cut short or wrong sets `bad`.
+priv struct Cursor { at: u64 = 0, bad: bool = false }
+
+priv fn Cursor.take(mut c: Cursor, raw: [u8]) -> u64 {
+    let n: u64 = 0
+    let shift: u64 = 0
+    loop {
+        if c.at >= raw.len || shift > 63 { c.bad = true; return 0 }
+        let byte = raw[c.at].to_u64()
+        c.at += 1
+        n = n | ((byte & 127) << shift)
+        if byte < 128 { return n }
+        shift += 7
+        continue()
+    }
+}
+
+priv fn Cursor.small(mut c: Cursor, raw: [u8]) -> u32 {
+    let n = c.take(raw)
+    if n > 0xFFFF_FFFF { c.bad = true; return 0 }
+    n.to_u32()
+}
+
+pub fn encode(b: Batch) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.with_capacity(HEAD + b.listed.len() * 24 + b.names.len() * 2)
+    for _ in 0..HEAD { out.push_byte(0) }
+    put(mut out, b.listed.len())
+    for l in b.listed {
+        put(mut out, l.id.to_u64())
+        put(mut out, (if l.denied { 1u64 } else { 0u64 }) | (if l.skipped { 2u64 } else { 0u64 }))
+        put(mut out, l.loose)
+        put(mut out, l.loose_logical)
+        put(mut out, l.files.to_u64())
+        put(mut out, l.newest.to_u64())
+        put(mut out, l.marks.to_u64())
+        put(mut out, (l.kids_end - l.kids_at).to_u64())
+        put(mut out, (l.links_end - l.links_at).to_u64())
+        for i in l.kids_at.to_u64()..l.kids_end.to_u64() {
+            let k = b.kids[i]
+            put(mut out, k.id.to_u64())
+            put(mut out, (k.name_len.to_u64() << 1) | (if k.dir { 1u64 } else { 0u64 }))
+            out.push_bytes(b.names.view_range(k.name_at.to_u64(), k.name_at.to_u64() + k.name_len.to_u64()))
+            if !k.dir { put(mut out, k.bytes); put(mut out, k.logical); put(mut out, k.newest.to_u64()) }
+        }
+        for i in l.links_at.to_u64()..l.links_end.to_u64() {
+            let k = b.links[i]
+            put(mut out, k.shared)
+            put(mut out, k.id.to_u64())
+            put(mut out, k.bytes)
+            put(mut out, k.logical)
+        }
+    }
+    let size = out.len() - HEAD
+    out.put_u32_le(0, size.to_u32())
+    out
+}
+
+/// Puts the frames back together. The other side counts its folders from zero, so every one gets a
+/// number of this scan.
+pub struct Unpacker {
+    /// The number here for every number there, `NONE` until it is first seen.
+    ids: Vec<u32>
+    /// What is known about each: `KNOWN` once its parent named it as a folder, `LISTED` after that.
+    state: Vec<u8>
+    rest: std.bytes.Bytes = std.bytes.Bytes.new()
+    /// False when the connection broke before the end.
+    ended: bool = false
+    bad: bool = false
+}
+
+priv const KNOWN: u8 = 1
+priv const LISTED: u8 = 2
+
+pub fn Unpacker.new(asked: Vec<u32>) -> Unpacker {
+    let u = Unpacker { ids: [], state: [] }
+    for id in asked { u.ids.push(id); u.state.push(KNOWN) }
+    u
+}
+
+priv fn Unpacker.id(mut u: Unpacker, s: Scan, far: u32, state: u8) -> u32 {
+    let i = far.to_u64()
+    // The numbers are dense, so a large jump is damage and not a large folder.
+    if i > u.ids.len() + 50_000_000 { u.bad = true; return 0 }
+    while u.ids.len() <= i { u.ids.push(NONE); u.state.push(0) }
+    if u.ids[i] == NONE { u.ids[i] = s.new_id() }
+    u.state[i] = u.state[i] | state
+    u.ids[i]
+}
+
+/// Takes the next piece of output, which can end anywhere, and sends every whole batch.
+pub fn Unpacker.feed(mut u: Unpacker, s: Scan, bytes: [u8]) {
+    u.rest.push_bytes(bytes)
+    let at: u64 = 0
+    while !u.ended && !u.bad && u.rest.len() - at >= HEAD {
+        let size = std.bytes.load_u32_le(u.rest.view_of(), at).to_u64()
+        if size == 0 { u.ended = true; break }
+        if u.rest.len() - at - HEAD < size { break }
+        let frame = std.bytes.Bytes.new()
+        frame.push_bytes(u.rest.view_range(at + HEAD, at + HEAD + size))
+        let batch = u.decode(s, frame.view_of())
+        if !u.bad { s.tally(batch); let _ = s.found.send(move batch) }
+        at += HEAD + size
+    }
+    if at > 0 {
+        let left = std.bytes.Bytes.new()
+        left.push_bytes(u.rest.view_range(at, u.rest.len()))
+        u.rest = move left
+    }
+}
+
+priv fn Unpacker.decode(mut u: Unpacker, s: Scan, raw: [u8]) -> Batch {
+    let b = Batch.new()
+    let c = Cursor {}
+    let folders = c.take(raw)
+    for _ in 0..folders {
+        if c.bad { break }
+        let l = Listed { id: u.id(s, c.small(raw), LISTED), kids_at: b.kids.len().to_u32(), links_at: b.links.len().to_u32() }
+        let flags = c.take(raw)
+        l.denied = (flags & 1) != 0
+        l.skipped = (flags & 2) != 0
+        l.loose = c.take(raw)
+        l.loose_logical = c.take(raw)
+        l.files = c.small(raw)
+        l.newest = c.small(raw)
+        // Worktrees can only be checked on this machine, so elsewhere they are plain checkouts.
+        l.marks = (c.take(raw) & 0xFFFF).to_u16() & ~LINKED
+        let kids = c.take(raw)
+        let links = c.take(raw)
+        for _ in 0..kids {
+            if c.bad { break }
+            let far = c.small(raw)
+            let shape = c.take(raw)
+            let dir = (shape & 1) != 0
+            let length = shape >> 1
+            if c.bad || length > 0xFFFF || length > raw.len - c.at { c.bad = true; break }
+            let name_at = b.names.len().to_u32()
+            b.names.push_bytes(raw[c.at..c.at + length])
+            c.at += length
+            let k = Kid { id: u.id(s, far, if dir { KNOWN } else { 0 }), name_at, name_len: length.to_u16(), dir, bytes: 0, logical: 0, newest: 0 }
+            if !dir { k.bytes = c.take(raw); k.logical = c.take(raw); k.newest = c.small(raw) }
+            b.kids.push(k)
+        }
+        for _ in 0..links {
+            if c.bad { break }
+            let shared = c.take(raw)
+            let id = u.id(s, c.small(raw), 0)
+            let bytes = c.take(raw)
+            b.links.push(Link { shared, id, bytes, logical: c.take(raw) })
+        }
+        l.kids_end = b.kids.len().to_u32()
+        l.links_end = b.links.len().to_u32()
+        b.listed.push(l)
+    }
+    if c.bad { u.bad = true }
+    b
+}
+
+/// The folders that were named but never listed. They must not look empty.
+pub fn Unpacker.missing(u: Unpacker) -> Batch {
+    let b = Batch.new()
+    for i in 0..u.ids.len() { if u.state[i] == KNOWN { b.listed.push(Listed { id: u.ids[i], denied: true }) } }
+    b
+}

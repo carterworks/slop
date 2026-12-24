@@ -6,6 +6,7 @@ let
   inherit (pkgs) lib;
   llvm = pkgs.llvmPackages;
   wgpu = pkgs.wgpu-native;
+  musl = pkgs.pkgsStatic.stdenv.cc;
   libraries = with pkgs; [
     wayland
     libxcb
@@ -69,6 +70,12 @@ pkgs.runCommand "babesia-clang" { } ''
     esac
   done
   export NIX_CFLAGS_COMPILE=
+  # The probe has no window either, and has to run on machines without any of our libraries.
+  if [ -n "''${BABESIA_STATIC-}" ] && [ "''${#linkFlags[@]}" != 0 ] && [ "$*" != --version ]; then
+    args=()
+    for arg in "$@"; do [[ "$arg" == --target=* ]] || args+=("$arg"); done
+    exec ${musl}/bin/${musl.targetPrefix}cc "''${args[@]}" -static
+  fi
   exec ${llvm.clang}/bin/clang -Qunused-arguments -nostdinc -DUI_LINUX_HAS_WGPU=1 \
     ${lib.concatMapStringsSep " " (root: "-isystem @prefix@/include/${root}") headerRoots} \
     "''${uiFlags[@]}" "''${linkFlags[@]}" "$@" "''${linkLibs[@]}"

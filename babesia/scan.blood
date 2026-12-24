@@ -4,8 +4,9 @@ namespace babesia
 
 /// Files from this size on get a node of their own. Smaller ones only count towards their folder.
 priv const BIG_FILE: u64 = 1_000_000
-/// More threads than this wait for each other in the file system instead of reading.
-priv const MAX_WORKERS: u64 = 12
+/// Also on a machine with fewer cores: with a cold cache the threads wait for the disk most of the
+/// time, and more requests at once let it work on several.
+priv const WORKERS: u64 = 12
 priv const CHUNK: u64 = 64 * 1024
 /// Longer paths need several opens, which `open_path_bytes` does.
 priv const LONG_PATH: u64 = 3500
@@ -67,6 +68,13 @@ pub struct Scan {
     priv next_id: std.sync.Atomic<u32>
     priv idle: std.sync.Atomic<u32>
     priv stop: std.sync.Atomic<bool>
+    /// Files and folders found so far on another machine.
+    priv entries: std.sync.Atomic<u64>
+    /// How fast each way to read a remote disk was, if this scan compared them.
+    find_speed: std.sync.Atomic<u32>
+    helper_speed: std.sync.Atomic<u32>
+    /// The helper was wanted, but that machine cannot run it.
+    unhelped: std.sync.Atomic<bool>
 }
 
 pub fn Scan.new() -> Scan {
@@ -74,6 +82,7 @@ pub fn Scan.new() -> Scan {
         todo: std.sync.Channel.unbounded<Work>(), found: std.sync.Channel.unbounded<Batch>()
         open: std.sync.Atomic.new(0u64), next_id: std.sync.Atomic.new(1u32)
         idle: std.sync.Atomic.new(0u32), stop: std.sync.Atomic.new(false)
+        entries: std.sync.Atomic.new(0u64), find_speed: std.sync.Atomic.new(0u32), helper_speed: std.sync.Atomic.new(0u32), unhelped: std.sync.Atomic.new(false)
     }
 }
 
@@ -94,20 +103,51 @@ pub fn Scan.run(s: Scan, h: Host, root: str) needs { std.tasks.Tasks, std.os.Lib
 /// With `alone`, it stays in the filesystem that holds `root`, as a snapshot does.
 pub fn Scan.read(s: Scan, h: Host, root: str, alone: bool) needs { std.tasks.Tasks, std.os.Libc, std.sys.Process, std.sys.Fs } {
     if h.remote() { s.run_remote(h, root, alone) } else {
-        let mounts = parse_mounts(std.sys.Fs.read_text("/proc/self/mountinfo") ?? "")
-        let enter = if alone { std.Set.new() } else { crossings(mounts, root) }
-        s.open.store(1, .Release)
-        let path = std.bytes.Bytes.with_capacity(root.len())
-        path.push_str(root)
-        let top: Option<std.os.DirFd> = try { .Some(std.os.DirFd.open_path_bytes(path.view_of(), false)?) } catch { std.os.Errno { .. } => .None }
-        let ground = Ground { top, skip: if root.ends_with("/") { root.len() } else { root.len() + 1 }, enter, zfs: zfs_devices(mounts) }
-        let _ = s.todo.send(Work { id: 0, path })
-        let n = std.num.clamp(std.os.cpu_count(), 2, MAX_WORKERS)
-        std.tasks.parallel_for(n, |_: u64| -> () { list_all(s, ground) })
-        let Ground { top: opened, .. } = move ground
-        match move opened { .Some(dir) => std.os.DirFd.close_quiet(move dir), .None => () }
+        s.read_folders(root, [root.clone()], alone)
     }
-    s.found.close()
+    s.finish()
+}
+
+/// Nothing more will come.
+fn Scan.finish(s: Scan) { s.found.close() }
+
+/// Lists `folders`, which are `root` or lie below it and get the numbers from zero, on this machine.
+pub fn Scan.read_folders(s: Scan, root: str, folders: Vec<str>, alone: bool) needs { std.tasks.Tasks, std.os.Libc, std.sys.Fs } {
+    let mounts = parse_mounts(std.sys.Fs.read_text("/proc/self/mountinfo") ?? "")
+    let enter = if alone { std.Set.new() } else { crossings(mounts, root) }
+    let above = std.bytes.of_str(root)
+    let top: Option<std.os.DirFd> = try { .Some(std.os.DirFd.open_path_bytes(above.view_of(), false)?) } catch { std.os.Errno { .. } => .None }
+    let ground = Ground { top, skip: if root.ends_with("/") { root.len() } else { root.len() + 1 }, enter, zfs: zfs_devices(mounts) }
+    s.open.store(folders.len(), .Release)
+    s.next_id.store(folders.len().to_u32(), .Release)
+    for i in 0..folders.len() {
+        let path = std.bytes.Bytes.with_capacity(folders[i].len())
+        path.push_str(folders[i])
+        let _ = s.todo.send(Work { id: i.to_u32(), path })
+    }
+    std.tasks.parallel_for(WORKERS, |_: u64| -> () { list_all(s, ground) })
+    let Ground { top: opened, .. } = move ground
+    match move opened { .Some(dir) => std.os.DirFd.close_quiet(move dir), .None => () }
+}
+
+/// Lists `folders` and writes the batches to standard output.
+pub fn report(root: str, folders: Vec<str>, alone: bool) -> u8 needs { std.tasks.Tasks, std.os.Libc, std.sys.Fs, std.sys.Stdio } {
+    let scan = Scan.new()
+    defer (move scan).close()
+    let code: u8 = 0
+    scope {
+        let reader = fork { scan.read_folders(root, folders, alone); scan.finish() }
+        while scan.next() is .Some(batch) {
+            if code != 0 { continue }
+            let frame = encode(batch)
+            // The other side went away, so nobody needs the rest.
+            let ok = try { std.sys.Stdio.write_out(frame.view_of())?; true } catch { std.sys.IoError { .. } => false }
+            if !ok { code = 1; scan.cancel() }
+        }
+        reader.join_ok()
+    }
+    if code == 0 { try { std.sys.Stdio.write_out(b"\0\0\0\0")? } catch { std.sys.IoError { .. } => code = 1 } }
+    code
 }
 
 /// Waits for the next batch. Nothing once the scan is over.
@@ -164,6 +204,12 @@ fn Scan.send(s: Scan, mut out: Batch) {
     if out.listed.is_empty() { return }
     let full = std.mem.replace(mut out, Batch.new())
     let _ = s.found.send(move full)
+}
+
+fn Scan.tally(s: Scan, b: Batch) {
+    let n = b.listed.len()
+    for l in b.listed { n += l.files.to_u64() }
+    let _ = s.entries.fetch_add(n, .AcqRel)
 }
 
 /// Lists one folder into `out` and puts its subfolders on `mine`.

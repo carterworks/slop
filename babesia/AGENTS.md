@@ -15,6 +15,14 @@ Run everything in `nix develop`. The `blood` skill is at `share/blood/skill` nex
 `--time` by itself and starts `libexec/babesia/window` for the rest. Build it with
 `BABESIA_NO_WINDOW=1`, or it loads the window's libraries too.
 
+`babesia.probe` is the helper for other machines: static, for any x86-64, and it speaks the format
+in `wire.blood`. Its file name there holds its own checksum, so the two sides always match. To try it
+from a checkout, build it to `share/probe-x86_64`, which Git ignores:
+
+```sh
+BABESIA_STATIC=1 BLOOD_CPU=-march=x86-64 blood build babesia.probe --release -o share/probe-x86_64
+```
+
 ## Rules
 
 - **Never change a real pool to test something.** `--render` refuses changes until the step

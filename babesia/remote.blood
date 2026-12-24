@@ -1,5 +1,4 @@
-/// Reads a disk over SSH with the `find` that is already there. TrueNAS and other appliances mount
-/// every writable place `noexec`, so sending a program of our own would not work.
+/// Reads a disk over SSH, with the `find` that is already there or with our own `babesia-probe`.
 namespace babesia
 
 /// SSH servers allow ten sessions per connection by default. Leave some for the tools.
@@ -137,19 +136,92 @@ fn Reader.unwind(mut r: Reader, depth: u64) {
     }
 }
 
-/// First the top two levels in one go, then the folders below them on several sessions at once.
-fn Scan.run_remote(s: Scan, h: Host, root: str, alone: bool) needs { std.tasks.Tasks, std.sys.Process } {
+/// Reads all of `root` with the way that was chosen for the host. `find` always works, so it also
+/// takes over when the helper does not start.
+fn Scan.run_remote(s: Scan, h: Host, root: str, alone: bool) needs { std.tasks.Tasks, std.sys.Process, std.sys.Fs } {
+    let program = if h.choice.helps() { h.helper() } else { "" }
+    if program == "" && h.choice.helps() { s.unhelped.store(true, .Release) }
+    let whole: Vec<Far> = [Far { id: 0, path: root.clone() }]
+    if program != "" && !h.choice.open() && s.probe(h, program, root, whole, alone) { return }
     let mounts = parse_mounts(h.run(["cat", "/proc/self/mountinfo"]).out)
     let enter = if alone { std.Set.new() } else { crossings(mounts, root) }
+    // First the top two levels in one go, then the folders below them on several sessions at once.
+    let more = s.find(h, move whole, 2, enter)
+    if program != "" { more = s.compete(h, program, root, move more, alone, enter) }
+    if more.is_empty() { return }
     let jobs: std.sync.Channel<Far> = std.sync.Channel.unbounded()
     defer (move jobs).release()
-    let first: Vec<Far> = [Far { id: 0, path: root.clone() }]
-    let more = s.find(h, move first, 2, enter)
     s.open.store(more.len(), .Release)
-    if more.is_empty() { return }
     for far in move more { let _ = jobs.send(move far) }
     std.tasks.parallel_for(REMOTE_WORKERS, |_: u64| -> () { s.find_all(h, jobs, enter) })
 }
+
+/// Fewer folders than this are not worth a comparison.
+priv const FAIR: u64 = 24
+/// A turn has to last this long for its speed to mean something.
+priv const TURN_NS: u64 = 700_000_000
+/// How deep `find` goes in its turn, so that one huge folder cannot make the turn last forever.
+priv const TURN_DEPTH: u64 = 6
+
+/// Lets both ways read different folders of the same scan in turn, so neither finds the cache warmed
+/// by the other and nothing is read twice. The faster one gets the rest. Returns what is left for
+/// `find`.
+priv fn Scan.compete(s: Scan, h: Host, program: str, root: str, move folders: Vec<Far>, alone: bool, enter: std.Set<str>) -> Vec<Far> needs { std.tasks.Tasks, std.sys.Process } {
+    let find = Turn {}
+    let helper = Turn {}
+    let deeper: Vec<Far> = []
+    if folders.len() >= FAIR {
+        let most = folders.len() / 4
+        while find.ns < TURN_NS && find.folders < most && !s.stopped() {
+            let start = std.perf.now_ns()
+            let before = s.entries.load(.Acquire)
+            let shares: Vec<Vec<Far>> = []
+            for _ in 0..REMOTE_WORKERS {
+                let share: Vec<Far> = []
+                while share.len() < std.num.max(most / (REMOTE_WORKERS * 4), 1u64) && !folders.is_empty() { share.push(try { folders.pop()? } catch { NotFound {} => break }) }
+                find.folders += share.len()
+                shares.push(move share)
+            }
+            let back: std.sync.Channel<Far> = std.sync.Channel.unbounded()
+            std.tasks.par_for(shares.view_of(), |share: Vec<Far>| -> () {
+                if share.is_empty() { return }
+                let mine: Vec<Far> = []
+                for far in share { mine.push(Far { id: far.id, path: far.path.clone() }) }
+                for far in s.find(h, move mine, TURN_DEPTH, enter) { let _ = back.send(Far { id: far.id, path: far.path.clone() }) }
+            })
+            loop { if back.try_recv() is .Ok(far) { deeper.push(move far) } else { break } }
+            (move back).release()
+            find.add(s, start, before)
+        }
+        while helper.ns < TURN_NS && helper.folders < find.folders && !s.stopped() {
+            let start = std.perf.now_ns()
+            let before = s.entries.load(.Acquire)
+            let share: Vec<Far> = []
+            while share.len() < std.num.max(find.folders / 2, 1u64) && !folders.is_empty() { share.push(try { folders.pop()? } catch { NotFound {} => break }) }
+            helper.folders += share.len()
+            if !s.probe(h, program, root, share, alone) { for far in move share { folders.push(move far) }; helper = Turn { broken: true }; break }
+            helper.add(s, start, before)
+        }
+        // A turn that was over at once says more about starting programs than about reading.
+        if !helper.broken && !s.stopped() && find.ns + helper.ns > TURN_NS / 2 {
+            s.find_speed.store(find.speed(), .Release)
+            s.helper_speed.store(helper.speed(), .Release)
+        }
+    }
+    for far in move deeper { folders.push(move far) }
+    if folders.is_empty() || helper.broken || (find.ns > 0 && helper.speed() < find.speed()) { return move folders }
+    if s.probe(h, program, root, folders, alone) { [] } else { move folders }
+}
+
+@derive(Copy) priv struct Turn { ns: u64 = 0, entries: u64 = 0, folders: u64 = 0, broken: bool = false }
+
+priv fn Turn.add(mut t: Turn, s: Scan, start: u64, before: u64) {
+    t.ns += std.perf.now_ns() - start
+    t.entries += s.entries.load(.Acquire) - before
+}
+
+/// Entries per second.
+priv fn Turn.speed(t: Turn) -> u32 { std.num.clamp(t.entries * 1_000_000 / std.num.max(t.ns / 1000, 1u64), 1, 0xFFFF_FFFF).to_u32() }
 
 priv fn Scan.find_all(s: Scan, h: Host, jobs: std.sync.Channel<Far>, enter: std.Set<str>) needs { std.sys.Process } {
     loop {
@@ -165,6 +237,33 @@ priv fn Scan.find_all(s: Scan, h: Host, jobs: std.sync.Channel<Far>, enter: std.
         if s.open.fetch_sub(count, .AcqRel) == count { jobs.close() }
         continue()
     }
+}
+
+/// Lets the probe list the folders and everything below them. False when it did not even start.
+fn Scan.probe(s: Scan, h: Host, program: str, root: str, asked: Vec<Far>, alone: bool) -> bool needs { std.sys.Process } {
+    let ids: Vec<u32> = []
+    // On standard input, since thousands of paths do not fit into one command.
+    let list = std.bytes.Bytes.new()
+    for far in asked { ids.push(far.id); list.push_str(far.path); list.push_byte(0) }
+    let u = Unpacker.new(ids)
+    let any = false
+    let _ = try {
+        let child = std.sys.spawn_io(h.command([program.clone(), if alone { "alone" } else { "all" }, root.clone()]), std.sys.SpawnOptions.piped())?
+        let _ = try child.write_all(list.view_of())
+        child.close_stdin()
+        let buf = std.bytes.Bytes.with_capacity(CHUNK)
+        while !u.ended && !u.bad && !s.stopped() {
+            buf.clear()
+            let n = try { child.read_stdout_some(mut buf)? } catch { std.sys.IoError { .. } => 0 }
+            if n == 0 { break }
+            any = true
+            u.feed(s, buf.view_of())
+        }
+        std.sys.IoChild.abort(move child)
+    }
+    if !any && !s.stopped() { return false }
+    s.send(mut u.missing())
+    true
 }
 
 /// Runs one `find` and sends what it prints. Returns the folders that still need listing.
@@ -185,7 +284,7 @@ priv fn Scan.find(s: Scan, h: Host, move asked: Vec<Far>, limit: u64, enter: std
             if n == 0 || s.stopped() { break }
             r.feed(s, buf.view_of())
             let now = std.perf.now_ns()
-            if r.out.listed.len() >= 512 || now - sent > 60_000_000 { s.send(mut r.out); sent = now }
+            if r.out.listed.len() >= 512 || now - sent > 60_000_000 { s.tally(r.out); s.send(mut r.out); sent = now }
         }
         std.sys.IoChild.abort(move child)
     }
@@ -193,6 +292,7 @@ priv fn Scan.find(s: Scan, h: Host, move asked: Vec<Far>, limit: u64, enter: std
     if !r.ended && !r.levels.is_empty() { r.levels[0].me.denied = true }
     r.unwind(0)
     for i in std.num.min(r.next, total)..total { r.out.listed.push(Listed { id: ids[i], denied: true }) }
+    s.tally(r.out)
     s.send(mut r.out)
     move r.more
 }

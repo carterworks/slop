@@ -17,6 +17,7 @@ priv fn files_panel(a: App, mut v: ui.View<Msg>, w: f32) {
     let space = if a.space.total > 0 { "${size_text(a.space.free)} free of ${size_text(a.space.total)}" } else { "${size_text(used)} here" }
     v.text("space", if logical > used + used / 10 { "$space  ·  compression saves ${size_text(logical - used)}" } else { space }, font(mut v, 12.0, ui.FACE_REGULAR, 0.75))
     gap(mut v, "g2", 12.0)
+    if a.host.remote() { ways(a, mut v, w) }
     if a.reading { v.scroll("scanKinds", ui.Box { w: .Fixed(w), h: .Fill }) { mut v => kinds(a, mut v, w) }; return }
     if a.bulk.review { bulk_review(a, mut v, w); return }
     v.row("source", ui.Box { w: .Fixed(w), gap: 6.0 }) { mut v =>
@@ -32,6 +33,20 @@ priv fn files_panel(a: App, mut v: ui.View<Msg>, w: f32) {
     gap(mut v, "g4", 10.0)
     note(a, mut v, w)
     if a.files.picked is .Some(node) { card(a, node, mut v, w) } else if a.solid.open && !a.review && a.bulk.nodes.is_empty() { trace_list(a, mut v, w) } else { largest(a, mut v, w) }
+}
+
+/// How the other machine is read.
+priv fn ways(a: App, mut v: ui.View<Msg>, w: f32) {
+    let c = a.host.choice
+    v.col("ways", ui.Box { w: .Fixed(w), gap: 5.0, pad: ui.Insets { bottom: 12.0 } }) { mut v =>
+        heading(mut v, "title", if c.find > 0 && c.way == .Auto { "Read with  ·  find ${count_text(c.find.to_u64())}/s, helper ${count_text(c.helper.to_u64())}/s" } else { "Read with" })
+        v.row("choices", ui.Box { w: .Fixed(w), gap: 4.0 }) { mut v =>
+            let each = (w - 8.0) / 3.0
+            choice(a, mut v, "auto", if c.way == .Auto && c.find > 0 { if c.helps() { "Auto: helper" } else { "Auto: find" } } else { "Automatic" }, each, c.allowed && c.way == .Auto, .Read(.Auto))
+            choice(a, mut v, "find", "find", each, !c.allowed || c.way == .Find, .Read(.Find))
+            choice(a, mut v, "helper", "Helper", each, c.allowed && c.way == .Helper, .Read(.Helper))
+        }
+    }
 }
 
 priv fn segments(a: App, mut v: ui.View<Msg>, key: str, w: f32, labels: [str; 5], selected: u64, size: bool) {

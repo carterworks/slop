@@ -5,7 +5,11 @@ namespace babesia
 pub struct Host {
     /// What to pass to `ssh`, or nothing for this machine.
     dest: str = ""
+    choice: Choice = Choice {}
+    places: Places = Places {}
 }
+
+pub fn Host.twin(h: Host) -> Host { Host { dest: h.dest.clone(), choice: h.choice, places: Places { memory: h.places.memory.clone(), share: h.places.share.clone() } } }
 
 pub struct Target { host: Host, path: str }
 
@@ -63,10 +67,12 @@ pub struct Ran { ok: bool = false, out: str = "", problem: str = "" }
 /// Runs `argv` to the end. `problem` is one line for a person.
 pub fn Host.run(h: Host, argv: Vec<str>) -> Ran needs { std.sys.Process } { h.run_with(argv, "") }
 
-pub fn Host.run_with(h: Host, argv: Vec<str>, input: str) -> Ran needs { std.sys.Process } {
+pub fn Host.run_with(h: Host, argv: Vec<str>, input: str) -> Ran needs { std.sys.Process } { h.run_bytes(argv, std.bytes.of_str(input).view_of()) }
+
+fn Host.run_bytes(h: Host, argv: Vec<str>, input: [u8]) -> Ran needs { std.sys.Process } {
     try {
         let child = std.sys.spawn_io(h.command(argv), std.sys.SpawnOptions.piped())?
-        if input != "" { let _ = try child.write_all(std.bytes.of_str(input).view_of()) }
+        if input.len > 0 { let _ = try child.write_all(input) }
         let out = std.sys.IoChild.close(move child)?
         if out.status is .Code { code: 0 } { return Ran { ok: true, out: out.stdout.clone() } }
         let said = out.stderr.trim()

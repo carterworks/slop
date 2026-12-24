@@ -51,12 +51,16 @@ pkgs.llvmPackages.stdenv.mkDerivation {
     blood pkg fetch --offline
     blood build babesia.main --release -o window
     BABESIA_NO_WINDOW=1 blood build babesia.cli --release -o babesia
+    # For any machine with this kind of processor, however old, so without its newer instructions.
+    BABESIA_STATIC=1 ${lib.optionalString pkgs.stdenv.hostPlatform.isx86_64 "BLOOD_CPU=-march=x86-64"} \
+      blood build babesia.probe --release -o probe
   '';
   # `ssh`, `zfs` and `sudo` come from the system: they must match its configuration and kernel.
   installPhase = ''
     install -Dm755 babesia $out/bin/babesia
     install -Dm755 window $out/libexec/babesia/bin/babesia
     install -Dm644 -t $out/libexec/babesia/share/babesia share/*
+    install -Dm755 probe $out/libexec/babesia/share/babesia/probe-${pkgs.stdenv.hostPlatform.uname.processor}
     install -Dm644 share/babesia.desktop $out/share/applications/babesia.desktop
     install -Dm644 share/babesia.svg $out/share/icons/hicolor/scalable/apps/babesia.svg
     makeWrapper $out/libexec/babesia/bin/babesia $out/libexec/babesia/window --suffix PATH : ${

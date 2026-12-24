@@ -32,7 +32,8 @@ pub fn run(move app: babesia.App, steps: Vec<str>) -> u8 needs { ui.WindowHost, 
 fn act(mut app: babesia.App, mut stage: Stage, steps: Vec<str>, mut at: u64) -> Option<u8> needs { ui.WindowHost, std.sys.Stdio, std.sys.Fs, std.sys.Process, std.os.Libc, std.tasks.Tasks } {
     let scan = babesia.Scan.new()
     defer (move scan).close()
-    let host = babesia.Host { dest: app.host.dest.clone() }
+    let host = app.host.twin()
+    if !stage.changes { host.choice = babesia.Choice {} }
     let root = app.files.disk.root.clone()
     let code: Option<u8> = .None
     scope {
@@ -60,13 +61,14 @@ fn settle(mut app: babesia.App, mut stage: Stage, scan: babesia.Scan) -> bool ne
         let busy = !queued.is_empty()
         for job in move queued {
             if job is .Scan { again = true; continue }
-            if !stage.changes && (job is .Run { .. } || job is .Trash { .. } || job is .Restore { .. }) { std.sys.Stdio.eprintln("babesia: refused a change without `changes`"); continue }
-            let host = babesia.Host { dest: app.host.dest.clone() }
+            if !stage.changes && (job is .Run { .. } || job is .Trash { .. } || job is .Restore { .. } || job is .Keep { .. }) { std.sys.Stdio.eprintln("babesia: refused a change without `changes`"); continue }
+            let host = app.host.twin()
             if babesia.do_job(host, move job, std.sync.Atomic.new(app.history.visit)) is .Some(done) { app.take(move done) }
         }
         if again { return false }
         if app.reading {
             app.grew(scan.merge_into(mut app.files.disk, 20_000_000))
+            app.compared(scan)
             app.took = ((std.perf.now_ns() - start).to_f64() / 1.0e9).to_f32()
             if app.reading { let _ = try { std.tasks.sleep(std.time.millis(1))? } catch { std.tasks.Cancelled { .. } => {} } }
         }

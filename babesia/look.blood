@@ -476,6 +476,7 @@ priv fn ask_sheet(a: App, ask: Ask, mut v: ui.View<Msg>, w: f32) {
     let (title, command, loses) = match ask.want {
         .Act(action) => (action.title(), std.text.join(action.argv(), " "), action.loses())
         .Compare { set, name } => ("Compare with the live dataset", "zfs diff -FH $set@$name $set", false)
+        .Helper(_) => ("Read ${a.host.dest} faster?", "~/.cache/babesia/probe-…", false)
     }
     v.col("ask", ui.Box { w: .Fixed(w), style: card_style(mut v), gap: 10.0 }) { mut v =>
         let inner = w - 28.0
@@ -483,7 +484,10 @@ priv fn ask_sheet(a: App, ask: Ask, mut v: ui.View<Msg>, w: f32) {
         v.text_box("command", if command.len() > 600 { "${command[0..command.floor_char_boundary(600)]}…" } else { command }, .Fixed(inner), .Hug, v.style(ui.Style { font: ui.Font.sized(11.5, ui.FACE_MONO), color: .Some(ink(MINT, 1.0)), bg: .Some(ink(TABLE, 1.0)), radius: 8.0, pad: ui.Insets.all(10.0) }))
         if ask.want is .Act(.Destroy { .. }) && a.weight is .Some(bytes) { say(mut v, "weight", "Frees ${size_text(bytes)}. ZFS worked this out with a dry run.", inner, 0.9) }
         if loses { say(mut v, "loses", if ask.want is .Act(.Rollback { .. }) { "Every change since this snapshot is lost. This cannot be undone." } else { "Destroyed snapshots cannot be brought back." }, inner, 0.9) }
-        if a.host.remote() { say(mut v, "where", "Runs on ${a.host.dest}.", inner, 0.75) }
+        if ask.want is .Helper(way) {
+            say(mut v, "what", "Babesia can copy a helper of about 1 MB there, one file that needs nothing else. It lists folders and changes nothing. To remove it, delete the file.", inner, 0.9)
+            if way == .Auto { say(mut v, "how", "The next scan compares it with find on different folders and keeps the faster one.", inner, 0.75) }
+        } else if a.host.remote() { say(mut v, "where", "Runs on ${a.host.dest}.", inner, 0.75) }
         if ask.said != "" { v.text_box("said", ask.said, .Fixed(inner), .Hug, v.style(ui.Style { font: ui.Font.sized(12.5, ui.FACE_MEDIUM), color: .Some(ink(TANGERINE, 1.0)) })) }
         if ask.phase == .Password {
             say(mut v, "why", "This needs root. Type the sudo password${if a.host.remote() { " for ${a.host.dest}" } else { "" }}. Babesia keeps it in memory until you close the window.", inner, 0.85)
@@ -491,8 +495,8 @@ priv fn ask_sheet(a: App, ask: Ask, mut v: ui.View<Msg>, w: f32) {
         }
         if ask.phase == .Running { v.text("running", "Running…", font(mut v, 13.0, ui.FACE_MEDIUM, 0.9)); return }
         v.row("buttons", ui.Box { w: .Fixed(inner), gap: 8.0 }) { mut v =>
-            candy_button(a, mut v, "no", if ask.phase == .Failed { "Close" } else { "Cancel" }, 84.0, 34.0, DARK, .Dismiss)
-            if ask.phase != .Failed { candy_button(a, mut v, "yes", if ask.want is .Act(.Rollback { .. }) { "Roll back" } else if loses { "Destroy for good" } else { "Run" }, inner - 92.0, 34.0, if loses { TANGERINE } else { MINT }, .Confirm) }
+            candy_button(a, mut v, "no", if ask.phase == .Failed { "Close" } else if ask.want is .Helper(_) { "Not now" } else { "Cancel" }, 84.0, 34.0, DARK, .Dismiss)
+            if ask.phase != .Failed { candy_button(a, mut v, "yes", if ask.want is .Act(.Rollback { .. }) { "Roll back" } else if loses { "Destroy for good" } else if ask.want is .Helper(_) { "Copy and read again" } else { "Run" }, inner - 92.0, 34.0, if loses { TANGERINE } else { MINT }, .Confirm) }
         }
     }
 }
