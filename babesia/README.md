@@ -106,7 +106,7 @@ kind of processor only. In a terminal, `--with=find`, `helper` or `auto` chooses
   and hard links count once. Snapshots stay out.
 - Remote scans run several `find`s at once over one SSH connection, or the helper, which sends a
   hundred thousand files in about 160 KB.
-- Twelve threads read, also with fewer cores: with a cold cache they mostly wait for the disk.
+- One thread per CPU reads, up to twelve. Once they mostly wait, for a disk or a server, 48 more join.
 - Snapshots are listed per dataset. Listing a whole pool can take seconds.
 
 Median time to sum up a folder on ZFS with a warm cache, on a busy 6-core i7-8700K, with the tools

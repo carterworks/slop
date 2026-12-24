@@ -248,7 +248,7 @@ fn Scan.probe(s: Scan, h: Host, program: str, root: str, asked: Vec<Far>, alone:
     let u = Unpacker.new(ids)
     let any = false
     let _ = try {
-        let child = std.sys.spawn_io(h.command([program.clone(), if alone { "alone" } else { "all" }, root.clone()]), std.sys.SpawnOptions.piped())?
+        let child = std.sys.spawn_io(h.command(["env", "BLOOD_THREADS=64", program.clone(), if alone { "alone" } else { "all" }, root.clone()]), std.sys.SpawnOptions.piped())?
         let _ = try child.write_all(list.view_of())
         child.close_stdin()
         let buf = std.bytes.Bytes.with_capacity(CHUNK)

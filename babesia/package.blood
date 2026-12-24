@@ -3,7 +3,7 @@ Package {
     entry: "babesia.main"
     ffi: Ffi {
         symbols: ["babesia_candy_ready", "statfs"]
-        linux: Link { c_sources: ["native/candy.c"], c_flags: ["-std=c23", "-D_GNU_SOURCE"] }
+        linux: Link { c_sources: ["native/candy.c", "native/threads.c"], c_flags: ["-std=c23", "-D_GNU_SOURCE"] }
     }
     toolchain: "0.0.22"
     deps: [

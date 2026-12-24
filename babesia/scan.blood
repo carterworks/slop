@@ -4,9 +4,19 @@ namespace babesia
 
 /// Files from this size on get a node of their own. Smaller ones only count towards their folder.
 priv const BIG_FILE: u64 = 1_000_000
-/// Also on a machine with fewer cores: with a cold cache the threads wait for the disk most of the
-/// time, and more requests at once let it work on several.
-priv const WORKERS: u64 = 12
+/// More threads than this wait for each other in the file system when everything is in memory.
+priv const MOST_CORES: u64 = 12
+/// Threads that join once the others mostly wait, for a disk or for a server. A disk can put many
+/// requests in a good order, and a server answers them side by side.
+priv const WAITERS: u64 = 48
+/// From memory, an entry takes about 2 µs. This long on average means waiting.
+priv const WAIT_NS: u64 = 15_000
+/// How long a worker measures before it decides. Longer than the turn of another program that takes
+/// its CPU, which looks like waiting too.
+priv const SAMPLE_NS: u64 = 10_000_000
+/// A worker looks at the clock after this many entries. Without a usable TSC, as in some virtual
+/// machines, that takes longer than several `statx`.
+priv const TICK: u64 = 32
 priv const CHUNK: u64 = 64 * 1024
 /// Longer paths need several opens, which `open_path_bytes` does.
 priv const LONG_PATH: u64 = 3500
@@ -76,6 +86,8 @@ pub struct Scan {
     priv idle: std.sync.Atomic<u32>
     priv stop: std.sync.Atomic<bool>
     priv joins: std.sync.Mutex<Vec<Join>>
+    /// Says that the workers wait. Closed at the end of the scan.
+    priv waiting: std.sync.Channel<bool>
     /// Files and folders found so far on another machine.
     priv entries: std.sync.Atomic<u64>
     /// How fast each way to read a remote disk was, if this scan compared them.
@@ -90,13 +102,14 @@ pub fn Scan.new() -> Scan {
         todo: std.sync.Channel.unbounded<Work>(), found: std.sync.Channel.unbounded<Batch>()
         open: std.sync.Atomic.new(0u64), next_id: std.sync.Atomic.new(1u32)
         idle: std.sync.Atomic.new(0u32), stop: std.sync.Atomic.new(false)
-        joins: std.sync.Mutex.new([])
+        joins: std.sync.Mutex.new([]), waiting: std.sync.Channel.unbounded<bool>()
         entries: std.sync.Atomic.new(0u64), find_speed: std.sync.Atomic.new(0u32), helper_speed: std.sync.Atomic.new(0u32), unhelped: std.sync.Atomic.new(false)
     }
 }
 
 pub fn Scan.close(move s: Scan) {
-    let Scan { todo, found, joins, .. } = move s
+    let Scan { todo, found, joins, waiting, .. } = move s
+    (move waiting).release()
     let _ = std.sync.Mutex.into_inner(move joins)
     (move todo).release()
     (move found).release()
@@ -135,7 +148,13 @@ pub fn Scan.read_folders(s: Scan, root: str, folders: Vec<str>, alone: bool) nee
         path.push_str(folders[i])
         let _ = s.todo.send(Work { id: i.to_u32(), path })
     }
-    std.tasks.parallel_for(WORKERS, |_: u64| -> () { list_all(s, ground) })
+    let cores = std.num.clamp(std.os.cpu_count(), 2, MOST_CORES)
+    scope {
+        let first = fork { std.tasks.parallel_for(cores, |_: u64| -> () { list_all(s, ground) }) }
+        let slow = try { s.waiting.recv()? } catch { std.sync.ChannelClosed {} => false }
+        if slow { std.tasks.parallel_for(WAITERS, |_: u64| -> () { list_all(s, ground) }) }
+        first.join_ok()
+    }
     let Ground { top: opened, .. } = move ground
     match move opened { .Some(dir) => std.os.DirFd.close_quiet(move dir), .None => () }
 }
@@ -175,29 +194,52 @@ pub fn Scan.merge_into(s: Scan, mut d: Disk, budget_ns: u64) -> bool {
     }
 }
 
+/// How fast one worker is. `unseen` are the entries since `before`, when it last read the clock.
+@derive(Copy) priv struct Pace { before: u64, unseen: u64 = 0, spent: u64 = 0, entries: u64 = 0 }
+
+/// True when this worker mostly waited since the last answer.
+priv fn Pace.waits(mut p: Pace, now: u64) -> bool {
+    p.spent += now - p.before
+    p.entries += p.unseen
+    p.before = now
+    p.unseen = 0
+    if p.spent < SAMPLE_NS { return false }
+    let slow = p.spent / p.entries > WAIT_NS
+    p.spent = 0
+    p.entries = 0
+    slow
+}
+
 priv fn list_all(s: Scan, ground: Ground) needs { std.os.Libc } {
     let mine: Vec<Work> = []
     let buf = std.bytes.Bytes.zeroed(CHUNK)
     let out = Batch.new()
     let sent = std.perf.now_ns()
+    let pace = Pace { before: sent }
     loop {
         if mine.is_empty() {
             // Nobody may wait for this batch while this worker sleeps.
             s.send(mut out)
+            if pace.unseen > 0 && pace.waits(std.perf.now_ns()) { let _ = s.waiting.send(true) }
             let _ = s.idle.fetch_add(1, .AcqRel)
             let got = try { s.todo.recv()? } catch { std.sync.ChannelClosed {} => return }
             let _ = s.idle.fetch_sub(1, .AcqRel)
             mine.push(move got)
+            pace.before = std.perf.now_ns()
         }
         let job = try { mine.pop()? } catch { NotFound {} => continue() }
         let known = mine.len()
-        if !s.stopped() { s.list(job, ground, mut buf, mut mine, mut out) }
+        if !s.stopped() { pace.unseen += 1 + s.list(job, ground, mut buf, mut mine, mut out) }
         let added = mine.len() - known
-        let now = std.perf.now_ns()
-        if out.listed.len() >= 512 || now - sent > 30_000_000 { s.send(mut out); sent = now }
+        if pace.unseen >= TICK {
+            let now = std.perf.now_ns()
+            if pace.waits(now) { let _ = s.waiting.send(true) }
+            if now - sent > 30_000_000 { s.send(mut out); sent = now }
+        }
+        if out.listed.len() >= 512 { s.send(mut out) }
         // Count the new folders before this one is done, so the count cannot reach zero early.
         if added > 0 { let _ = s.open.fetch_add(added, .AcqRel) }
-        if s.open.fetch_sub(1, .AcqRel) == 1 { s.send(mut out); s.todo.close() }
+        if s.open.fetch_sub(1, .AcqRel) == 1 { s.send(mut out); s.todo.close(); s.waiting.close() }
         // Give the older half away, which has the larger subtrees, when somebody has nothing to do.
         if mine.len() > 1 && s.idle.load(.Acquire) > 0 {
             let half = mine.len() / 2
@@ -222,11 +264,13 @@ fn Scan.tally(s: Scan, b: Batch) {
     let _ = s.entries.fetch_add(n, .AcqRel)
 }
 
-/// Lists one folder, or a part of one, into `out` and puts its subfolders on `mine`.
-priv fn Scan.list(s: Scan, job: Work, ground: Ground, mut buf: std.bytes.Bytes, mut mine: Vec<Work>, mut out: Batch) needs { std.os.Libc } {
-    if !job.part.is_empty() { s.list_part(job, ground, mut mine, mut out); return }
+/// Lists one folder, or a part of one, into `out` and puts its subfolders on `mine`. Returns how
+/// many entries it looked at.
+priv fn Scan.list(s: Scan, job: Work, ground: Ground, mut buf: std.bytes.Bytes, mut mine: Vec<Work>, mut out: Batch) -> u64 needs { std.os.Libc } {
+    if !job.part.is_empty() { return s.list_part(job, ground, mut mine, mut out) }
     let me = Listed { id: job.id, identity: job.identity, kids_at: out.kids.len().to_u32(), links_at: out.links.len().to_u32() }
     let cut = false
+    let seen: u64 = 0
     try {
         let dir = ground.open(job.path)?
         defer std.os.DirFd.close_quiet(move dir)
@@ -234,7 +278,6 @@ priv fn Scan.list(s: Scan, job: Work, ground: Ground, mut buf: std.bytes.Bytes, 
         // The size of a ZFS folder is its number of entries with `.` and `..`, so the last one is
         // known and the read that only says "no more" can be left out.
         let expected = if job.size >= 2 && ground.zfs.contains(dev) { job.size - 2 } else { std.u64.MAX }
-        let seen: u64 = 0
         let cur = std.os.DirCursor.new()
         while seen != expected && !s.stopped() {
             if !cur.read_chunk(dir, mut buf, CHUNK)? { break }
@@ -248,6 +291,7 @@ priv fn Scan.list(s: Scan, job: Work, ground: Ground, mut buf: std.bytes.Bytes, 
     me.kids_end = out.kids.len().to_u32()
     me.links_end = out.links.len().to_u32()
     if cut { s.join(me, mut out) } else { out.listed.push(me) }
+    seen
 }
 
 /// Cuts the entries in `buf` into pieces for the other workers. Returns how many there were.
@@ -272,17 +316,19 @@ priv fn Scan.give_parts(s: Scan, job: Work, dev: u64, buf: std.bytes.Bytes, mut 
     }
 }
 
-priv fn Scan.list_part(s: Scan, job: Work, ground: Ground, mut mine: Vec<Work>, mut out: Batch) needs { std.os.Libc } {
+priv fn Scan.list_part(s: Scan, job: Work, ground: Ground, mut mine: Vec<Work>, mut out: Batch) -> u64 needs { std.os.Libc } {
+    let count: u64 = 0
     let me = Listed { id: job.id, kids_at: out.kids.len().to_u32(), links_at: out.links.len().to_u32() }
     try {
         let dir = ground.open(job.path)?
         defer std.os.DirFd.close_quiet(move dir)
         let cur = std.os.DirCursor.over(job.part.len(), 0)
-        let _ = s.stat_chunk(dir, job.identity.device, job.path, ground, job.part, mut cur, mut me, mut mine, mut out)?
+        count = s.stat_chunk(dir, job.identity.device, job.path, ground, job.part, mut cur, mut me, mut mine, mut out)?
     } catch { std.os.Errno { .. } => me.denied = true }
     me.kids_end = out.kids.len().to_u32()
     me.links_end = out.links.len().to_u32()
     s.join(me, mut out)
+    count
 }
 
 /// Takes the end of `out`, which `me` describes, to the other pieces of the folder. Whoever brings
