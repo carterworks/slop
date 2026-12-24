@@ -120,6 +120,34 @@ taking turns:
 | `dust -d 1` 1.2.8 | 100 ms | 2.29 s |
 | `du -s` | 332 ms | 7.70 s |
 
+The same Linux source on other filesystems, in a virtual machine with 4 CPUs. *Cold* means nothing
+cached and a disk that takes 1 ms per request; for NFS, a round trip takes 2 ms.
+
+| | Babesia | `bdu` | `dua` | `dust` | `du` |
+| --- | --- | --- | --- | --- | --- |
+| ext4, cold | **0.26 s** | 1.67 s | 1.67 s | 1.68 s | 6.53 s |
+| XFS, cold | **0.32 s** | 1.39 s | 1.40 s | 1.39 s | 5.41 s |
+| Btrfs, cold | **0.40 s** | 1.58 s | 1.57 s | 1.55 s | 6.00 s |
+| F2FS, cold | **0.82 s** | 1.70 s | 1.70 s | 1.72 s | 6.55 s |
+| NFS, cold | **0.98 s** | 10.2 s | 13.3 s | 13.0 s | – |
+| ext4, warm | 68 ms | 70 ms | 72 ms | 108 ms | 224 ms |
+| XFS, warm | 62 ms | 61 ms | 62 ms | 101 ms | 206 ms |
+| Btrfs, warm | 69 ms | 70 ms | 72 ms | 104 ms | 231 ms |
+| F2FS, warm | 64 ms | 64 ms | 67 ms | 103 ms | 215 ms |
+
+One folder with 100 thousand files on NFS is the exception: `bdu` needs 1.1 s for it, Babesia 1.3 s.
+
+Over SSH, the same folder with both ways to read another machine:
+
+| | `find` | Helper |
+| --- | --- | --- |
+| No delay | 1.5 s | 0.18 s |
+| 20 ms round trip | 1.8 s | 0.29 s |
+| 20 ms round trip, 20 Mbit/s | 3.2 s | 0.30 s |
+
+On a slow line, `Compression yes` for that host in `~/.ssh/config` makes `find` about a quarter
+faster. On a fast one it costs more than it saves, so Babesia does not ask for it.
+
 Unlike `du`, Babesia does not count the blocks that folders themselves take.
 
 Files that share blocks through `cp --reflink` or deduplication count each time.

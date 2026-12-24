@@ -33,6 +33,9 @@ BABESIA_STATIC=1 BLOOD_CPU=-march=x86-64 blood build babesia.probe --release -o 
   UI library has no custom materials on Linux, so `native/candy.c` adds a branch per material to its
   shader while it loads (`--wrap` in `nix/clang.nix`). After an update of `ui`, check that
   `babesia_candy_ready` still returns 1.
+- Blood runs one task per CPU, however many you fork, and slow file system calls hold their place.
+  `native/threads.c` lifts that for the scan's extra threads by setting `BLOOD_THREADS`; the static
+  probe gets it from the command that starts it. Code that computes must pick its own thread count.
 - `CANDY_*` in the shader and the constants in `candy.blood` are the same numbers.
 - While `History` is open, `App.files` is its map and the live one waits in `history.map`. Anything
   that starts another scan has to leave the history first, as `App.read` does.
