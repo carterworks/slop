@@ -49,15 +49,17 @@ pkgs.llvmPackages.stdenv.mkDerivation {
     cp -R ${deps} "$XDG_CACHE_HOME/blood/pkgs"
     chmod -R u+w "$XDG_CACHE_HOME/blood/pkgs"
     blood pkg fetch --offline
-    blood build babesia.main --release -o babesia
+    blood build babesia.main --release -o window
+    BABESIA_NO_WINDOW=1 blood build babesia.cli --release -o babesia
   '';
   # `ssh`, `zfs` and `sudo` come from the system: they must match its configuration and kernel.
   installPhase = ''
-    install -Dm755 babesia $out/libexec/babesia/bin/babesia
+    install -Dm755 babesia $out/bin/babesia
+    install -Dm755 window $out/libexec/babesia/bin/babesia
     install -Dm644 -t $out/libexec/babesia/share/babesia share/*
     install -Dm644 share/babesia.desktop $out/share/applications/babesia.desktop
     install -Dm644 share/babesia.svg $out/share/icons/hicolor/scalable/apps/babesia.svg
-    makeWrapper $out/libexec/babesia/bin/babesia $out/bin/babesia --suffix PATH : ${
+    makeWrapper $out/libexec/babesia/bin/babesia $out/libexec/babesia/window --suffix PATH : ${
       lib.makeBinPath [
         pkgs.git
         pkgs.glib

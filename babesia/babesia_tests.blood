@@ -622,3 +622,35 @@ test "playing the history starts over, stops at now, and ends when it is closed"
     a.act(.History(false))
     assert !a.history.playing && !a.history.open
 }
+
+test "a folder of any size gives all its files" {
+    provide { std.sys.Host, std.os.Libc, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let root = (Host {}).run(["mktemp", "-d", "/tmp/babesia-test-XXXXXX"]).out.trim()
+        defer { let _ = (Host {}).run(["rm", "-r", "--", root.clone()]) }
+        // The folder of 3000 takes several reads. ZFS says how many entries to expect.
+        let made = (Host {}).run(script(r#"
+            cd "$1" && mkdir none one three many many/below && touch one/a three/a three/b three/.c many/below/x || exit 1
+            cd many && seq -f 'a rather long name for one small file %g' 3000 | tr '\n' '\0' | xargs -0 touch
+        "#, [root.clone()]))
+        assert made.ok
+        assert read_disk(root, Host {}).files == 3005
+        assert read_disk("$root/many", Host {}).files == 3001
+        assert read_disk("$root/none", Host {}).files == 0
+    }
+}
+
+test "ZFS datasets are known by their device" {
+    let found = zfs_devices(parse_mounts("66 1 0:32 / / rw shared:1 - zfs zroot/root rw\n70 66 259:1 / /boot rw - vfat /dev/nvme0n1p1 rw\n71 66 0:300 / /data rw - zfs zroot/data rw\n"))
+    assert found.len() == 2
+    assert found.contains(32) && found.contains(std.os.linux_makedev(0, 300))
+}
+
+test "the command line" {
+    let time = parse_args(["--time", "/srv"])
+    assert time is .Some(a) && a.mode == "--time" && a.where == "/srv"
+    let shot = parse_args(["/srv", "--render", "wait", "shot=x.png"])
+    assert shot is .Some(a) && a.where == "/srv" && a.rest.len() == 2
+    assert parse_args([]) is .Some(a) && a.where == "/" && a.mode == ""
+    assert parse_args(["--tiem"]) is .None
+    assert parse_args(["/a", "/b"]) is .None
+}

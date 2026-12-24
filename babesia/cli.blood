@@ -1,0 +1,17 @@
+/// The program that people start. It sums up a folder by itself and becomes the program with the
+/// window for everything else: loading the window's libraries takes longer than a small scan.
+namespace babesia.cli
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.sys.FsSys, std.sys.ProcSys, std.os.Libc, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let args = std.os.args()
+        if babesia.summary_of(args) is .Some(path) { return babesia.time_scan(babesia.Host {}, path, (std.sys.Clock.wall().ns / 1_000_000_000).to_u32()) }
+        let own = std.sys.Fs.read_link("/proc/self/exe") ?? "/"
+        let window = std.path.join(std.path.parent(own) ?? "/", "../libexec/babesia/window")
+        let argv: Vec<str> = ["babesia"]
+        for a in args { argv.push(a.clone()) }
+        try { std.sys.exec_replace(window, argv, std.sys.EnvMap.from_entries_in(.Exact, std.sys.Env.vars_bytes()))? } catch { std.os.Errno { .. } | std.Malformed { .. } => () }
+        std.sys.Stdio.eprintln("babesia: cannot start $window")
+        1
+    }
+}

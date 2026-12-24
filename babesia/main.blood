@@ -9,25 +9,49 @@ usage: babesia [PATH | HOST:PATH | ssh://HOST/PATH] [--pools] [--time | --zfs | 
   --zfs     print pools and datasets, without a window
 """
 
+/// What the command line asks for. `rest` are the words after `mode`.
+pub struct Asked { where: str = "", mode: str = "", rest: Vec<str> = [], pools: bool = false }
+
+/// Nothing for a command line that makes no sense.
+pub fn parse_args(args: Vec<str>) -> Option<Asked> {
+    let a = Asked {}
+    for word in args {
+        if a.mode != "" { a.rest.push(word.clone()) }
+        else if word == "--help" || word == "-h" { a.mode = "--help" }
+        else if word == "--pools" { a.pools = true }
+        else if word == "--time" || word == "--zfs" || word == "--render" { a.mode = word.clone() }
+        else if word.starts_with("-") || a.where != "" { return .None }
+        else { a.where = word.clone() }
+    }
+    // The path may also come after the option, as in other tools.
+    if a.mode == "--time" && a.where == "" && a.rest.len() == 1 { a.where = a.rest[0].clone() }
+    if a.where == "" { a.where = "/" }
+    .Some(a)
+}
+
+fn full_path(path: str) -> str needs { std.sys.Env } {
+    std.path.normalize(if path.starts_with("/") { path.clone() } else { std.path.join(std.sys.Env.var("PWD") ?? "/", path) })
+}
+
+/// The folder to sum up, when that is all the command line asks for and it is on this machine.
+pub fn summary_of(args: Vec<str>) -> Option<str> needs { std.sys.Env, std.sys.Fs } {
+    let .Some(asked) = parse_args(args) else { return .None }
+    let Target { host, path } = parse_target(asked.where)
+    if asked.mode != "--time" || host.remote() { return .None }
+    let root = full_path(path)
+    if std.sys.Fs.exists(root) ?? false { .Some(root) } else { .None }
+}
+
 pub fn main() -> u8 {
     provide { std.sys.Host, std.sys.FsSys, std.os.Libc, ui.WindowHost, Volume, Sweets, std.tasks.Tasks = std.tasks.PoolTasks } {
-        let args = std.os.args()
-        let where = ""
-        let mode = ""
-        let rest: Vec<str> = []
-        let pools = false
-        for a in args {
-            if mode != "" { rest.push(a.clone()) }
-            else if a == "--pools" { pools = true }
-            else if a == "--time" || a == "--zfs" || a == "--render" { mode = a.clone() }
-            else if a.starts_with("-") || where != "" { std.sys.Stdio.eprintln(USAGE); return if a == "--help" || a == "-h" { 0 } else { 2 } }
-            else { where = a.clone() }
-        }
-        let Target { host, path } = parse_target(if where == "" { "/" } else { where })
+        let .Some(asked) = parse_args(std.os.args()) else { std.sys.Stdio.eprintln(USAGE); return 2 }
+        if asked.mode == "--help" { return printed("$USAGE\n") }
+        let Asked { where, mode, rest, pools } = move asked
+        let Target { host, path } = parse_target(where)
         if !host.valid() { std.sys.Stdio.eprintln("babesia: ${host.dest} is not a host name"); return 2 }
         let root = path
         if !host.remote() {
-            root = std.path.normalize(if root.starts_with("/") { root.clone() } else { std.path.join(std.sys.Env.var("PWD") ?? "/", root) })
+            root = full_path(root)
             if !(std.sys.Fs.exists(root) ?? false) { std.sys.Stdio.eprintln("babesia: $root does not exist"); return 1 }
         } else {
             let found = host.run(script("cd -- \"$1\" && pwd -P", [root]))
@@ -35,10 +59,10 @@ pub fn main() -> u8 {
             root = found.out.trim()
         }
         let now = (std.sys.Clock.wall().ns / 1_000_000_000).to_u32()
+        if mode == "--time" { return time_scan(host, root, now) }
         let app = App.new(Host { dest: host.dest.clone() }, root, if host.remote() { "" } else { std.sys.Env.var("HOME") ?? "" }, now)
         if pools { app.tab = .Pools }
         if !host.remote() { app.space = space_of(root) }
-        if mode == "--time" { return time_scan(host, root, now) }
         if mode == "--zfs" { return print_zfs(host) }
         if mode == "--render" { return babesia.shots.run(move app, rest) }
         let jobs: std.sync.Channel<Job> = std.sync.Channel.unbounded()
@@ -79,14 +103,14 @@ priv fn printed(out: str) -> u8 needs { std.sys.Stdio } {
     try { std.sys.Stdio.write_out(out)?; 0 } catch { std.sys.IoError { .. } => 1 }
 }
 
-priv fn time_scan(h: Host, root: str, now: u32) -> u8 needs { std.tasks.Tasks, std.os.Libc, std.sys.Stdio, std.sys.Process, std.sys.Fs } {
+pub fn time_scan(h: Host, root: str, now: u32) -> u8 needs { std.tasks.Tasks, std.os.Libc, std.sys.Stdio, std.sys.Process, std.sys.Fs } {
     let d = Disk.new(root, now)
     let scan = Scan.new()
     defer (move scan).close()
     let start = std.perf.now_ns()
     scope {
         let reader = fork { scan.run(h, root) }
-        while scan.merge_into(mut d, 1_000_000_000) { let _ = try { std.tasks.sleep(std.time.millis(2))? } catch { std.tasks.Cancelled { .. } => break } }
+        while scan.next() is .Some(batch) { d.merge(move batch) }
         reader.join_ok()
     }
     d.finish()

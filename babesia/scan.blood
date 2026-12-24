@@ -6,7 +6,9 @@ namespace babesia
 priv const BIG_FILE: u64 = 1_000_000
 /// More threads than this wait for each other in the file system instead of reading.
 priv const MAX_WORKERS: u64 = 12
-priv const CHUNK: u64 = 256 * 1024
+priv const CHUNK: u64 = 64 * 1024
+/// Longer paths need several opens, which `open_path_bytes` does.
+priv const LONG_PATH: u64 = 3500
 /// `statx` marks the root of a mount, even one on the same device.
 priv const MOUNT_ROOT: u64 = 0x2000
 
@@ -23,7 +25,10 @@ pub const NONE: u32 = 0xFFFF_FFFF
 }
 
 /// A folder to list.
-priv struct Work { id: u32, path: std.bytes.Bytes, identity: FolderId = FolderId {} }
+priv struct Work { id: u32, path: std.bytes.Bytes, identity: FolderId = FolderId {}, size: u64 = 0 }
+
+/// What every worker knows about the scan. `skip` is how much of a path lies above `top`.
+priv struct Ground { top: Option<std.os.DirFd>, skip: u64, enter: std.Set<str>, zfs: std.Set<u64> }
 
 /// One listed folder. Its own entries are `kids[kids_at..kids_end]` and `links[links_at..links_end]`.
 @derive(Copy) pub struct Listed {
@@ -94,9 +99,13 @@ pub fn Scan.read(s: Scan, h: Host, root: str, alone: bool) needs { std.tasks.Tas
         s.open.store(1, .Release)
         let path = std.bytes.Bytes.with_capacity(root.len())
         path.push_str(root)
+        let top: Option<std.os.DirFd> = try { .Some(std.os.DirFd.open_path_bytes(path.view_of(), false)?) } catch { std.os.Errno { .. } => .None }
+        let ground = Ground { top, skip: if root.ends_with("/") { root.len() } else { root.len() + 1 }, enter, zfs: zfs_devices(mounts) }
         let _ = s.todo.send(Work { id: 0, path })
         let n = std.num.clamp(std.os.cpu_count(), 2, MAX_WORKERS)
-        std.tasks.parallel_for(n, |_: u64| -> () { list_all(s, enter) })
+        std.tasks.parallel_for(n, |_: u64| -> () { list_all(s, ground) })
+        let Ground { top: opened, .. } = move ground
+        match move opened { .Some(dir) => std.os.DirFd.close_quiet(move dir), .None => () }
     }
     s.found.close()
 }
@@ -116,7 +125,7 @@ pub fn Scan.merge_into(s: Scan, mut d: Disk, budget_ns: u64) -> bool {
     }
 }
 
-priv fn list_all(s: Scan, enter: std.Set<str>) needs { std.os.Libc } {
+priv fn list_all(s: Scan, ground: Ground) needs { std.os.Libc } {
     let mine: Vec<Work> = []
     let buf = std.bytes.Bytes.zeroed(CHUNK)
     let out = Batch.new()
@@ -132,7 +141,7 @@ priv fn list_all(s: Scan, enter: std.Set<str>) needs { std.os.Libc } {
         }
         let job = try { mine.pop()? } catch { NotFound {} => continue() }
         let known = mine.len()
-        if !s.stopped() { s.list(job, enter, mut buf, mut mine, mut out) }
+        if !s.stopped() { s.list(job, ground, mut buf, mut mine, mut out) }
         let added = mine.len() - known
         let now = std.perf.now_ns()
         if out.listed.len() >= 512 || now - sent > 30_000_000 { s.send(mut out); sent = now }
@@ -158,15 +167,20 @@ fn Scan.send(s: Scan, mut out: Batch) {
 }
 
 /// Lists one folder into `out` and puts its subfolders on `mine`.
-priv fn Scan.list(s: Scan, job: Work, enter: std.Set<str>, mut buf: std.bytes.Bytes, mut mine: Vec<Work>, mut out: Batch) needs { std.os.Libc } {
+priv fn Scan.list(s: Scan, job: Work, ground: Ground, mut buf: std.bytes.Bytes, mut mine: Vec<Work>, mut out: Batch) needs { std.os.Libc } {
     let me = Listed { id: job.id, identity: job.identity, kids_at: out.kids.len().to_u32(), links_at: out.links.len().to_u32() }
     try {
-        let dir = std.os.DirFd.open_path_bytes(job.path.view_of(), false)?
+        let dir = ground.open(job.path)?
         defer std.os.DirFd.close_quiet(move dir)
-        let dev = std.sys.stat_dev(dir.borrow().fstat()?)
+        let dev = if job.identity.device != 0 { job.identity.device } else { std.sys.stat_dev(dir.borrow().fstat()?) }
+        // The size of a ZFS folder is its number of entries with `.` and `..`, so the last one is
+        // known and the read that only says "no more" can be left out.
+        let expected = if job.size >= 2 && ground.zfs.contains(dev) { job.size - 2 } else { std.u64.MAX }
+        let seen: u64 = 0
         let cur = std.os.DirCursor.new()
-        while !s.stopped() {
+        while seen != expected && !s.stopped() {
             let .Some(raw) = cur.next(dir, mut buf, CHUNK)? else { break }
+            seen += 1
             let name = buf.view_range(raw.name_off, raw.name_off + raw.name_len)
             let (e, edge) = try { stat_entry(dir, dev, buf, raw)? } catch {
                 std.os.Errno { code } => {
@@ -176,7 +190,7 @@ priv fn Scan.list(s: Scan, job: Work, enter: std.Set<str>, mut buf: std.bytes.By
                 }
             }
             let path = if e.dir { child_path(job.path, name) } else { std.bytes.Bytes.new() }
-            if edge != .Inside && !(e.dir && may_enter(edge, name, job.path, path, enter)) { me.skipped = true; continue }
+            if edge != .Inside && !(e.dir && may_enter(edge, name, job.path, path, ground.enter)) { me.skipped = true; continue }
             if e.dir && same(name, ".zfs") { continue }
             s.add_entry(dir, e, name, mut out, mut me, move path, mut mine)
         }
@@ -184,6 +198,14 @@ priv fn Scan.list(s: Scan, job: Work, enter: std.Set<str>, mut buf: std.bytes.By
     me.kids_end = out.kids.len().to_u32()
     me.links_end = out.links.len().to_u32()
     out.listed.push(me)
+}
+
+/// Opens a folder from the top of the scan, so the kernel does not walk the path above it again.
+priv fn Ground.open(g: Ground, path: std.bytes.Bytes) -> std.os.DirFd needs { std.os.Libc } fails { std.os.Errno } {
+    if g.top is .Some(top) && path.len() > g.skip && path.len() < LONG_PATH {
+        return top.open_dir_at_nofollow_bytes(path.view_range(g.skip, path.len()))?
+    }
+    std.os.DirFd.open_path_bytes(path.view_of(), false)?
 }
 
 /// `Volume` is a change of device without a mount, which is how Btrfs shows a subvolume.
@@ -225,7 +247,7 @@ priv fn Scan.add_entry(s: Scan, dir: std.os.DirFd, e: Entry, name: [u8], mut out
     if e.dir {
         let id = s.new_id()
         out.add_kid(id, name, true, 0, 0, 0)
-        mine.push(Work { id, path, identity: FolderId { device: e.device, ino: e.ino, seconds: e.modified, nanos: e.nanos } })
+        mine.push(Work { id, path, identity: FolderId { device: e.device, ino: e.ino, seconds: e.modified, nanos: e.nanos }, size: e.logical })
     } else { s.count_file(e, name, mut out, mut me) }
 }
 

@@ -31,6 +31,17 @@ priv const DISKS: [str; 9] = ["zfs", "btrfs", "ext4", "ext3", "ext2", "xfs", "f2
 
 pub fn below(path: str, dir: str) -> bool { path == dir || dir == "/" || path.starts_with("$dir/") }
 
+/// The device numbers of the ZFS datasets, as `stat` gives them.
+pub fn zfs_devices(ms: Vec<Mount>) -> std.Set<u64> {
+    let out: std.Set<u64> = std.Set.new()
+    for m in ms {
+        if m.kind != "zfs" { continue }
+        let part = m.dev.split(":")
+        if part.len() == 2 { let _ = out.insert(std.os.linux_makedev(number(part[0]).to_u32(), number(part[1]).to_u32())) }
+    }
+    out
+}
+
 priv fn joined(dir: str, rest: str) -> str {
     if rest == "" || rest == "/" { dir.clone() } else if dir == "/" { rest.clone() } else { "$dir$rest" }
 }

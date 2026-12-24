@@ -11,6 +11,10 @@ Run everything in `nix develop`. The `blood` skill is at `share/blood/skill` nex
 | `nix build .#checks.x86_64-linux.zfs` | Presses the real buttons on a ZFS pool in a virtual machine |
 | `babesia PATH --render STEP…` | Drives the window without a display and takes pictures, see `shots.blood` |
 
+`babesia.main` does everything. The package puts `babesia.cli` in front of it, which answers a local
+`--time` by itself and starts `libexec/babesia/window` for the rest. Build it with
+`BABESIA_NO_WINDOW=1`, or it loads the window's libraries too.
+
 ## Rules
 
 - **Never change a real pool to test something.** `--render` refuses changes until the step

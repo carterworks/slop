@@ -51,11 +51,15 @@ pkgs.runCommand "babesia-clang" { } ''
 
   cat > "$out/bin/clang" <<'WRAPPER'
   #!${pkgs.bash}/bin/bash
-  linkFlags=(-fuse-ld=lld ${search} -Wl,-rpath,${lib.makeLibraryPath libraries}
-             -Wl,--wrap=wgpuDeviceCreateShaderModule)
-  linkLibs=(-Wl,--push-state,--no-as-needed -lvulkan -Wl,--pop-state
-            -lwayland-client -lxkbcommon -lxcb -lxcb-randr -lwgpu_native
+  linkFlags=(-fuse-ld=lld ${search} -Wl,--wrap=wgpuDeviceCreateShaderModule)
+  linkLibs=(-Wl,--as-needed -lwayland-client -lxkbcommon -lxcb -lxcb-randr -lwgpu_native
             -lharfbuzz -lfontconfig -lfreetype -ldbus-1)
+  # The launcher has no window. Without these it starts in less than half the time. wgpu opens Vulkan by
+  # name, so nothing refers to it and the linker would drop it.
+  if [ -z "''${BABESIA_NO_WINDOW-}" ]; then
+    linkFlags+=(-Wl,-rpath,${lib.makeLibraryPath libraries})
+    linkLibs+=(-Wl,--no-as-needed -lvulkan)
+  fi
   # With __ELF__ defined, the UI's C sources also name the libraries in `.deplibs`.
   uiFlags=()
   for arg in "$@"; do

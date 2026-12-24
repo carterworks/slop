@@ -85,10 +85,26 @@ GNU `find`, which TrueNAS has. Moving to the Trash and the worktree checks work 
 
 - Local scans read directories with `getdents` and ask `statx` for only the fields they use, on all
   cores, with work stealing. 12.7 million files took 82 s from a cold cache on a 12-core machine.
+- On ZFS the size of a folder is its number of entries, so the read that only says "no more" is
+  left out.
+- `--time` runs in a small program of its own that does not load the window's libraries.
 - A scan enters child datasets and other disks, but no network or virtual filesystems. Bind mounts
   and hard links count once. Snapshots stay out.
 - Remote scans run several `find`s at once over one SSH connection.
 - Snapshots are listed per dataset. Listing a whole pool can take seconds.
+
+Median time to sum up a folder on ZFS with a warm cache, on a busy 6-core i7-8700K, with the tools
+taking turns:
+
+| | Linux source, 97 thousand entries | `~/Projects`, 1.3 million files |
+| --- | --- | --- |
+| **`babesia --time`** | **56 ms** | **0.96 s** |
+| `bdu -s` 0.1.3, from the Blood repo | 59 ms | 1.45 s |
+| `dua` 3.2.0 | 64 ms | 1.26 s |
+| `dust -d 1` 1.2.8 | 100 ms | 2.29 s |
+| `du -s` | 332 ms | 7.70 s |
+
+Unlike `du`, Babesia does not count the blocks that folders themselves take.
 
 Files that share blocks through `cp --reflink` or deduplication count each time.
 
