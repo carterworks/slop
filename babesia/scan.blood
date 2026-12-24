@@ -25,8 +25,15 @@ pub const NONE: u32 = 0xFFFF_FFFF
     modified: u32 = 0, nanos: u32 = 0
 }
 
-/// A folder to list.
-priv struct Work { id: u32, path: std.bytes.Bytes, identity: FolderId = FolderId {}, size: u64 = 0 }
+/// A folder to list, or with `part` some raw entries of one that was cut up.
+priv struct Work { id: u32, path: std.bytes.Bytes, identity: FolderId = FolderId {}, size: u64 = 0, part: std.bytes.Bytes = std.bytes.Bytes.new() }
+
+/// A folder whose entries went to several workers. The last of them puts the pieces together, so
+/// the folder still arrives in one piece.
+priv struct Join { left: u64, me: Listed, batch: Batch }
+/// A folder with this many bytes of entries, a few hundred, is cut up when somebody is idle.
+priv const WIDE: u64 = 12 * 1024
+priv const PIECE: u64 = 8 * 1024
 
 /// What every worker knows about the scan. `skip` is how much of a path lies above `top`.
 priv struct Ground { top: Option<std.os.DirFd>, skip: u64, enter: std.Set<str>, zfs: std.Set<u64> }
@@ -68,6 +75,7 @@ pub struct Scan {
     priv next_id: std.sync.Atomic<u32>
     priv idle: std.sync.Atomic<u32>
     priv stop: std.sync.Atomic<bool>
+    priv joins: std.sync.Mutex<Vec<Join>>
     /// Files and folders found so far on another machine.
     priv entries: std.sync.Atomic<u64>
     /// How fast each way to read a remote disk was, if this scan compared them.
@@ -82,12 +90,14 @@ pub fn Scan.new() -> Scan {
         todo: std.sync.Channel.unbounded<Work>(), found: std.sync.Channel.unbounded<Batch>()
         open: std.sync.Atomic.new(0u64), next_id: std.sync.Atomic.new(1u32)
         idle: std.sync.Atomic.new(0u32), stop: std.sync.Atomic.new(false)
+        joins: std.sync.Mutex.new([])
         entries: std.sync.Atomic.new(0u64), find_speed: std.sync.Atomic.new(0u32), helper_speed: std.sync.Atomic.new(0u32), unhelped: std.sync.Atomic.new(false)
     }
 }
 
 pub fn Scan.close(move s: Scan) {
-    let Scan { todo, found, .. } = move s
+    let Scan { todo, found, joins, .. } = move s
+    let _ = std.sync.Mutex.into_inner(move joins)
     (move todo).release()
     (move found).release()
 }
@@ -212,9 +222,11 @@ fn Scan.tally(s: Scan, b: Batch) {
     let _ = s.entries.fetch_add(n, .AcqRel)
 }
 
-/// Lists one folder into `out` and puts its subfolders on `mine`.
+/// Lists one folder, or a part of one, into `out` and puts its subfolders on `mine`.
 priv fn Scan.list(s: Scan, job: Work, ground: Ground, mut buf: std.bytes.Bytes, mut mine: Vec<Work>, mut out: Batch) needs { std.os.Libc } {
+    if !job.part.is_empty() { s.list_part(job, ground, mut mine, mut out); return }
     let me = Listed { id: job.id, identity: job.identity, kids_at: out.kids.len().to_u32(), links_at: out.links.len().to_u32() }
+    let cut = false
     try {
         let dir = ground.open(job.path)?
         defer std.os.DirFd.close_quiet(move dir)
@@ -225,25 +237,130 @@ priv fn Scan.list(s: Scan, job: Work, ground: Ground, mut buf: std.bytes.Bytes, 
         let seen: u64 = 0
         let cur = std.os.DirCursor.new()
         while seen != expected && !s.stopped() {
-            let .Some(raw) = cur.next(dir, mut buf, CHUNK)? else { break }
-            seen += 1
-            let name = buf.view_range(raw.name_off, raw.name_off + raw.name_len)
-            let (e, edge) = try { stat_entry(dir, dev, buf, raw)? } catch {
-                std.os.Errno { code } => {
-                    // A name can disappear between reading the directory and statting it.
-                    if code != std.os.ENOENT { me.denied = true }
-                    continue
-                }
+            if !cur.read_chunk(dir, mut buf, CHUNK)? { break }
+            if !cut && cur.chunk_bytes() >= WIDE && s.idle.load(.Acquire) > 0 {
+                cut = true
+                s.joins.with(|mut all: Vec<Join>| -> () { all.push(Join { left: 1, me: Listed { id: job.id, identity: job.identity }, batch: Batch.new() }) })
             }
-            let path = if e.dir { child_path(job.path, name) } else { std.bytes.Bytes.new() }
-            if edge != .Inside && !(e.dir && may_enter(edge, name, job.path, path, ground.enter)) { me.skipped = true; continue }
-            if e.dir && same(name, ".zfs") { continue }
-            s.add_entry(dir, e, name, mut out, mut me, move path, mut mine)
+            seen += if cut { s.give_parts(job, dev, buf, mut cur)? } else { s.stat_chunk(dir, dev, job.path, ground, buf, mut cur, mut me, mut mine, mut out)? }
         }
     } catch { std.os.Errno { .. } => me.denied = true }
     me.kids_end = out.kids.len().to_u32()
     me.links_end = out.links.len().to_u32()
-    out.listed.push(me)
+    if cut { s.join(me, mut out) } else { out.listed.push(me) }
+}
+
+/// Cuts the entries in `buf` into pieces for the other workers. Returns how many there were.
+priv fn Scan.give_parts(s: Scan, job: Work, dev: u64, buf: std.bytes.Bytes, mut cur: std.os.DirCursor) -> u64 fails { std.os.Errno } {
+    let count: u64 = 0
+    let from: u64 = 0
+    loop {
+        let more = cur.next_in_chunk(buf)? is .Some(_)
+        if more { count += 1 }
+        if (!more && cur.at() > from) || cur.at() - from >= PIECE {
+            let part = std.bytes.Bytes.with_capacity(cur.at() - from)
+            part.push_bytes(buf.view_range(from, cur.at()))
+            from = cur.at()
+            let path = std.bytes.Bytes.with_capacity(job.path.len())
+            path.push_bytes(job.path.view_of())
+            s.joins.with(|mut all: Vec<Join>| -> () { for i in 0..all.len() { if all[i].me.id == job.id { all[i].left += 1 } } })
+            let _ = s.open.fetch_add(1, .AcqRel)
+            let _ = s.todo.send(Work { id: job.id, path, identity: FolderId { device: dev }, part })
+        }
+        if !more { return count }
+        continue()
+    }
+}
+
+priv fn Scan.list_part(s: Scan, job: Work, ground: Ground, mut mine: Vec<Work>, mut out: Batch) needs { std.os.Libc } {
+    let me = Listed { id: job.id, kids_at: out.kids.len().to_u32(), links_at: out.links.len().to_u32() }
+    try {
+        let dir = ground.open(job.path)?
+        defer std.os.DirFd.close_quiet(move dir)
+        let cur = std.os.DirCursor.over(job.part.len(), 0)
+        let _ = s.stat_chunk(dir, job.identity.device, job.path, ground, job.part, mut cur, mut me, mut mine, mut out)?
+    } catch { std.os.Errno { .. } => me.denied = true }
+    me.kids_end = out.kids.len().to_u32()
+    me.links_end = out.links.len().to_u32()
+    s.join(me, mut out)
+}
+
+/// Takes the end of `out`, which `me` describes, to the other pieces of the folder. Whoever brings
+/// the last one gets the whole folder into `out`.
+priv fn Scan.join(s: Scan, me: Listed, mut out: Batch) {
+    let mine = Batch.new()
+    mine.take_from(out, me)
+    out.cut_back(me)
+    let done: Option<Join> = s.joins.with(|mut all: Vec<Join>| -> Option<Join> {
+        for i in 0..all.len() {
+            if all[i].me.id != me.id { continue }
+            all[i].batch.take_from(mine, Listed { kids_end: mine.kids.len().to_u32(), links_end: mine.links.len().to_u32(), id: me.id })
+            all[i].me.add(me)
+            all[i].left -= 1
+            return if all[i].left == 0 { all.try_remove(i) } else { .None }
+        }
+        .None
+    })
+    if move done is .Some(j) {
+        let whole = Listed { kids_at: out.kids.len().to_u32(), links_at: out.links.len().to_u32(), ..j.me }
+        out.take_from(j.batch, Listed { kids_end: j.batch.kids.len().to_u32(), links_end: j.batch.links.len().to_u32(), id: me.id })
+        whole.kids_end = out.kids.len().to_u32()
+        whole.links_end = out.links.len().to_u32()
+        out.listed.push(whole)
+    }
+}
+
+priv fn Listed.add(mut l: Listed, o: Listed) {
+    l.loose += o.loose
+    l.loose_logical += o.loose_logical
+    l.files += o.files
+    l.newest = std.num.max(l.newest, o.newest)
+    l.marks = l.marks | o.marks
+    l.denied = l.denied || o.denied
+    l.skipped = l.skipped || o.skipped
+}
+
+/// Copies the kids and links that `l` covers in `from`.
+priv fn Batch.take_from(mut b: Batch, from: Batch, l: Listed) {
+    for i in l.kids_at.to_u64()..l.kids_end.to_u64() {
+        let k = from.kids[i]
+        let name_at = b.names.len().to_u32()
+        b.names.push_bytes(from.names.view_range(k.name_at.to_u64(), k.name_at.to_u64() + k.name_len.to_u64()))
+        b.kids.push(Kid { name_at, ..k })
+    }
+    for i in l.links_at.to_u64()..l.links_end.to_u64() { b.links.push(from.links[i]) }
+}
+
+/// Takes the last kids and links away again. `l` has to be the last one that was added.
+priv fn Batch.cut_back(mut b: Batch, l: Listed) {
+    if l.kids_at < l.kids_end { b.names.truncate(b.kids[l.kids_at.to_u64()].name_at.to_u64()) }
+    b.kids.truncate(l.kids_at.to_u64())
+    b.links.truncate(l.links_at.to_u64())
+}
+
+/// Stats the entries that `cur` has left in `buf`. Returns how many there were.
+priv fn Scan.stat_chunk(
+    s: Scan, dir: std.os.DirFd, dev: u64, around: std.bytes.Bytes, ground: Ground, buf: std.bytes.Bytes, mut cur: std.os.DirCursor
+    mut me: Listed, mut mine: Vec<Work>, mut out: Batch
+) -> u64 needs { std.os.Libc } fails { std.os.Errno } {
+    let count: u64 = 0
+    while !s.stopped() {
+        let .Some(raw) = cur.next_in_chunk(buf)? else { break }
+        count += 1
+        let name = buf.view_range(raw.name_off, raw.name_off + raw.name_len)
+        let (e, edge) = try { stat_entry(dir, dev, buf, raw)? } catch {
+            std.os.Errno { code } => {
+                // A name can disappear between reading the directory and statting it.
+                if code != std.os.ENOENT { me.denied = true }
+                continue
+            }
+        }
+        let path = if e.dir { child_path(around, name) } else { std.bytes.Bytes.new() }
+        if edge != .Inside && !(e.dir && may_enter(edge, name, around, path, ground.enter)) { me.skipped = true; continue }
+        if e.dir && same(name, ".zfs") { continue }
+        s.add_entry(dir, e, name, mut out, mut me, move path, mut mine)
+    }
+    count
 }
 
 /// Opens a folder from the top of the scan, so the kernel does not walk the path above it again.

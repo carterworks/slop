@@ -100,6 +100,7 @@ kind of processor only. In a terminal, `--with=find`, `helper` or `auto` chooses
   cores, with work stealing. 12.7 million files took 82 s from a cold cache on a 12-core machine.
 - On ZFS the size of a folder is its number of entries, so the read that only says "no more" is
   left out.
+- A folder with thousands of files is cut up, so all threads work on it.
 - `--time` runs in a small program of its own that does not load the window's libraries.
 - A scan enters child datasets and other disks, but no network or virtual filesystems. Bind mounts
   and hard links count once. Snapshots stay out.

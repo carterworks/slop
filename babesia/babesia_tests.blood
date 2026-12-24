@@ -698,6 +698,33 @@ test "a folder of any size gives all its files" {
     }
 }
 
+test "a folder that several workers share arrives whole" {
+    provide { std.sys.Host, std.os.Libc, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let root = (Host {}).run(["mktemp", "-d", "/tmp/babesia-test-XXXXXX"]).out.trim()
+        defer { let _ = (Host {}).run(["rm", "-r", "--", root.clone()]) }
+        let made = (Host {}).run(script(r#"
+            mkdir "$1/wide" && cd "$1/wide" || exit 1
+            seq -f 'a rather long name for one small file %g' 4000 | tr '\n' '\0' | xargs -0 touch
+            echo '{}' > package.json; mkdir node_modules; head -c 200000 /dev/urandom > node_modules/x
+            for i in $(seq 50); do mkdir "sub $i"; echo $i > "sub $i/file"; done
+            for i in 1 2 3; do head -c 1500000 /dev/urandom > "big $i"; ln "big $i" "again $i"; done
+            sync
+            # ZFS knows the blocks of a new file only after its next transaction group.
+            for i in $(seq 300); do [ $(stat -c %b 'big 3') -gt 2000 ] && [ $(stat -c %b node_modules/x) -gt 300 ] && [ $(stat -c %b 'sub 50/file') -gt 0 ] && break; sleep 0.1; done
+            find "$1" ! -type d -printf '%i %b\n' | sort -u | awk '{ s += $2 * 512 } END { print s }'
+        "#, [root.clone()]))
+        assert made.ok
+        // Who gets which piece differs from run to run.
+        for _ in 0..20 {
+            let d = read_disk(root, Host {})
+            assert d.files == 4058 && d.denied == 0
+            assert d.bytes(0) == number(made.out.trim())
+            assert d.items.len() == 1 && d.items[0].kind == Kind.Node
+            assert d.nodes.len() == 1 + 1 + 51 + 6
+        }
+    }
+}
+
 test "ZFS datasets are known by their device" {
     let found = zfs_devices(parse_mounts("66 1 0:32 / / rw shared:1 - zfs zroot/root rw\n70 66 259:1 / /boot rw - vfat /dev/nvme0n1p1 rw\n71 66 0:300 / /data rw - zfs zroot/data rw\n"))
     assert found.len() == 2
