@@ -1,6 +1,6 @@
 /// Drives the real window without a display: `babesia PATH --render STEP…`.
 ///
-///   size=1440x900   move=X,Y   click=X,Y   scroll=X,Y,DY   text=…   key=enter|escape|back
+///   size=1440x900   move=X,Y   click=X,Y   scroll=X,Y,DY   text=…   key=enter|escape|back|left|right
 ///   drag=X,Y,DX      away            shot=FILE.ppm          changes
 ///
 /// Every step waits until the scan, the jobs and the motion of the one before it are done. Steps
@@ -62,7 +62,7 @@ fn settle(mut app: babesia.App, mut stage: Stage, scan: babesia.Scan) -> bool ne
             if job is .Scan { again = true; continue }
             if !stage.changes && (job is .Run { .. } || job is .Trash { .. } || job is .Restore { .. }) { std.sys.Stdio.eprintln("babesia: refused a change without `changes`"); continue }
             let host = babesia.Host { dest: app.host.dest.clone() }
-            if babesia.do_job(host, move job) is .Some(done) { app.take(move done) }
+            if babesia.do_job(host, move job, std.sync.Atomic.new(app.history.visit)) is .Some(done) { app.take(move done) }
         }
         if again { return false }
         if app.reading {
@@ -122,7 +122,7 @@ fn step(mut app: babesia.App, mut stage: Stage, line: str) -> u8 needs { ui.Wind
         }
         "scroll" => { send(mut app, mut stage, .Wheel { x, y, dy: z }) }
         "text" => { send(mut app, mut stage, .Commit { text: value.clone() }) }
-        "key" => { send(mut app, mut stage, .Key { key: match value { "enter" => ui.KeyIn.Enter, "back" => ui.KeyIn.Backspace, _ => ui.KeyIn.Escape } }) }
+        "key" => { send(mut app, mut stage, .Key { key: match value { "enter" => ui.KeyIn.Enter, "left" => ui.KeyIn.Left, "right" => ui.KeyIn.Right, "back" => ui.KeyIn.Backspace, _ => ui.KeyIn.Escape } }) }
         "shot" => { return shoot(mut stage, value) }
         _ => { std.sys.Stdio.eprintln("babesia: unknown step $line"); return 2 }
     }

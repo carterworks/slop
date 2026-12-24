@@ -84,10 +84,13 @@ fn Scan.new_id(s: Scan) -> u32 { s.next_id.fetch_add(1, .Relaxed) }
 
 /// Lists everything below `root`, on this machine or another, and returns when all of it is in
 /// the channel.
-pub fn Scan.run(s: Scan, h: Host, root: str) needs { std.tasks.Tasks, std.os.Libc, std.sys.Process, std.sys.Fs } {
-    if h.remote() { s.run_remote(h, root) } else {
+pub fn Scan.run(s: Scan, h: Host, root: str) needs { std.tasks.Tasks, std.os.Libc, std.sys.Process, std.sys.Fs } { s.read(h, root, false) }
+
+/// With `alone`, it stays in the filesystem that holds `root`, as a snapshot does.
+pub fn Scan.read(s: Scan, h: Host, root: str, alone: bool) needs { std.tasks.Tasks, std.os.Libc, std.sys.Process, std.sys.Fs } {
+    if h.remote() { s.run_remote(h, root, alone) } else {
         let mounts = parse_mounts(std.sys.Fs.read_text("/proc/self/mountinfo") ?? "")
-        let enter = crossings(mounts, root)
+        let enter = if alone { std.Set.new() } else { crossings(mounts, root) }
         s.open.store(1, .Release)
         let path = std.bytes.Bytes.with_capacity(root.len())
         path.push_str(root)

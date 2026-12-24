@@ -45,12 +45,14 @@ pub fn main() -> u8 {
         defer (move jobs).release()
         let results: std.sync.Channel<Done> = std.sync.Channel.unbounded()
         defer (move results).release()
+        let visit = std.sync.Atomic.new(0u64)
         let code: u8 = 0
         scope {
             // Two, so that a slow `zfs diff` does not hold up everything else.
-            let first = fork { work_off(host, jobs, results) }
-            let second = fork { work_off(host, jobs, results) }
-            code = window(move app, jobs, results)
+            let first = fork { work_off(host, jobs, results, visit) }
+            let second = fork { work_off(host, jobs, results, visit) }
+            code = window(move app, jobs, results, visit)
+            visit.store(std.u64.MAX, .Release)
             jobs.close()
             first.join_ok()
             second.join_ok()
@@ -107,7 +109,7 @@ priv fn print_zfs(h: Host) -> u8 needs { std.sys.Process, std.sys.Stdio } {
 }
 
 /// Shows the window and keeps reading the disk until the user closes it.
-fn window(move app: App, jobs: std.sync.Channel<Job>, results: std.sync.Channel<Done>) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, ui.WindowHost, std.tasks.Tasks, std.os.Libc, Sweets } {
+fn window(move app: App, jobs: std.sync.Channel<Job>, results: std.sync.Channel<Done>, visit: std.sync.Atomic<u64>) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, ui.WindowHost, std.tasks.Tasks, std.os.Libc, Sweets } {
     let (w, h) = (1440.0f32, 900.0f32)
     let sh = ui.Window.open(w, h, "Babesia", ui.tokens.Theme.Dark, ui.SurfaceMode.Standard { min_w_pt: 940.0, min_h_pt: 640.0 })
     if !sh.is_open() { std.sys.Stdio.eprintln("babesia: no window. It needs Wayland or X11 and a Vulkan driver."); return 2 }
@@ -118,12 +120,12 @@ fn window(move app: App, jobs: std.sync.Channel<Job>, results: std.sync.Channel<
     let root = app.files.disk.root.clone()
     app.read(root)
     let more = true
-    while more { more = session(mut app, mut sh, mut scene, jobs, results) }
+    while more { more = session(mut app, mut sh, mut scene, jobs, results, visit) }
     0
 }
 
 /// One scan and the time until the next one. True when the user asks for another.
-fn session(mut app: App, mut sh: ui.Window, mut scene: ui.Scene<Msg>, jobs: std.sync.Channel<Job>, results: std.sync.Channel<Done>) -> bool needs { std.sys.Fs, std.sys.Process, ui.WindowHost, std.tasks.Tasks, std.os.Libc } {
+fn session(mut app: App, mut sh: ui.Window, mut scene: ui.Scene<Msg>, jobs: std.sync.Channel<Job>, results: std.sync.Channel<Done>, visit: std.sync.Atomic<u64>) -> bool needs { std.sys.Fs, std.sys.Process, ui.WindowHost, std.tasks.Tasks, std.os.Libc } {
     let scan = Scan.new()
     defer (move scan).close()
     let root = app.files.disk.root.clone()
@@ -133,14 +135,14 @@ fn session(mut app: App, mut sh: ui.Window, mut scene: ui.Scene<Msg>, jobs: std.
     for j in move queued { if !(j is .Scan) { app.jobs.push(move j) } }
     scope {
         let reader = fork { scan.run(host, root) }
-        again = turn(mut app, mut sh, mut scene, scan, jobs, results)
+        again = turn(mut app, mut sh, mut scene, scan, jobs, results, visit)
         scan.cancel()
         reader.join_ok()
     }
     again
 }
 
-fn turn(mut app: App, mut sh: ui.Window, mut scene: ui.Scene<Msg>, scan: Scan, jobs: std.sync.Channel<Job>, results: std.sync.Channel<Done>) -> bool needs { ui.WindowHost } {
+fn turn(mut app: App, mut sh: ui.Window, mut scene: ui.Scene<Msg>, scan: Scan, jobs: std.sync.Channel<Job>, results: std.sync.Channel<Done>, visit: std.sync.Atomic<u64>) -> bool needs { ui.WindowHost } {
     let ev: buf<ui.engine.HostEvent> = std.buf.filled<ui.engine.HostEvent>(32, ui.engine.HostEvent { kind: 0, mods: 0, a: 0, b: 0, t_ns: 0 })
     let started = std.perf.now_ns()
     let last = started
@@ -150,6 +152,7 @@ fn turn(mut app: App, mut sh: ui.Window, mut scene: ui.Scene<Msg>, scan: Scan, j
         let open = sh.poll_inputs_with(if moving { 1 } else { 60 }, mut into, mut scene, mut app, ui.OutlineText {}, draw) { mut a, move msg, move cmds => a.act(msg); move cmds }
         if !open { return false }
         if std.mem.replace(mut app.copy_path, .None) is .Some(path) { let _ = sh.clipboard_write(path) }
+        visit.store(app.history.visit, .Release)
         let again = false
         let queued = std.mem.replace(mut app.jobs, [])
         for j in move queued { if j is .Scan { again = true } else { let _ = jobs.try_send(move j) } }

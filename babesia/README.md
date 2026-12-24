@@ -30,6 +30,22 @@ It needs Wayland or X11 and a Vulkan driver. `--time` and `--zfs` print to the t
 - *Versions* on a picked folder lists its older states in ZFS snapshots. *Restore* puts a copy
   beside the current one and never overwrites.
 
+## History
+
+![History](docs/history.webp)
+
+*History* above the map takes the folder on it back through the snapshots of its ZFS dataset. Drag
+the dates below the map, use the left and right keys, or press *Play*, and the sweets grow, shrink
+and vanish.
+
+- The bars show how large the folder was. The panel lists what changed between that date and now.
+- Go into folders as usual, also into those that are gone by now. *Restore a copy* brings one back
+  beside the original, and *Look inside* opens the snapshot itself.
+- Every snapshot is one more scan. They run in the background, both ends first, and the date you
+  look at jumps the queue. A snapshot that nothing was written before is not read again.
+- With more than 64 snapshots, it shows 64 spread evenly over all of them.
+- Child datasets have snapshots of their own and stay out.
+
 ## Pools
 
 - The map comes from ZFS's own accounting, so it is there at once, whatever the size.

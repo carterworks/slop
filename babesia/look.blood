@@ -62,6 +62,11 @@ pub fn draw(a: App, mut v: ui.View<Msg>) {
     // At rest nothing leaves the map but the glow of the outer sweets, which a clip would cut off.
     let zooming = (if a.tab == .Files { a.files.zoom } else { a.pools.zoom }) < 1.0
     v.key(ui.KeyIn.Escape, ui.Mods {}, .Up)
+    if a.tab == .Files && a.history.open {
+        v.key(ui.KeyIn.Left, ui.Mods {}, .Step(true))
+        v.key(ui.KeyIn.Right, ui.Mods {}, .Step(false))
+        v.key(ui.KeyIn.Space, ui.Mods {}, .Play)
+    }
     v.key(ui.KeyIn.Char { ch: 'r' }, ui.Mods { cmd: true }, .Rescan)
     v.key(ui.KeyIn.Char { ch: '1' }, ui.Mods { cmd: true }, .Show(.Files))
     v.key(ui.KeyIn.Char { ch: '2' }, ui.Mods { cmd: true }, .Show(.Pools))
@@ -79,10 +84,12 @@ pub fn draw(a: App, mut v: ui.View<Msg>) {
                     _ => .Pass
                 }
             }
+            if a.tab == .Files && a.history.open { strip(a, mut v, mw) }
             foot(a, mut v, mw)
         }
         v.col("panel", ui.Box { w: .Fixed(PANEL_W), h: .Fill, pad: ui.Insets { left: 18.0, top: 16.0, right: 18.0, bottom: 16.0 } }) { mut v =>
             if a.ask is .Some(ask) { ask_sheet(a, ask, mut v, PANEL_W - 36.0) }
+            else if a.tab == .Files && a.history.open { history_panel(a, mut v, PANEL_W - 36.0) }
             else if a.tab == .Files { files_panel(a, mut v, PANEL_W - 36.0) }
             else { pools_panel(a, mut v, PANEL_W - 36.0) }
         }
@@ -123,11 +130,14 @@ priv fn top(a: App, mut v: ui.View<Msg>, w: f32) {
             v.text("progress", "Reading folders   ${fixed(a.took.to_f64(), 1)} s", font(mut v, 13.0, ui.FACE_MEDIUM, 0.75))
             return
         }
+        if a.history.open { history_tools(a, mut v); return }
+        let past = a.has_history()
         let hint = if a.filters.trees { "Search worktree paths" } else { "Search cleanup paths or categories" }
-        v.field("query", hint, a.filters.query, ui.FieldSpec { w: .Fixed(std.num.min(w - 410.0, 360.0)), h: .Fixed(32.0), style: field_style(mut v) }) { move text => .Search(move text) }
+        v.field("query", hint, a.filters.query, ui.FieldSpec { w: .Fixed(std.num.min(w - if past { 490.0 } else { 410.0 }, 360.0)), h: .Fixed(32.0), style: field_style(mut v) }) { move text => .Search(move text) }
         if a.filters.active() { candy_button(a, mut v, "reset", "Reset", 60.0, 27.0, DARK, .ResetFilters) }
         if a.in_snapshot() { candy_button(a, mut v, "live", "Leave snapshot", 116.0, 27.0, GRAPE, .Live) }
         v.space()
+        if past { candy_button(a, mut v, "history", "History", 70.0, 27.0, GRAPE, .History(true)) }
         views(a, mut v)
         choice(a, mut v, "all", "All files", 78.0, !a.files.matches, .Layout(false))
         choice(a, mut v, "matches", "Matches only", 104.0, a.files.matches, .Layout(true))
@@ -212,6 +222,7 @@ priv fn files_foot(a: App) -> (str, str) {
             return (place(a, d.path(node)), if d.item_at(node) is .Some(ix) { "$size  ${d.items[ix].kind.label()}$saved" } else if bad > 0 { "${size_text(bad)} of $size to review$saved" } else { "$size$saved" })
         }
     }
+    if a.history.open { return (if a.solid.open { "Drag the dates, or drag the map to turn it." } else { "Drag the dates, or use the left and right keys." }, "") }
     let left = if d.denied > 0 && !a.reading { "Could not read ${count_text(d.denied)} folders." } else if a.in_snapshot() { "Looking into a snapshot. Nothing here can change." } else if a.solid.open { "Drag to turn, click to go in." } else { "A pearl marks what can be built or downloaded again." }
     (left, if a.reading { "" } else { "${count_text(d.files)} files in ${fixed(a.took.to_f64(), 1)} s" })
 }
@@ -238,6 +249,8 @@ priv fn pools_foot(a: App) -> (str, str) {
 priv fn nothing_text(a: App, c: Chart) -> str {
     if a.tab == .Pools { return a.zfs_problem.clone() }
     if a.reading { return "" }
+    if a.history.open && !a.history.knows(a.history.shown) { return "Reading the folder…" }
+    if a.history.open && c.disk.bytes(c.focus) == 0 { return if a.history.moments[a.history.shown].partial { "This snapshot could not be read." } else { "This folder was not here at that time." } }
     if c.matches { return "No matches here. Reset the filters or choose a parent folder." }
     let bytes = c.disk.bytes(c.focus)
     if bytes == 0 { return "Nothing here" }
@@ -298,8 +311,19 @@ priv fn looks_for(a: App, c: Chart, cs: [Cell]) -> Vec<Look> {
     let floor = NONE
     for i in 0..cs.len { if cs[i].up == NONE && cs[i].node != REST { outer += 1; if cs[i].group { floor = i.to_u32() } } }
     if outer != 1 { floor = NONE }
+    let sections = sections_of(a, c, cs, floor)
+    for i in 0..cs.len { looks.push(look_of(a, c, cs, i, sections, floor)) }
+    looks
+}
+
+/// The flavour of every section.
+priv fn sections_of(a: App, c: Chart, cs: [Cell], floor: u32) -> std.Map<u32, u64> {
     let sections: std.Map<u32, u64> = std.Map.new()
     let taken: u32 = 0
+    if !c.disk.steady.is_empty() {
+        for k in cs { if k.up == floor && k.node != REST { return a.tastes(c.disk, c.disk.parent(k.top)) } }
+        return sections
+    }
     // The layout puts the largest first, so those get to choose. Flavours start again after eight.
     for k in cs {
         if k.up != floor || k.node == REST { continue }
@@ -308,8 +332,29 @@ priv fn looks_for(a: App, c: Chart, cs: [Cell]) -> Vec<Look> {
         if taken == 0xFF { taken = 0 }
         let _ = sections.insert(k.top, f)
     }
-    for i in 0..cs.len { looks.push(look_of(a, c, cs, i, sections, floor)) }
-    looks
+    sections
+}
+
+/// The flavours in a folder that shows several times. They come from the sizes of today, as on the
+/// live map, and what is gone chooses last. So none changes from one date to the next.
+priv fn App.tastes(a: App, d: Disk, folder: u32) -> std.Map<u32, u64> {
+    let kids: Vec<u32> = []
+    let c = d.nodes[folder.to_u64()].first
+    while c != NONE { kids.push(c); c = d.nodes[c.to_u64()].next }
+    let today = a.history.moments.len() - 1
+    kids.sort_by { (x: u32, y: u32) -> Ordering =>
+        let by_size = a.history.size(today, y).cmp(a.history.size(today, x))
+        if by_size == .Equal { d.steady[y.to_u64()].cmp(d.steady[x.to_u64()]) } else { by_size }
+    }
+    let out: std.Map<u32, u64> = std.Map.new()
+    let taken: u32 = 0
+    for k in kids {
+        let f = flavour(d.name(k), taken)
+        taken = taken | (1u32 << f.to_u32())
+        if taken == 0xFF { taken = 0 }
+        let _ = out.insert(k, f)
+    }
+    out
 }
 
 /// Everything on the map is paint on one node: thousands of cells cost no layout.

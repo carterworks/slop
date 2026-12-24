@@ -62,6 +62,8 @@ pub struct Disk {
     sums: [Sum; 16] = [Sum {}; 16]
     files: u64 = 0
     denied: u64 = 0
+    /// The usual size of every node, for a disk that shows several times. The layout follows it.
+    steady: Vec<u64> = []
     now: u32
 }
 
@@ -378,6 +380,54 @@ pub fn Disk.add(mut d: Disk, parent: u32, name: str, dir: bool, bytes: u64) -> u
     d.add_bytes(node, bytes, bytes)
     node
 }
+
+/// The part of a finished tree below `top` that is worth keeping for a small picture.
+pub fn Disk.trimmed(d: Disk, top: u32) -> Disk {
+    let least = std.num.max(d.bytes(top) / 100_000, 1u64)
+    let out = Disk.new(d.path(top), d.now)
+    out.files = d.files
+    out.denied = d.denied
+    out.nodes[0].bytes = d.bytes(top)
+    let open: Vec<(u32, u32)> = [(top, 0)]
+    while !open.is_empty() {
+        let (from, to) = open.pop() ?? (0, 0)
+        let c = d.nodes[from.to_u64()].first
+        while c != NONE {
+            if d.bytes(c) >= least {
+                let node = out.add(to, d.name(c), d.is_dir(c), 0)
+                out.nodes[node.to_u64()].bytes = d.bytes(c)
+                if d.is_dir(c) { open.push((c, node)) }
+            }
+            c = d.nodes[c.to_u64()].next
+        }
+    }
+    out
+}
+
+/// Adds the folders and files of `other` that are not here yet, and returns its size for every
+/// node here.
+pub fn Disk.absorb(mut d: Disk, other: Disk) -> Vec<u64> {
+    let bytes: Vec<u64> = Vec.filled(d.nodes.len(), 0)
+    let open: Vec<(u32, u32)> = [(0, 0)]
+    while !open.is_empty() {
+        let (from, to) = open.pop() ?? (0, 0)
+        bytes[to.to_u64()] = other.bytes(from)
+        let known: std.Map<str, u32> = std.Map.new()
+        let mine = d.nodes[to.to_u64()].first
+        while mine != NONE { known.insert(d.key(mine), mine); mine = d.nodes[mine.to_u64()].next }
+        let c = other.nodes[from.to_u64()].first
+        while c != NONE {
+            let node = known.get(other.key(c)) ?? NONE
+            if node == NONE { node = d.add(to, other.name(c), other.is_dir(c), 0); bytes.push(0) }
+            open.push((c, node))
+            c = other.nodes[c.to_u64()].next
+        }
+    }
+    bytes
+}
+
+/// A file and a folder can have the same name at different times.
+priv fn Disk.key(d: Disk, node: u32) -> str { if d.is_dir(node) { "${d.name(node)}/" } else { d.name(node) } }
 
 /// The node for `path`, as far down as the tree goes.
 pub fn Disk.find(d: Disk, path: str) -> u32 {

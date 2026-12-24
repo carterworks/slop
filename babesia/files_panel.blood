@@ -196,7 +196,7 @@ priv fn card(a: App, node: u32, mut v: ui.View<Msg>, w: f32) {
     v.col("card", ui.Box { w: .Fixed(w), style: card_style(mut v), gap: 4.0 }) { mut v =>
         let item = a.item()
         v.row("title", ui.Box { w: .Fixed(inner), align: .Center, gap: 5.0 }) { mut v =>
-            v.text("kind", if item is .Some(it) { it.kind.label() } else { "One large file" }, font(mut v, 12.0, ui.FACE_MEDIUM, 0.8))
+            v.text("kind", if item is .Some(it) { it.kind.label() } else if d.is_dir(node) { "Folder" } else { "One large file" }, font(mut v, 12.0, ui.FACE_MEDIUM, 0.8))
             v.space()
             if d.parent(node) != a.files.focus { candy_button(a, mut v, "locate", "Locate", 62.0, 25.0, DARK, .Locate) }
             candy_button(a, mut v, "close", "Close", 56.0, 25.0, DARK, .Up)
@@ -214,6 +214,11 @@ priv fn card(a: App, node: u32, mut v: ui.View<Msg>, w: f32) {
         gap(mut v, "gap", 6.0)
         v.row("buttons", ui.Box { gap: 6.0 }) { mut v =>
             if a.can_trash(node) { candy_button(a, mut v, "drain", if a.busy { "Moving…" } else if a.armed { "Confirm" } else { "Move to Trash" }, 106.0, 32.0, if a.armed { LEMON } else { TANGERINE }, .Drain) }
+            if a.history.open {
+                if a.then_path(node) != "" { candy_button(a, mut v, "revive", if a.busy { "Restoring…" } else { "Restore a copy" }, 116.0, 32.0, GRAPE, .Revive) }
+                candy_button(a, mut v, "copy", "Copy", 52.0, 32.0, DARK, .CopyPath)
+                return
+            }
             if !a.in_snapshot() && a.zfs.set_of(d.path(node)) is .Some(_) { candy_button(a, mut v, "versions", "Versions", 78.0, 32.0, GRAPE, .FindVersions) }
             if !a.host.remote() { candy_button(a, mut v, "reveal", "Open", 54.0, 32.0, DARK, .Reveal) }
             candy_button(a, mut v, "copy", "Copy", 52.0, 32.0, DARK, .CopyPath)

@@ -22,6 +22,8 @@ Run everything in `nix develop`. The `blood` skill is at `share/blood/skill` nex
   shader while it loads (`--wrap` in `nix/clang.nix`). After an update of `ui`, check that
   `babesia_candy_ready` still returns 1.
 - `CANDY_*` in the shader and the constants in `candy.blood` are the same numbers.
+- While `History` is open, `App.files` is its map and the live one waits in `history.map`. Anything
+  that starts another scan has to leave the history first, as `App.read` does.
 - Shell scripts in the code are raw strings (`r#"…"#`). Others interpolate `$`.
 - Sweets are plain and shiny: no stripes or other patterns.
 - No red. Neighbours in `FLAVOURS` mix into clean colours, others turn into mud.

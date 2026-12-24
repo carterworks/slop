@@ -94,6 +94,16 @@ try:
     drive("/tank/files", "--render", "changes", ITEM, TRASH, TRASH, "shot=/shots/15-trashed.ppm")
     machine.succeed("test ! -e /tank/files/shop/node_modules", "test -d /tank/files/.Trash-*/files/node_modules")
 
+    # The history reads snapshots of the real pool, and brings back a folder that is gone.
+    machine.succeed(
+        "zfs create tank/log; mkdir /tank/log/lost; head -c 50000000 /dev/urandom > /tank/log/lost/a; head -c 9000000 /dev/urandom > /tank/log/kept",
+        "chown -R alice /tank/log; zfs snapshot tank/log@one; zfs snapshot tank/log@same; rm -r /tank/log/lost; zfs snapshot tank/log@two; sync",
+    )
+    HISTORY, OLDER, RESTORE = "click=716,76", "key=left", "click=1335,868"
+    for i, host in enumerate(("", "alice@localhost:")):
+        drive(f"{host}/tank/log", "--render", "changes", HISTORY, OLDER, OLDER, f"shot=/shots/{16 + i}-history.ppm", "click=300,300", RESTORE)
+        machine.succeed("cmp /tank/log/lost.from-same/a /tank/log/.zfs/snapshot/one/lost/a", "rm -r /tank/log/lost.from-same")
+
     near, far = (
         machine.succeed(f"su - alice -c 'babesia {t} --time'").splitlines()[1] for t in ("/tank", "alice@localhost:/tank")
     )

@@ -485,3 +485,140 @@ test "a new scan leaves no plate of the old disk" {
     b.act(.Free)
     for p in b.pools.plates { for k in p.cells { assert k.node == REST || k.node.to_u64() < b.slots.len() } }
 }
+
+// ---- History
+
+test "with one plan, rectangles fill the area at any sizes and stay in their order" (seed: u64, mut random: std.Tape) {
+    let n = 2 + random.pick(30)
+    let (plan, one, two): (Vec<f64>, Vec<f64>, Vec<f64>) = ([], [], [])
+    for i in 0..n {
+        plan.push(1000.0 / (i + 1).to_f64())
+        one.push((random.pick(1000)).to_f64())
+        two.push(if i == n / 2 { 0.0 } else { 1.0 + (random.pick(1000)).to_f64() })
+    }
+    let area = ui.Rect.new(0.0, 0.0, 900.0, 600.0)
+    for sizes in [one, two] {
+        let total: f64 = 0.0
+        for s in sizes { total += s }
+        if total == 0.0 { continue }
+        let rects = arrange(plan.view_of(), sizes.view_of(), area)
+        assert rects.len() == n
+        for i in 0..n {
+            let got = rects[i].w.to_f64() * rects[i].h.to_f64()
+            assert (got - sizes[i] / total * 540_000.0).abs() < 60.0
+            assert rects[i].x > -0.1 && rects[i].y > -0.1 && rects[i].x + rects[i].w < 900.1 && rects[i].y + rects[i].h < 600.1
+        }
+    }
+}
+
+priv fn snap(name: str, created: u64, written: u64) -> Snap { Snap { name: name.clone(), created, written } }
+
+test "a snapshot that nothing was written before is not read again" {
+    let ms = moments_of([snap("a", 1, 5), snap("b", 2, 0), snap("c", 3, 7), snap("d", 4, 0)], "/", "/home/me", 9)
+    assert ms.len() == 5
+    let twins: Vec<u64> = []
+    for m in ms { twins.push(m.twin) }
+    assert twins == [0, 0, 2, 2, 4]
+    assert ms[1].path == "/.zfs/snapshot/b/home/me" && ms[4].path == "/home/me" && ms[4].name == ""
+    assert moments_of([snap("a", 1, 5)], "/tank", "/tank", 9)[0].path == "/tank/.zfs/snapshot/a"
+}
+
+test "many snapshots are thinned out, both ends stay, and each is read once" {
+    let list: Vec<Snap> = []
+    for i in 0..1000u64 { list.push(snap("s$i", i, if i % 50 == 0 { 9 } else { 0 })) }
+    let h = History { map: Chart { disk: Disk.new("", 0) }, moments: moments_of(list, "/x", "/x/y", 5000) }
+    assert h.moments.len() == 65
+    assert h.moments[0].name == "s0" && h.moments[63].name == "s999" && h.live(64)
+    h.at = 64
+    let reads: u64 = 0
+    while h.next() is .Some(i) { assert !h.moments[i].known; h.moments[i].known = true; reads += 1 }
+    assert reads == 21
+    for i in 0..65u64 { assert h.knows(i) }
+}
+
+priv fn past(video: u64, raw: u64) -> Disk {
+    let d = Disk.new("/tank/pics", 0)
+    if raw > 0 { let r = d.add(0, "raw", true, 0); let _ = d.add(r, "a.raw", false, raw) }
+    if video > 0 { let _ = d.add(0, "video", false, video) }
+    d
+}
+
+test "the history shows what a folder held, and closing it brings the live map back" {
+    let a = App.new(Host {}, "/tank/pics", "", 1_800_000_000)
+    a.resize(1440.0, 900.0)
+    a.files.disk = past(300_000_000, 0)
+    a.grew(false)
+    a.act(.History(true))
+    assert !a.history.open && a.note != ""
+    a.zfs.sets.push(Set { name: "tank", at: "/tank", mounted: true })
+    a.act(.History(true))
+    let asked = a.jobs.pop() ?? Job.Scan
+    assert asked is .Snapshots { .. }
+    a.take(.Snapshots { set: "tank", snaps: Snaps { list: [snap("old", 1, 5), snap("mid", 2, 5)] } })
+    assert a.history.open && a.files.h < a.pools.h
+    let order: Vec<u64> = []
+    // The live map is there already.
+    assert a.files.disk.bytes(0) == 300_000_000
+    for _ in 0..2u64 {
+        let job = a.jobs.pop() ?? Job.Scan
+        assert job is .Recall { .. }
+        if job is .Recall { path, moment, visit } {
+            order.push(moment)
+            assert path == ["/tank/.zfs/snapshot/old/pics", "/tank/.zfs/snapshot/mid/pics", "/tank/pics"][moment]
+            a.take(.Recalled { moment, visit, disk: [past(100_000_000, 50_000_000), past(0, 80_000_000), past(300_000_000, 0)][moment].trimmed(0) })
+        }
+    }
+    assert order == [0, 1] && a.jobs.is_empty()
+    assert a.files.disk.bytes(0) == 300_000_000
+    a.act(.Step(true))
+    assert a.files.disk.bytes(0) == 80_000_000
+    a.act(.Seek { x: 1.0 })
+    assert a.files.disk.bytes(0) == 150_000_000
+    let raw = a.files.disk.find("/tank/pics/raw")
+    assert raw != 0 && a.files.disk.bytes(raw) == 50_000_000 && !a.can_trash(raw)
+    let changed = a.shifts()
+    assert changed.len() == 2 && changed[0].size() == 200_000_000 && changed[1].node == raw && changed[1].now == 0
+    a.act(.Go(raw))
+    a.act(.Revive)
+    let back = a.jobs.pop() ?? Job.Scan
+    assert back is .Restore { .. }
+    if back is .Restore { from, to } { assert from == "/tank/.zfs/snapshot/old/pics/raw" && to == "/tank/pics/raw.from-old" }
+    a.take(.Restored { problem: "", to: "x" })
+    let visit = a.history.visit
+    a.act(.Up)
+    a.act(.Up)
+    assert !a.history.open && a.files.disk.bytes(0) == 300_000_000 && a.files.disk.steady.is_empty() && a.files.h == a.pools.h
+    a.take(.Recalled { moment: 0, visit, disk: past(1, 1) })
+    assert a.files.disk.bytes(0) == 300_000_000
+}
+
+test "a folder with datasets below it is read again without them" {
+    let a = App.new(Host {}, "/tank", "", 1_800_000_000)
+    a.resize(1440.0, 900.0)
+    a.files.disk.root = "/tank"
+    let _ = a.files.disk.add(0, "child", true, 5_000_000)
+    a.grew(false)
+    a.zfs.sets.push(Set { name: "tank", at: "/tank", mounted: true })
+    a.zfs.sets.push(Set { name: "tank/child", at: "/tank/child", mounted: true })
+    a.snaps.insert("tank", Snaps { list: [snap("a", 1, 5)] })
+    a.act(.History(true))
+    let job = a.jobs.pop() ?? Job.Scan
+    assert job is .Recall { path: "/tank", moment: 1, .. } && a.files.disk.bytes(0) == 0
+}
+
+test "playing the history starts over, stops at now, and ends when it is closed" {
+    let a = App.new(Host {}, "/tank", "", 1_800_000_000)
+    a.resize(1440.0, 900.0)
+    a.grew(false)
+    a.zfs.sets.push(Set { name: "tank", at: "/tank", mounted: true })
+    a.snaps.insert("tank", Snaps { list: [snap("a", 1, 5), snap("b", 2, 5)] })
+    a.act(.History(true))
+    for m in [0u64, 1] { a.take(.Recalled { moment: m, visit: a.history.visit, disk: past(1_000_000 * (m + 1), 0) }) }
+    a.act(.Play)
+    assert a.history.at == 0
+    for _ in 0..200u64 { let _ = a.advance(0.016) }
+    assert a.history.at == 2 && !a.history.playing
+    a.act(.Play)
+    a.act(.History(false))
+    assert !a.history.playing && !a.history.open
+}

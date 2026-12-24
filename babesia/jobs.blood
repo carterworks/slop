@@ -15,6 +15,8 @@ pub enum Job {
     Compare { set: str, name: str, password: str }
     Versions { set: str, at: str, rest: str }
     Restore { from: str, to: str }
+    /// Read a folder as it was at one moment of `History`.
+    Recall { path: str, moment: u64, visit: u64 }
 }
 
 pub enum Done {
@@ -27,6 +29,7 @@ pub enum Done {
     Compared { set: str, name: str, outcome: Outcome }
     Versions { path: str, list: Vec<Version> }
     Restored { problem: str, to: str }
+    Recalled { moment: u64, visit: u64, disk: Disk }
 }
 
 /// A different state of one file or folder in a snapshot.
@@ -57,15 +60,16 @@ pub fn parse_versions(text: str, at: str, rest: str) -> Vec<Version> {
     out
 }
 
-pub fn work_off(h: Host, jobs: std.sync.Channel<Job>, results: std.sync.Channel<Done>) needs { std.sys.Process, std.sys.Fs, std.os.Libc } {
+pub fn work_off(h: Host, jobs: std.sync.Channel<Job>, results: std.sync.Channel<Done>, visit: std.sync.Atomic<u64>) needs { std.sys.Process, std.sys.Fs, std.os.Libc, std.tasks.Tasks } {
     loop {
         let job = try { jobs.recv()? } catch { std.sync.ChannelClosed {} => return }
-        if do_job(h, move job) is .Some(done) { let _ = results.try_send(move done) }
+        if do_job(h, move job, visit) is .Some(done) { let _ = results.try_send(move done) }
         continue()
     }
 }
 
-pub fn do_job(h: Host, move job: Job) -> Option<Done> needs { std.sys.Process, std.sys.Fs, std.os.Libc } {
+/// `now` is the visit to the history that still wants an answer.
+pub fn do_job(h: Host, move job: Job, now: std.sync.Atomic<u64>) -> Option<Done> needs { std.sys.Process, std.sys.Fs, std.os.Libc, std.tasks.Tasks } {
     match move job {
         .Scan => .None
         .Check { node, path, online } => .Some(.Checked { node, review: review_tree(path, online) })
@@ -104,6 +108,21 @@ pub fn do_job(h: Host, move job: Job) -> Option<Done> needs { std.sys.Process, s
             // Never over something that exists. A copy beside the original can be compared first.
             let ran = h.run(script("[ ! -e \"$2\" ] || { echo 'A restored copy is already there' >&2; exit 1; }; cp -a --reflink=auto -- \"$1\" \"$2\"", [from, to.clone()]))
             .Some(.Restored { problem: ran.problem.clone(), to })
+        }
+        .Recall { path, moment, visit } => {
+            let d = Disk.new(path, 0)
+            let scan = Scan.new()
+            defer (move scan).close()
+            scope {
+                let reader = fork { scan.read(h, path, true) }
+                while scan.merge_into(mut d, 50_000_000) {
+                    if now.load(.Acquire) != visit { scan.cancel() }
+                    let _ = try { std.tasks.sleep(std.time.millis(1))? } catch { std.tasks.Cancelled { .. } => break }
+                }
+                reader.join_ok()
+            }
+            if now.load(.Acquire) != visit { return .None }
+            .Some(.Recalled { moment, visit, disk: d.trimmed(0) })
         }
     }
 }

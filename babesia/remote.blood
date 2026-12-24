@@ -138,9 +138,9 @@ fn Reader.unwind(mut r: Reader, depth: u64) {
 }
 
 /// First the top two levels in one go, then the folders below them on several sessions at once.
-fn Scan.run_remote(s: Scan, h: Host, root: str) needs { std.tasks.Tasks, std.sys.Process } {
+fn Scan.run_remote(s: Scan, h: Host, root: str, alone: bool) needs { std.tasks.Tasks, std.sys.Process } {
     let mounts = parse_mounts(h.run(["cat", "/proc/self/mountinfo"]).out)
-    let enter = crossings(mounts, root)
+    let enter = if alone { std.Set.new() } else { crossings(mounts, root) }
     let jobs: std.sync.Channel<Far> = std.sync.Channel.unbounded()
     defer (move jobs).release()
     let first: Vec<Far> = [Far { id: 0, path: root.clone() }]

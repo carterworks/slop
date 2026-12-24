@@ -19,6 +19,8 @@ priv const REFRESH: f32 = 0.16
     // Files
     ToggleFolder(u32), ClearBulk, ReviewBulk, MoveBulk, Trees(bool), CheckTree(bool), Search(str), Size(u64), Age(u64), Category(Kind)
     ResetFilters, Layout(bool), Sort, Page(bool), Locate, Pick(u32), Drain, Reveal, Trace(u32), Review(bool), FindVersions, Restore(u64), Live
+    // The history of a folder
+    History(bool), Seek { x: f32 }, Slide { x: f32, y: f32 }, Drop, Step(bool), Play, Inside, Revive
     // Pools
     Free, Select(u32), Open(Pane), Mark(str), MarkAll, MarkNone, MarkTo(str), Browse(str), Compare(str), Explore, Name(str), Deep, Child(str), Quota(str)
     Ask(Action), Confirm, Dismiss, Type(str), Erase
@@ -60,6 +62,7 @@ pub struct App {
     jobs: Vec<Job> = []
 
     files: Chart
+    history: History
     /// The disk is still being read.
     reading: bool = false
     stale: f32 = 0.0
@@ -108,22 +111,29 @@ pub struct App {
 pub fn App.new(move host: Host, root: str, home: str, now: u32) -> App {
     App {
         host, home: home.clone(), live_root: root.clone(), now, name: "babesia-${stamp(now)}"
-        files: Chart { disk: Disk.new(root, now), files: true }, pools: Chart { disk: Disk.new("Pools", now) }
+        files: Chart { disk: Disk.new(root, now), files: true }, history: History { map: Chart { disk: Disk.new("", now), files: true } }, pools: Chart { disk: Disk.new("Pools", now) }
     }
 }
 
 pub fn App.map_size(a: App) -> (f32, f32) {
-    (std.num.max(a.w - PANEL_W - PAD, 100.0), std.num.max(a.h - TOP_H - FOOT_H, 100.0))
+    let below = FOOT_H + if a.history.open && a.tab == .Files { STRIP_H } else { 0.0 }
+    (std.num.max(a.w - PANEL_W - PAD, 100.0), std.num.max(a.h - TOP_H - below, 100.0))
 }
 
 pub fn App.resize(mut a: App, w: f32, h: f32) {
     if a.w == w && a.h == h { return }
     a.w = w
     a.h = h
-    let (mw, mh) = a.map_size()
-    a.files.resize(mw, mh)
-    a.pools.resize(mw, mh)
     a.page = 0
+    a.fit_maps()
+}
+
+/// The map of the files gives some of its height to the dates.
+fn App.fit_maps(mut a: App) {
+    let mw = std.num.max(a.w - PANEL_W - PAD, 100.0)
+    let mh = std.num.max(a.h - TOP_H - FOOT_H, 100.0)
+    a.files.resize(mw, if a.history.open { std.num.max(mh - STRIP_H, 100.0) } else { mh })
+    a.pools.resize(mw, mh)
 }
 
 /// The picked folder when it can be cleaned up.
@@ -170,7 +180,7 @@ pub fn App.take(mut a: App, move done: Done) {
             a.rebuild_pools()
             a.measure_space()
         }
-        .Snapshots { set, snaps } => a.snaps.insert(move set, move snaps)
+        .Snapshots { set, snaps } => { a.snaps.insert(set.clone(), move snaps); if a.history.wanted && a.history.set == set { a.enter_history() } }
         .Weighed { set, names, bytes, .. } => {
             if a.set_name() == set && a.marked == names { a.weight = bytes; a.weighing = false }
         }
@@ -201,6 +211,7 @@ pub fn App.take(mut a: App, move done: Done) {
             other => { a.diff = .None; a.not_done(.Compare { set, name }, move other) }
         }
         .Versions { path, list } => { if path == a.versions_of { a.versions = .Some(move list) } }
+        .Recalled { moment, visit, disk } => a.recalled(moment, visit, disk)
         .Restored { problem, to } => { a.busy = false; a.note = if problem == "" { "Restored as $to" } else { move problem } }
     }
 }
@@ -266,6 +277,7 @@ fn App.go_files(mut a: App, node: u32) {
 
 /// Reads `root` instead of what is on the map now.
 pub fn App.read(mut a: App, root: str) {
+    a.leave_history()
     a.files.disk = Disk.new(root, a.now)
     a.files.focus = 0
     a.files.matches = false
@@ -543,12 +555,14 @@ pub fn App.act(mut a: App, msg: Msg) {
                 return
             }
             if a.files.picked is .Some(_) { a.files.picked = .None; a.armed = false; a.note = ""; return }
+            if a.history.open && a.files.focus == 0 { a.leave_history(); return }
             let up = a.files.disk.parent(a.files.focus)
             a.go_files(up)
         }
         .Rescan => {
             if a.tab == .Pools { a.snaps = std.Map.new(); a.jobs.push(.Pools); a.load_snaps(); return }
             if a.busy { return }
+            a.leave_history()
             let root = a.files.disk.root.clone()
             a.read(root)
         }
@@ -556,6 +570,18 @@ pub fn App.act(mut a: App, msg: Msg) {
             if a.tab == .Pools { let name = a.set_name(); if name != "" { a.copy_path = .Some(name) }; return }
             a.copy_path = .Some(a.files.disk.path(a.files.picked ?? a.files.focus))
         }
+        .History(on) => { if on { a.ask_history() } else { a.leave_history() } }
+        .Seek { x } => { a.history.drag = true; a.history.playing = false; a.seek(x) }
+        .Slide { x, y } => {
+            a.act(.Point { x: x + PAD, y: y + TOP_H + a.files.h })
+            a.files.hover = .None
+            if a.history.drag { a.seek(x) }
+        }
+        .Drop => a.history.drag = false
+        .Step(older) => a.step_date(older)
+        .Play => a.play()
+        .Inside => { let path = a.then_path(a.files.focus); if path != "" && !a.busy { a.read(path) } }
+        .Revive => a.revive()
         .Live => { let root = a.live_root.clone(); if !a.busy { a.read(root) } }
 
         .ToggleFolder(node) => a.toggle_folder(node)
@@ -705,6 +731,7 @@ pub fn App.advance(mut a: App, dt: f32) -> bool {
     if a.files.advance(dt, a.reading) { moving = true }
     if a.pools.advance(dt, false) { moving = true }
     if a.step_solid(dt) { moving = true }
+    if a.play_on(dt) { moving = true }
     let goal = a.files.disk.bloat(a.files.focus).to_f64()
     if (goal - a.shown).abs() > 5.0e6 {
         a.shown += (goal - a.shown) * (1.0 - std.f64.exp(-dt.to_f64() * 8.0))
@@ -769,6 +796,13 @@ pub fn civil(secs: u64) -> (u64, u64, u64) {
 
 priv fn two(n: u64) -> str { if n < 10 { "0$n" } else { "$n" } }
 pub fn date_text(secs: u64) -> str { let (y, m, d) = civil(secs); "$y-${two(m)}-${two(d)}" }
+priv const MONTHS: [str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+/// A date in few letters, with the year only when it is not the one of `now`.
+pub fn day_text(secs: u64, now: u32) -> str {
+    let (y, m, d) = civil(secs)
+    let (year, _, _) = civil(now.to_u64())
+    if y == year { "$d ${MONTHS[m - 1]}" } else { "$d ${MONTHS[m - 1]} $y" }
+}
 /// Names a snapshot. Seconds keep two in one minute apart.
 pub fn stamp(now: u32) -> str {
     let s = now.to_u64()

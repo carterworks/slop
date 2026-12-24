@@ -34,41 +34,56 @@ priv const MAX_PARTS: u64 = 160
     goal: f32 = 0.0
 }
 
-@derive(Copy) priv struct Share { node: u32, bytes: u64 }
+@derive(Copy) priv struct Share { node: u32, bytes: u64, plan: u64 }
 
 /// Splits `area` into one rectangle per size, in order, each as close to a square as possible
 /// (Bruls, Huizing and van Wijk, "Squarified Treemaps"). Sizes must be positive and descending.
-pub fn squarify(sizes: [f64], area: ui.Rect) -> Vec<ui.Rect> {
+pub fn squarify(sizes: [f64], area: ui.Rect) -> Vec<ui.Rect> { arrange(sizes, sizes, area) }
+
+/// The same, but `plan` decides which rectangles share a row. With the same plan they keep their
+/// places while their sizes change, and one of size zero leaves its place to the others.
+pub fn arrange(plan: [f64], sizes: [f64], area: ui.Rect) -> Vec<ui.Rect> {
     let out: Vec<ui.Rect> = []
+    let planned: f64 = 0.0
     let total: f64 = 0.0
+    for s in plan { planned += s }
     for s in sizes { total += s }
-    if !(total > 0.0) || area.w <= 0.0 || area.h <= 0.0 { return out }
-    let scale = area.w.to_f64() * area.h.to_f64() / total
+    if !(total > 0.0) || !(planned > 0.0) || area.w <= 0.0 || area.h <= 0.0 { return out }
+    let whole = area.w.to_f64() * area.h.to_f64()
+    let scale = whole / planned
+    let real = whole / total
+    let guide = area
     let left = area
     let i: u64 = 0
-    while i < sizes.len {
-        let side = std.num.min(left.w, left.h).to_f64()
+    while i < plan.len {
+        let side = std.num.max(std.num.min(guide.w, guide.h), 0.001).to_f64()
         let sum: f64 = 0.0
         let worst: f64 = std.f64.INFINITY
         let j = i
-        while j < sizes.len {
-            let next = sum + sizes[j] * scale
-            let big = sizes[i] * scale
-            let small = sizes[j] * scale
+        while j < plan.len {
+            let next = sum + plan[j] * scale
+            let big = plan[i] * scale
+            let small = plan[j] * scale
             let w = std.num.max(side * side * big / (next * next), next * next / (side * side * small))
             if w > worst { break }
             worst = w
             sum = next
             j += 1
         }
+        let column = guide.w >= guide.h
         let thick = (sum / side).to_f32()
+        guide = if column { ui.Rect.new(guide.x + thick, guide.y, guide.w - thick, guide.h) } else { ui.Rect.new(guide.x, guide.y + thick, guide.w, guide.h - thick) }
+        let row: f64 = 0.0
+        for k in i..j { row += sizes[k] * real }
+        let along = if column { left.h } else { left.w }
+        let deep = if along > 0.0 { (row / along.to_f64()).to_f32() } else { 0.0 }
         let at: f32 = 0.0
         for k in i..j {
-            let long = (sizes[k] * scale / (sum / side)).to_f32()
-            out.push(if left.w >= left.h { ui.Rect.new(left.x, left.y + at, thick, long) } else { ui.Rect.new(left.x + at, left.y, long, thick) })
+            let long = if row > 0.0 { (sizes[k] * real / row).to_f32() * along } else { 0.0 }
+            out.push(if column { ui.Rect.new(left.x, left.y + at, deep, long) } else { ui.Rect.new(left.x + at, left.y, long, deep) })
             at += long
         }
-        left = if left.w >= left.h { ui.Rect.new(left.x + thick, left.y, left.w - thick, left.h) } else { ui.Rect.new(left.x, left.y + thick, left.w, left.h - thick) }
+        left = if column { ui.Rect.new(left.x + deep, left.y, left.w - deep, left.h) } else { ui.Rect.new(left.x, left.y + deep, left.w, left.h - deep) }
         i = j
     }
     out
@@ -85,7 +100,8 @@ priv fn parts(d: Disk, node: u32, area: f32, matches: bool) -> Vec<Share> {
     let kept: u64 = 0
     while c != NONE {
         let bytes = if matches { d.bloat(c) } else { d.bytes(c) }
-        if bytes >= least { all.push(Share { node: c, bytes }); kept += bytes }
+        let plan = if d.steady.is_empty() { bytes } else { std.num.max(d.steady[c.to_u64()], 1u64) }
+        if bytes >= least || !d.steady.is_empty() && plan >= least { all.push(Share { node: c, bytes, plan }); kept += bytes }
         c = d.nodes[c.to_u64()].next
     }
     all.sort_by(larger)
@@ -95,13 +111,13 @@ priv fn parts(d: Disk, node: u32, area: f32, matches: bool) -> Vec<Share> {
     }
     let rest = total - kept
     if !all.is_empty() && rest >= least {
-        all.push(Share { node: REST, bytes: rest })
-        all.sort_by(larger)
+        if d.steady.is_empty() { all.push(Share { node: REST, bytes: rest, plan: rest }); all.sort_by(larger) }
+        else { let last = all[all.len() - 1].plan; all.push(Share { node: REST, bytes: rest, plan: std.num.min(rest, last) }) }
     }
     all
 }
 
-priv fn larger(a: Share, b: Share) -> Ordering { b.bytes.cmp(a.bytes) }
+priv fn larger(a: Share, b: Share) -> Ordering { b.plan.cmp(a.plan) }
 
 fn Disk.opens(d: Disk, node: u32) -> bool { node != REST && d.is_dir(node) && !(d.item_at(node) is .Some(_)) }
 
@@ -134,10 +150,12 @@ pub fn part_in(r: ui.Rect, whole: ui.Rect) -> ui.Rect { carry(r, ui.Rect.new(0.0
 priv fn fill(d: Disk, node: u32, area: ui.Rect, depth: u8, up: u32, matches: bool, mut out: Vec<Cell>) {
     let ps = parts(d, node, area.w * area.h, matches)
     let sizes: Vec<f64> = []
-    for p in ps { sizes.push(p.bytes.to_f64()) }
+    let plan: Vec<f64> = []
+    for p in ps { sizes.push(p.bytes.to_f64()); plan.push(p.plan.to_f64()) }
     let gap: f32 = if depth == 0 { 5.0 } else if depth == 1 { 3.0 } else { 2.0 }
-    let rects = squarify(sizes.view_of(), area)
+    let rects = arrange(plan.view_of(), sizes.view_of(), area)
     for i in 0..rects.len() {
+        if ps[i].bytes == 0 { continue }
         let x = crisp(rects[i].x + gap * 0.5)
         let y = crisp(rects[i].y + gap * 0.5)
         let r = ui.Rect.new(x, y, std.num.max(crisp(rects[i].x + rects[i].w - gap * 0.5) - x, 1.0), std.num.max(crisp(rects[i].y + rects[i].h - gap * 0.5) - y, 1.0))
