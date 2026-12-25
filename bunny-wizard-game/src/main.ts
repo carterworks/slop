@@ -3,8 +3,8 @@ import { clamp, clamp01, ease, mix, smooth } from './core/math';
 import { EYE, Game, NO_INPUT, type Input, type Saved } from './game/game';
 import { FLOOR, roofOf } from './game/sites';
 import { MATERIALS } from './game/craft';
-import { aim } from './game/magic';
-import { RUNES, type Rune, type Target } from './game/runes';
+import { grab as underDot } from './game/magic';
+import { RUNES, sum, type Rune, type Who } from './game/runes';
 import { PLACES, place, type PlaceId } from './world/places';
 import { Sound } from './audio/sound';
 import { Bunny } from './render/bunny';
@@ -55,7 +55,7 @@ async function main() {
   let saved = agent ? null : recall<Saved>(SAVE);
 
   const game = new Game();
-  if (saved?.v !== 3) saved = null;
+  if (saved?.v !== 4) saved = null;
   if (saved) game.load(saved);
   const { land, forest } = game;
   const sound = new Sound();
@@ -137,6 +137,7 @@ async function main() {
     busy(on) {
       busy = on;
       held.clear();
+      game.aiming = null;
       if (on) document.exitPointerLock();
       else { grab(); remember(); }
     },
@@ -146,7 +147,11 @@ async function main() {
 
   // ---- Paws on the keys -----------------------------------------------------------------------
   const held = new Set<string>();
-  const tapped = { jump: false, use: false, cast: false };
+  const tapped = { jump: false, use: false };
+  const spell = (who: Who) => { if (!then && !busy) game.press(who); };
+  /** The key or button that took hold is the one that lets go. */
+  const CAST: Record<string, Who> = { KeyF: 'other', KeyR: 'self' };
+  const letGo = (who: Who) => { if (game.aiming?.who === who) game.release(); };
   const grab = () => {
     if (agent || !playing) return;
     // Chrome refuses for a second after Esc. The next click tries again.
@@ -155,6 +160,7 @@ async function main() {
   let airHold = 0;
   const look = (dx: number, dy: number) => {
     const k = 0.0021 * settings.look;
+    if (game.steer(-dx * k * 1.6, -dy * k * 1.6)) return;
     game.yaw -= dx * k;
     game.pitch = clamp(game.pitch - dy * k * (settings.invert ? -1 : 1), -1.45, 1.45);
   };
@@ -164,19 +170,21 @@ async function main() {
     held.add(e.code);
     if (e.code === 'Space') tapped.jump = true;
     if (e.code === 'KeyE') tapped.use = true;
-    if (e.code === 'KeyF') tapped.cast = true;
+    if (CAST[e.code]) spell(CAST[e.code]);
     if (e.code === 'KeyQ') game.cycle(1);
     if (e.code === 'KeyP' || (e.code === 'Escape' && !document.pointerLockElement)) ui.showPause();
     const n = /^Digit(\d)$/.exec(e.code);
     if (n && game.held[+n[1] - 1] !== undefined) game.holding = +n[1] - 1;
   });
-  addEventListener('keyup', (e) => held.delete(e.code));
-  addEventListener('blur', () => held.clear());
+  addEventListener('keyup', (e) => { held.delete(e.code); if (CAST[e.code]) letGo(CAST[e.code]); });
+  addEventListener('blur', () => { held.clear(); game.aiming = null; });
+  canvas.addEventListener('contextmenu', (e) => e.preventDefault());
   canvas.addEventListener('mousedown', (e) => {
     if (!playing || busy) return;
     if (!document.pointerLockElement) return grab();
-    if (e.button === 0) tapped.cast = true;
+    if (e.button === 0 || e.button === 2) spell(e.button ? 'self' : 'other');
   });
+  addEventListener('mouseup', (e) => { if (e.button === 0 || e.button === 2) letGo(e.button ? 'self' : 'other'); });
   addEventListener('mousemove', (e) => { if (document.pointerLockElement === canvas) look(e.movementX, e.movementY); });
   addEventListener('wheel', (e) => { if (playing && !ui.open) game.cycle(e.deltaY > 0 ? 1 : -1); }, { passive: true });
   document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement && playing && !busy && !then && !agent && document.hasFocus()) ui.showPause(); });
@@ -191,11 +199,11 @@ async function main() {
     const hit = (i: number) => { const on = p.buttons[i].pressed; const was = padWas[i]; padWas[i] = on; return on && !was; };
     if (hit(0)) tapped.jump = true;
     if (hit(2)) tapped.use = true;
-    if (hit(7)) tapped.cast = true;
+    for (const [i, who] of [[7, 'other'], [6, 'self']] as const) { const was = padWas[i]; if (hit(i)) spell(who); else if (was && !p.buttons[i].pressed) letGo(who); }
     if (hit(5)) game.cycle(1);
     if (hit(4)) game.cycle(-1);
     if (hit(9)) ui.showPause();
-    return { x: dead(p.axes[0]), y: -dead(p.axes[1]), run: p.buttons[10].pressed || p.buttons[6].pressed, jump: p.buttons[0].pressed };
+    return { x: dead(p.axes[0]), y: -dead(p.axes[1]), run: p.buttons[10].pressed, jump: p.buttons[0].pressed };
   };
 
   const read = (dt: number): Input => {
@@ -206,8 +214,9 @@ async function main() {
       y: clamp(on('KeyW', 'ArrowUp') - on('KeyS', 'ArrowDown') + (p?.y ?? 0), -1, 1),
       run: !!on('ShiftLeft', 'ShiftRight') || !!p?.run,
       ...tapped,
+      cast: null,
     };
-    tapped.jump = tapped.use = tapped.cast = false;
+    tapped.jump = tapped.use = false;
     // Holding jump off a high edge opens the glider too, so nobody has to know the trick.
     airHold = (on('Space') || p?.jump) && !game.grounded && game.mode === 'walk' && game.vel.y < 0 ? airHold + dt : 0;
     if (airHold > 0.22) { input.jump = true; airHold = -9; }
@@ -285,7 +294,7 @@ async function main() {
       bunny.update(dt, { mode: 'walk', grounded: true, velocity: velocity.set(0, 0, 0), yaw: Math.PI + 0.62, path: 0, bank: 0, speed: 0 });
     }
     hands.update(dt, cam, { visible: playing && third < 0.3, speed: Math.hypot(game.vel.x, game.vel.z), grounded: game.grounded, yaw: game.yaw, pitch: game.pitch });
-    const rune = game.wand?.slots.find((r) => r !== null);
+    const rune = sum(game.wand?.slots ?? [])[0];
     const charged = (game.wand?.charge ?? 0) >= 1;
     const c = rune ? RUNE_COLOR[rune] : ([0.45, 0.5, 0.6] as const);
     crystal.lerp(new THREE.Color(c[0], c[1], c[2]), ease(6, dt));
@@ -301,6 +310,9 @@ async function main() {
     tower.update(time, broth);
     places.update(dt, time);
     items.update();
+    const trench = game.effects.find((e) => e.kind === 'trench');
+    if (trench) U.uTrench.value.set(trench.at.x, trench.at.z, trench.dir.x, trench.dir.z);
+    U.uTrenchSize.value.set(trench?.h ?? 0, trench?.r ?? 0);
     greybox.update(time, cam.position);
     creatures.update(dt, time);
     effects.update(dt, time, cam.position, pipe.size.y * QUALITY[grade].scale);
@@ -356,18 +368,17 @@ async function main() {
       let input = read(dt);
       while (left >= STEP) {
         live(STEP, input);
-        input = { ...input, jump: false, use: false, cast: false };
+        input = { ...input, jump: false, use: false };
         left -= STEP;
       }
       // A tap that falls between two steps waits for the next one.
       if (input.jump) tapped.jump = true;
       if (input.use) tapped.use = true;
-      if (input.cast) tapped.cast = true;
     }
     const roof = roofOf(game.built);
     const hint = playing && game.mode === 'walk' && !game.grounded && game.vel.y < 0 && game.pos.y - game.floorAt(game.pos.x, game.pos.z, game.pos.y) > 3 ? '<kbd>Space</kbd>&ensp;Glide' : '';
     ui.prompt(playing && !busy ? game.prompt : null, hint);
-    ui.frame(dt, { firstPerson: third < 0.2 && !busy, keys: game.day === 1 && stepsTaken < 130 && game.pos.y < roof + 1, aimed: third < 0.2 && aim(game, 34)?.what === 'body' });
+    ui.frame(dt, { firstPerson: third < 0.2 && !busy, keys: game.day === 1 && stepsTaken < 130 && game.pos.y < roof + 1, aimed: third < 0.2 && ['body', 'plant', 'prop', 'wisp'].includes(underDot(game).what), choosing: !!game.arrow });
     sound.update(game, { indoors: inside(), title: !playing });
   };
 
@@ -379,7 +390,8 @@ async function main() {
     start: () => { document.querySelector<HTMLButtonElement>('.title button')!.click(); },
     /** Runs the game for some seconds with keys held, drawing only the last moment. */
     step(seconds: number, keys: string[] = []) {
-      for (const k of keys) { held.add(k); if (k === 'Space') tapped.jump = true; if (k === 'KeyE') tapped.use = true; if (k === 'KeyF') tapped.cast = true; }
+      for (const k of keys) { held.add(k); if (k === 'Space') tapped.jump = true; if (k === 'KeyE') tapped.use = true; }
+      for (const k of keys) if (CAST[k]) { game.press(CAST[k]); game.release(); }
       const n = Math.max(1, Math.round(seconds * 60));
       for (let i = 0; i < n; i++) { advance(STEP); draw(STEP); }
       held.clear();
@@ -388,8 +400,10 @@ async function main() {
     look: (yaw: number, pitch: number) => { game.yaw = yaw; game.pitch = pitch; },
     face: (x: number, z: number, pitch = 0) => wizard.look(Math.atan2(-(x - game.pos.x), -(z - game.pos.z)), pitch),
     put(x: number, z: number, y = land.heightAt(x, z)) { game.pos = { x, y, z }; game.vel = { x: 0, y: 0, z: 0 }; game.mode = 'walk'; game.grounded = true; third = 0; },
-    /** Makes the wand in his paw this spell. A null is a gap that waits for the next click. */
-    wand: (target: Target, ...slots: (Rune | null)[]) => { Object.assign(game.wand!, { target, slots, charge: 9, at: 0, grip: null }); },
+    /** Makes the wand in his paw this spell. */
+    wand: (...slots: (Rune | null)[]) => { Object.assign(game.wand!, { slots, charge: 9 }); },
+    /** Takes hold, turns the arrow by hand and lets go: 0 is away, a quarter turn is up, a half turn is back at him. */
+    aim(who: Who, swing: number, tilt: number) { game.press(who); game.aiming!.age = 1; game.steer(swing, tilt); return game.release(); },
     /** Everything found, and plenty of everything to make things from. */
     rich: () => { for (const p of PLACES) game.found.add(p.id); for (const m of MATERIALS) game.store[m] = 50; },
     trials: (kind: string) => game.trials.filter((t) => t.kind === kind).map((t) => ({ id: t.id, x: t.at.x, z: t.at.z, open: t.open, taken: t.taken })).sort((a, b) => Math.hypot(a.x - game.pos.x, a.z - game.pos.z) - Math.hypot(b.x - game.pos.x, b.z - game.pos.z)),
@@ -397,7 +411,7 @@ async function main() {
     runes: RUNES,
     state: () => ({
       pos: game.pos, yaw: game.yaw, pitch: game.pitch, mode: game.mode, grounded: game.grounded, day: game.day, hour: game.hour, haul: game.haul, store: game.store, gear: game.gear,
-      wands: game.wands.map((w) => ({ target: w.target, slots: w.slots, next: w.at, charge: w.charge, held: game.held.includes(w.id) })), found: [...game.found], prompt: game.prompt?.do ?? null, busy, playing, grade,
+      wands: game.wands.map((w) => ({ slots: w.slots, charge: w.charge, held: game.held.includes(w.id) })), found: [...game.found], dials: { tempo: game.tempo, temp: game.temp, weigh: game.weigh }, prompt: game.prompt?.do ?? null, busy, playing, grade,
     }),
     /** Draws frames as fast as the GPU can, waiting for each, and reports the milliseconds. */
     bench(frames = 120) {

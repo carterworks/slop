@@ -7,8 +7,8 @@ export interface Solid {
   r: number;
   y0: number;
   y1: number;
-  /** Seconds until it is solid, for things that are still growing. */
-  wait?: number;
+  /** It has holds enough to go up. */
+  climb?: true;
 }
 
 const BUCKET = 8;
@@ -50,6 +50,6 @@ export class Solids {
   near(x: number, z: number, visit: (s: Solid) => void) {
     const list = this.still.get(this.cell(z - ORIGIN_Z) * N + this.cell(x - ORIGIN_X));
     if (list) for (const s of list) visit(s);
-    for (const s of this.moving) if (!(s.wait && s.wait > 0)) visit(s);
+    for (const s of this.moving) visit(s);
   }
 }

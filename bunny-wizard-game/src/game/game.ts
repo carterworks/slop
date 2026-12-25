@@ -2,13 +2,14 @@ import { ahead, clamp, clamp01, dist3, ease, flatDist, mix, rng, v3, wrapAngle, 
 import { Forest, TREE_SIZE } from '../world/forest';
 import { Land } from '../world/land';
 import { BOG, DESERT, GORGE, PLACES, RIVER, TOWER, place, type PlaceId } from '../world/places';
-import { group, makeBody, stepBody, stepBonds, type Body } from './bodies';
+import { makeBody, stepBody, weightOf, type Body } from './bodies';
 import { GEAR, GEARS, GIFT, MATERIALS, WANDS, affords, emptyBag, gain, spend, type Bag, type Gear, type Material } from './craft';
-import { cast, stepMagic, type Effect, type Grip } from './magic';
-import type { Rune, Target } from './runes';
+import { cast, grab, lookOf, stepMagic, within, type Effect, type Hit } from './magic';
+import { seed, stepPlant, type Plant } from './plants';
+import { read, sum, type Rune, type Who } from './runes';
 import { BARROW_DOOR, DOOR_YAW, FLOOR, LANTERN_SPOTS, ROOM, roofOf, placeSpots, stillSolids, towerSolids } from './sites';
 import type { Solid, Solids } from './solids';
-import { HOOP_R, SPREAD, layTrials, prop, type Prop, type Trial } from './trials';
+import { HOOP_R, layTrials, prop, type Prop, type Trial } from './trials';
 
 export interface Input {
   /** Strafe right and walk forward, each -1 to 1. */
@@ -18,23 +19,19 @@ export interface Input {
   /** These are true for one step only. */
   jump: boolean;
   use: boolean;
-  cast: boolean;
+  /** A quick click, forward. Holding is `press`, `steer` and `release`. */
+  cast: Who | null;
 }
 
-export const NO_INPUT: Input = { x: 0, y: 0, run: false, jump: false, use: false, cast: false };
+export const NO_INPUT: Input = { x: 0, y: 0, run: false, jump: false, use: false, cast: null };
 
 export type Mode = 'walk' | 'glide';
 
 export interface Wand {
   id: number;
   size: number;
-  target: Target;
   slots: (Rune | null)[];
   charge: number;
-  /** Which of its steps the next click plays, and how long since the last. */
-  at: number;
-  idle: number;
-  grip: Grip | null;
 }
 
 export interface Item {
@@ -53,7 +50,7 @@ export type GameEvent =
   | { kind: 'thud'; at: V3; speed: number }
   | { kind: 'open' | 'loot'; trial: Trial }
   | { kind: 'hoop'; at: V3; left: number }
-  | { kind: 'burn' | 'melt' | 'freeze' | 'stir'; at: V3 }
+  | { kind: 'burn' | 'melt' | 'freeze' | 'crack' | 'ash' | 'steam' | 'grow'; at: V3 }
   | { kind: 'banked'; bag: Bag }
   | { kind: 'gift'; at: V3 };
 
@@ -63,11 +60,11 @@ export type Prompt =
   | { do: 'craft' | 'sleep' | 'climb' | 'descend' };
 
 export interface Saved {
-  v: 3;
+  v: 4;
   day: number;
   bank: Bag;
   found: PlaceId[];
-  wands: { size: number; target: Target; slots: (Rune | null)[] }[];
+  wands: { size: number; slots: (Rune | null)[] }[];
   held: number[];
   gear: Record<Gear, number>;
   built: number;
@@ -87,6 +84,11 @@ export const WAKE_HOUR = 6.15;
 export const LATEST = 24;
 /** Loose things farther off than this wait until somebody is near. */
 const AWAKE = 95;
+/** Seconds a button is held before the arrow comes out. */
+export const HOLD = 0.2;
+const HIS_MASS = 0.12;
+
+const ahead3 = (yaw: number) => { const f = ahead(yaw); return v3(f.x, 0, f.z); };
 
 export class Game {
   readonly land: Land;
@@ -108,17 +110,23 @@ export class Game {
   private aloft = 0;
   time = 0;
 
-  /** What magic is doing to him, in seconds left. */
-  cling = 0;
-  /** Shared out among himself and this many others, he is lighter. */
-  spread = 0;
-  others = 0;
-  /** The way he faced then, which they keep to, so that he can look round at them. */
-  abreast = 0;
-  /** Held in the air, with the motion he had. */
-  still: { left: number; saved: V3 } | null = null;
-  /** A loose thing that goes where he goes. */
-  tie: { to: Body; off: V3; left: number } | null = null;
+  /** His own dials, as a loose thing has them, with the seconds each has left. */
+  tempo = 1;
+  tempoLeft = 0;
+  temp = 0;
+  tempLeft = 0;
+  weigh = 0;
+  weighLeft = 0;
+  down: V3 | null = null;
+  /** What he is being drawn to, and the edge he then climbs over. */
+  hook: { at: V3; age: number } | null = null;
+  private ledge: V3 | null = null;
+  /** Seconds he can still scramble up what is too steep. */
+  private cling = 0;
+  /** Metres a second that rising air lifts him. */
+  updraft = 0;
+  /** What he has hold of, and how the arrow over it is turned. */
+  aiming: { who: Who; hit: Hit | null; yaw: number; swing: number; tilt: number; age: number } | null = null;
 
   effects: Effect[] = [];
   items: Item[] = [];
@@ -126,6 +134,7 @@ export class Game {
   /** Fixed things at the great places that answer to magic. */
   readonly marks: Record<'thorns' | 'ice' | 'font', Prop> & { lamps: Prop[] };
   bodies: Body[] = [];
+  plants: Plant[] = [];
   events: GameEvent[] = [];
   prompt: Prompt | null = null;
 
@@ -145,8 +154,12 @@ export class Game {
 
   private nextId = 1;
   private stride = 0;
+  /** He is up against something he can climb. */
+  private holds = false;
+  /** How much higher he can step for the water bearing him up. */
+  private buoy = 0;
   private tower: Solid[] = [];
-  private near: Body[] = [];
+  near: Body[] = [];
   private nearIn = 0;
 
   constructor(land = new Land(), forest = new Forest(land)) {
@@ -166,8 +179,8 @@ export class Game {
     this.solids.add(...this.marks.thorns.solids, ...this.marks.ice.solids);
     this.raiseTower();
     this.wands = [this.makeWand(0), this.makeWand(0)];
-    this.wands[0].slots = ['change', null, null];
-    Object.assign(this.wands[1], { target: 'self', slots: ['rest', null, 'change'] });
+    this.wands[0].slots = ['push', null, null];
+    this.wands[1].slots = ['speed', null, null];
     this.held = this.wands.map((w) => w.id);
     this.dawn();
   }
@@ -207,9 +220,22 @@ export class Game {
     // A few loose things by the door, to try a new wand on.
     for (const [kind, x, z, r] of [['boulder', 7.5, 7, 0.7], ['boulder', 9.5, 3.5, 1.1], ['crate', 6, 9.5, 0.7], ['crate', -7, 8, 0.8]] as const)
       this.bodies.push(makeBody(this.newId(), kind, v3(x, this.land.heightAt(x, z), z), r));
+    this.sow();
     this.nearIn = 0;
     this.sprout();
     this.settleSolids();
+  }
+
+  /** Seeds, wherever something to climb or cross might be wanted, and here and there besides. */
+  private sow() {
+    for (const p of this.plants) this.solids.remove(...p.nodes.slice(1).map((n) => n.solid));
+    const r = rng(this.day * 6151 + 5);
+    const { stump, gorge, bog } = { stump: place('stump'), gorge: place('gorge'), bog: place('bog') };
+    const at: [number, number][] = [[2.5, 10], [stump.x + 8, stump.z], [stump.x - 5, stump.z + 7], [gorge.x - 17.5, gorge.z], [gorge.x + 17.5, gorge.z + 3], [bog.x - BOG.r, bog.z], [bog.x + BOG.r, bog.z]];
+    for (const t of this.trials) if (t.kind === 'perch') { const a = r() * 6.283; at.push([t.at.x + Math.sin(a) * 4, t.at.z + Math.cos(a) * 4]); }
+    for (let i = 0; i < 260; i++) { const a = r() * 6.283; const d = 30 + 720 * r() ** 0.62; at.push([Math.sin(a) * d, Math.cos(a) * d]); }
+    for (let i = 0; i < 24; i++) { const g = GORGE[1 + Math.floor(r() * (GORGE.length - 2))]; at.push([g[0] + (r() < 0.5 ? -1 : 1) * (14 + r() * 8), g[1] + (r() - 0.5) * 50]); }
+    this.plants = at.filter(([x, z]) => this.land.depthAt(x, z) < 0 && this.land.slopeAt(x, z) < 0.9).map(([x, z]) => seed(this, x, z));
   }
 
   /** Scatters today's materials where each likes to grow. */
@@ -264,7 +290,7 @@ export class Game {
   }
 
   settleSolids() {
-    this.solids.moving = [...this.near.map((b) => b.solid), ...this.effects.flatMap((e) => e.solids)];
+    this.solids.moving = this.near.map((b) => b.solid);
   }
 
   /** Night passes and he wakes in his own bed. */
@@ -275,16 +301,22 @@ export class Game {
     this.raiseTower();
     this.mode = 'walk';
     this.launchedAt = null;
-    this.still = this.tie = null;
-    this.cling = this.spread = 0;
+    this.calm();
     this.pos = v3(0.75, FLOOR, 0.3);
     this.vel = v3();
     this.grounded = true;
     this.yaw = 0.6;
     this.pitch = -0.05;
-    for (const w of this.wands) Object.assign(w, { charge: WANDS[w.size].casts, at: 0, grip: null });
+    for (const w of this.wands) Object.assign(w, { charge: WANDS[w.size].casts });
     this.dawn();
     this.events.push({ kind: 'wake' });
+  }
+
+  /** Undoes everything magic is doing to him. */
+  calm() {
+    this.tempo = 1;
+    this.temp = this.weigh = this.tempoLeft = this.tempLeft = this.weighLeft = this.cling = 0;
+    this.hook = this.ledge = this.down = this.aiming = null;
   }
 
   /** The day got away from him. */
@@ -297,7 +329,7 @@ export class Game {
   // ---- Making ---------------------------------------------------------------------------------
 
   private makeWand(size: number): Wand {
-    return { id: this.newId(), size, target: 'other', slots: Array.from({ length: WANDS[size].slots }, () => null), charge: WANDS[size].casts, at: 0, idle: 0, grip: null };
+    return { id: this.newId(), size, slots: Array.from({ length: WANDS[size].slots }, () => null), charge: WANDS[size].casts };
   }
 
   get carries() {
@@ -329,12 +361,6 @@ export class Game {
 
   setRune(w: Wand, slot: number, r: Rune | null) {
     w.slots[slot] = r;
-    w.at = 0;
-  }
-
-  setTarget(w: Wand, t: Target) {
-    w.target = t;
-    w.at = 0;
   }
 
   /** Moves a wand between the belt and the rack. */
@@ -351,6 +377,19 @@ export class Game {
 
   // ---- Moving ---------------------------------------------------------------------------------
 
+  /** The water's surface, wherever nothing is holding it apart. */
+  waterAt(x: number, z: number): number {
+    for (const e of this.effects) if (e.kind === 'trench' && within(e, v3(x, e.at.y, z)) !== null) return this.land.heightAt(x, z) - 1;
+    return this.land.waterAt(x, z);
+  }
+
+  /** What holds him up, which for somebody cold enough includes water. */
+  private footing(x: number, z: number, y: number) {
+    const floor = this.floorAt(x, z, y + this.buoy);
+    const water = this.temp < 0 ? this.waterAt(x, z) : -Infinity;
+    return water <= y + STEP_UP ? Math.max(floor, water) : floor;
+  }
+
   /** Highest thing under foot at most `STEP_UP` above `y`. */
   floorAt(x: number, z: number, y: number, except?: Solid): number {
     let best = this.land.heightAt(x, z);
@@ -363,9 +402,10 @@ export class Game {
   /** Pushes the bunny out of anything it is inside. Returns how squarely it was running into it. */
   private shove(): number {
     let square = 0;
+    this.holds = false;
     const p = this.pos;
     this.solids.near(p.x, p.z, (s) => {
-      if (p.y + STEP_UP >= s.y1 || p.y + TALL <= s.y0) return;
+      if (p.y + this.buoy + STEP_UP >= s.y1 || p.y + TALL <= s.y0) return;
       const dx = p.x - s.x;
       const dz = p.z - s.z;
       const d = Math.hypot(dx, dz) || 0.001;
@@ -377,6 +417,7 @@ export class Game {
       p.z += nz * gap;
       const into = -(this.vel.x * nx + this.vel.z * nz);
       if (into > 0) {
+        this.holds ||= !!s.climb;
         square = Math.max(square, into / Math.max(0.5, Math.hypot(this.vel.x, this.vel.z)));
         this.vel.x += nx * into;
         this.vel.z += nz * into;
@@ -385,65 +426,85 @@ export class Game {
     return square;
   }
 
-  step(dt: number, input: Input) {
+  step(real: number, input: Input) {
+    if (this.aiming) this.aiming.age += real;
+    // The valley all but holds its breath while he chooses.
+    const dt = real * (this.arrow ? 0.2 : 1);
     this.time += dt;
     this.hour += dt / HOUR_SECONDS;
     if (this.hour >= LATEST) return this.lose();
-    for (const k of ['cling', 'spread'] as const) this[k] = Math.max(0, this[k] - dt);
-    for (const w of this.wands) {
-      w.charge = Math.min(WANDS[w.size].casts, w.charge + (dt / 3.2) * (this.mode === 'glide' ? 0.5 : 1));
-      if (w.at && (w.idle += dt) > 20) w.at = 0;
-    }
+    this.cling = Math.max(0, this.cling - dt);
+    if (this.tempoLeft > 0 && (this.tempoLeft -= dt) <= 0) this.tempo = 1;
+    if (this.tempLeft > 0 && (this.tempLeft -= dt) <= 0) this.temp = 0;
+    if (this.weighLeft > 0 && (this.weighLeft -= dt) <= 0) { this.weigh = 0; this.down = null; }
+    for (const w of this.wands) w.charge = Math.min(WANDS[w.size].casts, w.charge + (dt / 3.2) * (this.mode === 'glide' ? 0.5 : 1));
+    this.updraft = 0;
     this.stepBodies(dt);
     stepMagic(this, dt);
-    if (this.mode === 'glide') this.glideStep(dt, input);
-    else if (this.still) this.stillStep(dt, input);
-    else this.walkStep(dt, input);
-    if (input.cast) this.cast();
+    for (const p of this.plants) if (p.growing || p.nodes.length > 1) stepPlant(this, p, dt);
+    const own = dt * this.tempo;
+    if (this.mode === 'glide') this.glideStep(own, input);
+    else if (this.hook) this.hookStep(own);
+    else this.walkStep(own, input);
+    if (input.cast) { this.press(input.cast); this.release(); }
     this.stepTrials(dt);
     this.lookAround();
     if (input.use) this.use();
   }
 
-  cast(): boolean {
+  // ---- Casting ----------------------------------------------------------------------------------
+
+  /** Takes hold of what is under the dot, or of himself. Let go at once and the spell goes forward. */
+  press(who: Who) {
+    if (this.aiming) { this.aiming = null; return; }
     const w = this.wand;
-    // The whole spell is paid for by its first click.
-    const first = w?.at === 0;
-    if (!w || (first && w.charge < 1) || !cast(this, w)) {
-      this.events.push({ kind: 'fizzle' });
-      return false;
-    }
-    if (first) w.charge--;
+    if (!w || w.charge < 1 || !sum(w.slots).length) { this.events.push({ kind: 'fizzle' }); return; }
+    this.aiming = { who, hit: who === 'other' ? grab(this, read(w.slots).force < 0) : null, yaw: this.yaw, swing: 0, tilt: 0, age: 0 };
+  }
+
+  /** While the arrow is out the mouse turns that and not his head. Up is away, then overhead, then back at him. */
+  steer(swing: number, tilt: number) {
+    if (!this.arrow) return false;
+    const a = this.aiming!;
+    a.swing += swing;
+    a.tilt = clamp(a.tilt + tilt, -Math.PI / 2, Math.PI);
     return true;
   }
 
-  /** Where his others stand: beside him, and doing as he does. */
-  get echoes(): V3[] {
-    if (this.spread <= 0) return [];
-    const f = ahead(this.abreast);
-    return Array.from({ length: this.others }, (_, i) => {
-      const k = (i % 2 ? 1 : -1) * SPREAD * (1 + (i >> 1));
-      const x = this.pos.x - f.z * k;
-      const z = this.pos.z + f.x * k;
-      return v3(x, this.grounded ? this.floorAt(x, z, this.pos.y + 0.6) : Math.max(this.pos.y, this.land.heightAt(x, z)), z);
-    });
+  /** Which way the arrow points, once he has held on long enough to be choosing. */
+  get arrow(): V3 | null {
+    const a = this.aiming;
+    if (!a || a.age < HOLD) return null;
+    const f = ahead(a.yaw + a.swing);
+    return v3(f.x * Math.cos(a.tilt), Math.sin(a.tilt), f.z * Math.cos(a.tilt));
+  }
+
+  release(): boolean {
+    const a = this.aiming;
+    const w = this.wand;
+    if (!a || !w) return false;
+    const chosen = this.arrow;
+    this.aiming = null;
+    if (a.hit?.body && !this.bodies.includes(a.hit.body)) a.hit = null;
+    const look = lookOf(this);
+    // Nobody means to push a thing into the ground by looking down at it.
+    const dir = chosen ?? (a.who === 'other' && a.hit?.what !== 'fog' && look.y < 0 ? ahead3(this.yaw) : look);
+    if ((a.who === 'other' && !a.hit) || !cast(this, w.slots, a.who, a.hit, dir, !!chosen)) {
+      this.events.push({ kind: 'fizzle' });
+      return false;
+    }
+    w.charge--;
+    return true;
   }
 
   /** Puts some loose things in place of others, wherever those were known. */
   swapBodies(out: Body[], into: Body[]) {
     const change = (all: Body[]) => (all.some((b) => out.includes(b)) ? [...all.filter((b) => !out.includes(b)), ...into] : all);
-    this.bodies = change(this.bodies);
+    this.bodies = out.length ? change(this.bodies) : [...this.bodies, ...into];
     for (const t of this.trials) t.bodies = change(t.bodies);
-    if (this.tie && out.includes(this.tie.to)) this.tie = null;
-    for (const e of this.effects) if (e.onto && out.includes(e.onto)) e.onto = into[0];
     this.nearIn = 0;
-    this.near = change(this.near);
+    this.near = out.length ? change(this.near) : [...this.near, ...into];
     this.settleSolids();
-  }
-
-  untie() {
-    if (this.tie) Object.assign(this.tie.to, { vel: { ...this.vel }, asleep: false });
-    this.tie = null;
   }
 
   /** Folds the glider without a landing. */
@@ -463,9 +524,7 @@ export class Game {
     // Whatever he stands on carries him along.
     const under = this.mode === 'walk' && this.grounded ? this.near.find((b) => Math.abs(b.at.y + b.h - this.pos.y) < 0.2 && flatDist(b.at, this.pos) < b.r + 0.1) : undefined;
     const was = under && { ...under.at };
-    if (this.tie) this.haulTie(dt);
     for (const b of this.near) stepBody(this, b, dt);
-    stepBonds(this, this.near, dt);
     if (under && was) {
       this.pos.x += under.at.x - was.x;
       this.pos.z += under.at.z - was.z;
@@ -473,23 +532,42 @@ export class Game {
     }
   }
 
-  /** What he is one with keeps its place beside him. */
-  private haulTie(dt: number) {
-    const { to, off } = this.tie!;
-    this.tie!.left -= dt;
-    if (this.tie!.left <= 0) return this.untie();
-    const goal = v3(this.pos.x + off.x, this.pos.y + off.y, this.pos.z + off.z);
-    const k = Math.min(12, 32 / (dist3(goal, to.at) + 0.01));
-    // Its weight is cancelled ahead of the step that will add it.
-    Object.assign(to, { vel: v3((goal.x - to.at.x) * k, (goal.y - to.at.y) * k + 18 * dt, (goal.z - to.at.z) * k), asleep: false, held: 0 });
+  /** Reeled in toward whatever a pull took hold of. */
+  private hookStep(dt: number) {
+    const { pos, vel } = this;
+    const h = this.hook!;
+    h.age += dt;
+    const d = v3(h.at.x - pos.x, h.at.y - pos.y - 0.6, h.at.z - pos.z);
+    const l = Math.hypot(d.x, d.y, d.z);
+    const v = Math.min(23, 9 + h.age * 40);
+    const from = { ...pos };
+    if (l > 0.01) Object.assign(vel, v3((d.x / l) * v, (d.y / l) * v, (d.z / l) * v));
+    pos.x += vel.x * dt;
+    pos.y += vel.y * dt;
+    pos.z += vel.z * dt;
+    this.grounded = false;
+    this.shove();
+    pos.y = Math.max(pos.y, this.floorAt(pos.x, pos.z, pos.y));
+    const moved = dist3(from, pos);
+    if (l > 1.15 && h.age < 2.6 && (moved > v * dt * 0.25 || h.age < 0.12)) return;
+    const f = ahead(Math.atan2(-d.x, -d.z));
+    this.hook = null;
+    this.ledge = this.ledgeBy(h.at, f);
+    // Short of the edge, he can still hold on for a moment and scramble.
+    if (!this.ledge) this.cling = 1.4 + this.gear.gloves * 1.2;
+    const up = this.ledge ? Math.sqrt(2 * GRAVITY * Math.max(0.6, this.ledge.y - pos.y + 0.7)) : 6.5;
+    Object.assign(vel, v3(f.x * 3, up, f.z * 3));
   }
 
-  private stillStep(dt: number, input: Input) {
-    const s = this.still!;
-    s.left -= dt;
-    if (s.left > 0 && !input.jump && !(this.grounded && (input.x || input.y))) return;
-    this.still = null;
-    this.vel = { ...s.saved };
+  /** The top of whatever stands at a point, if a paw's reach would get him onto it. */
+  private ledgeBy(at: V3, f: { x: number; z: number }): V3 | null {
+    for (const k of [0.75, 0.4, 0]) {
+      const x = at.x + f.x * k;
+      const z = at.z + f.z * k;
+      const y = this.floorAt(x, z, at.y + 1.6);
+      if (y > at.y - 0.3) return v3(x, y, z);
+    }
+    return null;
   }
 
   private walkStep(dt: number, input: Input) {
@@ -497,33 +575,47 @@ export class Game {
     const f = ahead(this.yaw);
     const push = Math.min(1, Math.hypot(input.x, input.y));
     const l = Math.hypot(input.x, input.y) || 1;
-    const wade = clamp01(land.waterAt(pos.x, pos.z) - pos.y);
+    const wade = this.temp < 0 ? 0 : clamp01(this.waterAt(pos.x, pos.z) - pos.y);
+    this.buoy = Math.min(0.4, wade);
     const steep = this.cling > 0 && this.grounded ? 1 / Math.hypot(1, land.slopeAt(pos.x, pos.z)) : 1;
-    const top = (input.run ? 7.3 : 4.3) * push * (1 - wade * 0.45) * steep;
+    const top = (input.run ? 7.3 : 4.3) * push * (1 - wade * 0.45) * steep * (this.weigh > 0 ? 0.7 : 1);
     const wx = ((f.x * input.y - f.z * input.x) / l) * top;
     const wz = ((f.z * input.y + f.x * input.x) / l) * top;
     // Thrown fast, he keeps going: legs do little in the air.
     const thrown = !this.grounded && Math.hypot(vel.x, vel.z) > 8;
     const grip = ease(this.grounded ? 11 : thrown ? 0.35 : 6, dt);
-    vel.x = mix(vel.x, wx, grip);
-    vel.z = mix(vel.z, wz, grip);
+    if (!this.down) {
+      vel.x = mix(vel.x, wx, grip);
+      vel.z = mix(vel.z, wz, grip);
+    }
+    if (this.grounded) this.ledge = null;
+    else if (this.ledge && pos.y > this.ledge.y - 0.1) {
+      vel.x = (this.ledge.x - pos.x) * 5;
+      vel.z = (this.ledge.z - pos.z) * 5;
+    }
 
     if (input.jump) {
       if (this.grounded) {
-        vel.y = Math.sqrt(2 * GRAVITY * (0.97 + this.gear.boots * 0.95));
+        vel.y = Math.sqrt(2 * GRAVITY * (0.97 + this.gear.boots * 0.95) * (this.weigh > 0 ? 0.6 : 1));
         this.grounded = false;
         this.events.push({ kind: 'jump' });
       } else if (this.unfurl()) return;
     }
     if (!this.grounded) {
-      vel.y = Math.max(vel.y - GRAVITY * (this.spread > 0 ? 0.42 : 1) * dt, this.spread > 0 ? -7 : -26);
+      const heft = this.weigh < 0 ? 0.36 ** -this.weigh : this.weigh > 0 ? 1.6 : 1;
+      if (this.down) for (const k of ['x', 'y', 'z'] as const) vel[k] = clamp(vel[k] + this.down[k] * GRAVITY * dt, -20, 20);
+      else vel.y = Math.max(vel.y - GRAVITY * heft * dt, this.weigh < 0 ? -26 * heft : -26);
+      if (this.updraft > 0) vel.y = Math.min(this.updraft * 1.3, Math.max(vel.y, 0) + this.updraft * 5 * dt);
+    } else if (this.updraft > 1) {
+      vel.y = this.updraft;
+      this.grounded = false;
     }
 
     const from = { ...pos };
     pos.x += vel.x * dt;
     pos.z += vel.z * dt;
     const square = this.shove();
-    if (this.cling > 0 && square > 0.35 && push > 0) {
+    if ((this.cling > 0 || this.holds) && square > 0.35 && push > 0) {
       vel.y = 4;
       this.grounded = false;
     }
@@ -538,7 +630,7 @@ export class Game {
       vel.z *= pos.z === z ? 1 : 0.2;
     }
 
-    const floor = this.floorAt(pos.x, pos.z, pos.y);
+    const floor = this.footing(pos.x, pos.z, pos.y);
     if (this.grounded) {
       if (pos.y - floor > 0.55) this.grounded = false;
       else pos.y = floor > pos.y ? mix(pos.y, floor, ease(22, dt)) : floor;
@@ -550,15 +642,16 @@ export class Game {
       }
     } else {
       pos.y += vel.y * dt;
-      if (pos.y <= floor && vel.y <= 0) this.touchDown(floor, -vel.y);
+      if (this.down && this.down.y > -0.5) pos.y = Math.max(pos.y, floor);
+      else if (pos.y <= floor && vel.y <= 0) this.touchDown(floor, -vel.y);
     }
     this.escapeWater();
   }
 
   private passable(from: V3, to: V3): boolean {
-    const a = this.floorAt(from.x, from.z, from.y);
-    const b = this.floorAt(to.x, to.z, from.y);
-    if (this.land.waterAt(to.x, to.z) - b > DEEP && b < a) return false;
+    const a = this.footing(from.x, from.z, from.y);
+    const b = this.footing(to.x, to.z, from.y);
+    if (this.weigh <= 0 && this.waterAt(to.x, to.z) - b > DEEP && b < a) return false;
     const run = Math.hypot(to.x - from.x, to.z - from.z);
     if (run < 0.0005 || b <= a) return true;
     return this.cling > 0 || this.land.slopeAt(to.x, to.z) < 1.35 + this.gear.gloves * 0.5 || b > this.land.heightAt(to.x, to.z) + 0.02;
@@ -566,7 +659,7 @@ export class Game {
 
   private underfoot() {
     const { pos, land } = this;
-    if (land.waterAt(pos.x, pos.z) > pos.y + 0.03) return 'water';
+    if (this.waterAt(pos.x, pos.z) > pos.y + 0.03) return 'water';
     if (pos.y > land.heightAt(pos.x, pos.z) + 0.06) return 'stone';
     if (land.coverAt(pos.x, pos.z, 0) > 0.45) return 'snow';
     if (land.coverAt(pos.x, pos.z, 1) > 0.45) return 'sand';
@@ -589,9 +682,11 @@ export class Game {
   /** The bunny does not swim. If he ends up in deep water he scrambles to the nearest bank. */
   private escapeWater() {
     const { pos, land } = this;
-    const water = land.waterAt(pos.x, pos.z);
+    // Heavy enough, he walks along the bottom.
+    if (this.weigh > 0) return;
+    const water = this.waterAt(pos.x, pos.z);
     if (water - Math.max(land.heightAt(pos.x, pos.z), pos.y) <= DEEP) return;
-    if (this.floorAt(pos.x, pos.z, pos.y) > water - DEEP) return;
+    if (this.footing(pos.x, pos.z, pos.y) > water - DEEP) return;
     for (let r = 1; r < 70; r += 1)
       for (let i = 0; i < 24; i++) {
         const a = this.yaw + (i / 24) * Math.PI * 2;
@@ -628,6 +723,7 @@ export class Game {
   }
 
   private glideStep(dt: number, input: Input) {
+    this.buoy = 0;
     const { pos, vel } = this;
     this.aloft += dt;
     this.yaw += -input.x * 1.25 * dt;
@@ -650,7 +746,7 @@ export class Game {
     vel.z = -Math.cos(head) * Math.cos(this.path) * this.speed;
     vel.y = Math.min(-0.05, Math.sin(this.path) * this.speed);
     pos.x += vel.x * dt;
-    pos.y += (vel.y + (this.spread > 0 ? 2.2 : 0)) * dt;
+    pos.y += (vel.y + this.updraft + (this.weigh < 0 ? 1 - this.weigh : 0)) * dt;
     pos.z += vel.z * dt;
     if (this.shove() > 0.6) {
       this.mode = 'walk';
@@ -667,7 +763,7 @@ export class Game {
       this.launchedAt = null;
       return;
     }
-    const water = this.land.waterAt(pos.x, pos.z);
+    const water = this.waterAt(pos.x, pos.z);
     const floor = this.floorAt(pos.x, pos.z, pos.y);
     if (pos.y <= Math.max(floor, water - DEEP) + 0.05) {
       this.mode = 'walk';
@@ -703,13 +799,11 @@ export class Game {
       else if (!t.open) {
         const done = {
           buried: () => t.bodies.every((b) => flatDist(b.at, t.at) > b.r + 0.35 || b.at.y > t.at.y + 1.3),
-          plate: () => this.press(t).every((n) => n === 'thing'),
-          heap: () => this.press(t).every((n) => n === 'thing'),
-          trio: () => this.press(t).every(Boolean),
+          plate: () => this.pressed(t),
+          heap: () => this.pressed(t),
           thorns: () => t.props.every((p) => p.gone),
           ice: () => t.props.every((p) => p.gone),
           braziers: () => t.props.every((p) => p.kind !== 'brazier' || p.state > 0),
-          twins: () => t.props.every((p) => p.kind !== 'glyph' || p.state > 0),
         }[t.kind as 'buried']();
         if (done) {
           t.open = true;
@@ -720,17 +814,17 @@ export class Game {
     }
   }
 
-  /** What is on each plate. His own weight alone only counts where there are several to hold down at once. */
-  private press(t: Trial) {
-    const feet = this.grounded ? [this.pos, ...this.echoes] : [];
-    return t.props.filter((p) => p.kind === 'plate').map((p) => {
-      const on = this.near.filter((b) => flatDist(b.at, p.at) < p.r && b.at.y < p.at.y + 0.6 && b.held <= 0);
-      // Things that are one weigh as one, wherever the rest of it lies.
-      const weight = [...new Set(on.flatMap((b) => group(this, b)))].reduce((m, b) => m + b.mass, 0);
-      const by = weight > p.need ? 'thing' : feet.some((f) => flatDist(f, p.at) < p.r && Math.abs(f.y - p.at.y) < 0.6) ? 'him' : null;
-      p.state = by ? 1 : 0;
-      return by;
-    });
+  /** Whether every plate has enough on it. He is not enough, unless he has made himself so. */
+  private pressed(t: Trial) {
+    let all = true;
+    for (const p of t.props) {
+      if (p.kind !== 'plate') continue;
+      const him = this.grounded && flatDist(this.pos, p.at) < p.r && Math.abs(this.pos.y - p.at.y) < 0.6 ? HIS_MASS * 3 ** this.weigh : 0;
+      const weight = this.near.filter((b) => flatDist(b.at, p.at) < p.r && b.at.y < p.at.y + 0.6).reduce((m, b) => m + weightOf(b), him);
+      p.state = weight > p.need ? 1 : 0;
+      all &&= p.state > 0;
+    }
+    return all;
   }
 
   private burnProp(p: Prop, dt: number) {
@@ -762,7 +856,7 @@ export class Game {
     t.vel.z = mix(t.vel.z, Math.cos(away) * run + (home > 16 ? (t.at.z - t.chest.z) * 0.45 : 0), k);
     t.chest.x += t.vel.x * dt;
     t.chest.z += t.vel.z * dt;
-    t.chest.y = mix(t.chest.y, Math.max(land.heightAt(t.chest.x, t.chest.z), land.waterAt(t.chest.x, t.chest.z)) + 1.1 + Math.sin(this.time * 2 + t.id) * 0.25, k);
+    t.chest.y = mix(t.chest.y, Math.max(land.heightAt(t.chest.x, t.chest.z), this.waterAt(t.chest.x, t.chest.z)) + 1.1 + Math.sin(this.time * 2 + t.id) * 0.25, k);
   }
 
   loot(t: Trial) {
@@ -857,8 +951,8 @@ export class Game {
 
   save(): Saved {
     return {
-      v: 3, day: this.day, bank: { ...this.store }, found: [...this.found],
-      wands: this.wands.map((w) => ({ size: w.size, target: w.target, slots: [...w.slots] })), held: this.held.map((id) => this.wands.findIndex((w) => w.id === id)),
+      v: 4, day: this.day, bank: { ...this.store }, found: [...this.found],
+      wands: this.wands.map((w) => ({ size: w.size, slots: [...w.slots] })), held: this.held.map((id) => this.wands.findIndex((w) => w.id === id)),
       gear: { ...this.gear }, built: this.built, best: this.best,
     };
   }
@@ -868,7 +962,7 @@ export class Game {
     this.day = s.day;
     this.store = { ...emptyBag(), ...s.bank };
     this.found = new Set(s.found);
-    this.wands = s.wands.map((w) => ({ ...this.makeWand(w.size), target: w.target, slots: [...w.slots] }));
+    this.wands = s.wands.map((w) => ({ ...this.makeWand(w.size), slots: [...w.slots] }));
     this.held = s.held.map((i) => this.wands[i].id);
     for (const g of GEARS) this.gear[g] = s.gear[g] ?? 0;
     this.built = s.built;

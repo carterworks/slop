@@ -1,24 +1,27 @@
-/** Two questions about anything: is it one or many, and is it still or changing? */
-export const RUNES = ['one', 'many', 'rest', 'change'] as const;
-export type Rune = (typeof RUNES)[number];
-export const TARGETS = ['self', 'other', 'area'] as const;
-export type Target = (typeof TARGETS)[number];
+/** Four things about anything that magic can turn, each up or down. */
+export const PAIRS = [['push', 'pull'], ['speed', 'slow'], ['heat', 'cool'], ['heavy', 'light']] as const;
+export const RUNES = PAIRS.flat() as readonly Rune[];
+export type Rune = (typeof PAIRS)[number][number];
+export type Who = 'other' | 'self';
 
-/** A rune and how many times over it was set: twice is twice as strong. */
-export type Move = [Rune, number];
+/** How far each is turned. Below nothing is the second rune of its pair. */
+export interface Dials {
+  force: number;
+  tempo: number;
+  warmth: number;
+  weight: number;
+}
 
-/** What each click does, in order. Touching runes work together; an empty slot between two waits for the next click. */
-export function read(slots: readonly (Rune | null)[]): Move[][] {
-  const steps: Move[][] = [];
-  let last: Rune | null = null;
-  for (const r of slots) {
-    if (r) {
-      if (!last) steps.push([]);
-      const step = steps[steps.length - 1];
-      if (last === r) step[step.length - 1][1]++;
-      else step.push([r, 1]);
-    }
-    last = r;
-  }
-  return steps;
+const DIAL = ['force', 'tempo', 'warmth', 'weight'] as const;
+
+/** The same rune twice turns a dial twice as far, and its opposite turns it back. */
+export function read(slots: readonly (Rune | null)[]): Dials {
+  const n = (r: Rune) => slots.filter((s) => s === r).length;
+  return Object.fromEntries(PAIRS.map(([up, down], i) => [DIAL[i], n(up) - n(down)])) as unknown as Dials;
+}
+
+/** The runes that are left once opposites have undone each other. */
+export function sum(slots: readonly (Rune | null)[]): Rune[] {
+  const d = read(slots);
+  return PAIRS.flatMap(([up, down], i) => Array.from({ length: Math.abs(d[DIAL[i]]) }, () => (d[DIAL[i]] > 0 ? up : down)));
 }

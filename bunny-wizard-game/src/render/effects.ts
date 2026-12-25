@@ -169,7 +169,10 @@ export class Effects {
       burst(e.at, [1, 0.55, 0.15], 60, 2.8, 0.09, 1.8);
       this.light(e.at, [1, 0.6, 0.2], 1.5);
     } else if (e.kind === 'melt' || e.kind === 'freeze') burst({ ...e.at, y: e.at.y + 0.6 }, [0.6, 0.85, 1], 70, 3, 0.09, 1.6, 3);
-    else if (e.kind === 'stir') puff(e.at, 16, 2.4, dust);
+    else if (e.kind === 'steam') puff(e.at, 22, 1.6, [0.6, 0.66, 0.7], 0.6);
+    else if (e.kind === 'crack') { puff(e.at, 10, 2, dust); burst(e.at, [0.7, 0.8, 0.9], 40, 4, 0.06, 1, 9); }
+    else if (e.kind === 'ash') puff(e.at, 2, 0.5, [0.05, 0.05, 0.055], 0.3);
+    else if (e.kind === 'grow') burst(e.at, [0.4, 0.9, 0.3], 40, 2.4, 0.07, 1.4);
     else if (e.kind === 'thud' && e.speed > 5) puff(e.at, 8, 1.8, dust);
     else if (e.kind === 'land') puff(pos, e.glided ? 14 : e.speed > 5 ? 6 : 0, 1.6, dust);
     else if (e.kind === 'splash') burst(pos, [0.6, 0.8, 0.9], 50, 3.4, 0.07, 0.9, 7);
@@ -188,7 +191,14 @@ export class Effects {
     const { land } = g;
     const rnd = Math.random;
     for (const e of g.effects) {
-      if (e.kind === 'bolt') this.motes.add(e.at, { x: rnd() - 0.5, y: rnd() - 0.5, z: rnd() - 0.5 }, RUNE_COLOR[e.rune], 0.08, 0.5, { bright: 1.5 });
+      const from = (along: number, wide: number) => { const a = rnd() * 6.283; const d = wide * Math.sqrt(rnd()); return { x: e.at.x + e.dir.x * along + Math.sin(a) * d, y: e.at.y + e.dir.y * along + (e.kind === 'gust' ? (rnd() - 0.5) * wide : 0.1), z: e.at.z + e.dir.z * along + Math.cos(a) * d }; };
+      const go = (v: number) => ({ x: e.dir.x * v, y: e.dir.y * v, z: e.dir.z * v });
+      const pale: Rgb = [0.62, 0.68, 0.72];
+      if (e.kind === 'updraft') for (let i = 0; i < 2; i++) this.motes.add(from(rnd() * e.h * 0.6, e.r), go(7), pale, 0.5, 1.6, { solid: 1, drag: 0.4 });
+      else if (e.kind === 'gust') for (let i = 0; i < 4; i++) this.motes.add(from(rnd() * e.h * 0.7, e.r), go(17), pale, 0.1, 0.8, { drag: 0.2, bright: 0.8 });
+      else if (e.kind === 'current') for (let i = 0; i < 4; i++) this.motes.add(from(rnd() * e.h * 0.8, e.r), go(7), [0.8, 0.9, 1], 0.22, 0.9, { solid: 1, drag: 0.4 });
+      else if (e.kind === 'shower') for (let i = 0; i < 5; i++) this.motes.add({ ...from(e.h * (0.8 + rnd() * 0.4), e.r) }, { x: 0, y: -4, z: 0 }, [0.55, 0.75, 0.95], 0.06, 0.7, { pull: 12, drag: 0.1, bright: 1.4 });
+      else if (e.kind === 'fire') this.motes.add(from(0.2, e.r * 0.7), go(2.2), [1, 0.5, 0.12], 0.25, 0.9, { bright: 1.5 });
     }
     if (Math.random() < dt * 5 && eye.distanceTo(this.tower.smokeFrom) < 420) {
       const c = U.uSkyCol.value;
@@ -223,8 +233,10 @@ export class Effects {
     if (inside) all.push({ p: { x: t.cauldron.x + 0.1, y: t.cauldron.y - 0.1, z: t.cauldron.z + 0.3 }, r: 6, c: [1, 0.42, 0.14], k: 1.6 * flick }, { p: { x: 0.78, y: t.cauldron.y + 0.35, z: -2.2 }, r: 5, c: [1, 0.6, 0.28], k: 1.1 * flick }, { p: { x: 0.6, y: t.cauldron.y + 1.2, z: 0.9 }, r: 5.5, c: [1, 0.66, 0.4], k: 0.6 });
     all.push({ p: t.lamp, r: 13, c: [1, 0.55, 0.22], k: (0.5 + night * 1.6) * flick });
     for (const e of this.game.effects) {
-      if (e.kind === 'bolt') all.push({ p: e.at, r: 9, c: RUNE_COLOR[e.rune], k: 1.2 });
+      if (e.kind === 'fire') all.push({ p: { ...e.at, y: e.at.y + 0.6 }, r: 11, c: [1, 0.5, 0.16], k: 1.6 * flick });
     }
+    for (const b of this.game.near) if (b.burn || b.temp > 0) all.push({ p: { ...b.at, y: b.at.y + b.h }, r: 9, c: [1, 0.42, 0.12], k: 1.3 * flick });
+    for (const q of this.game.plants) { const n = q.nodes.find((o) => o.burn > 0); if (n) all.push({ p: n.at, r: 12, c: [1, 0.5, 0.16], k: 1.6 * flick }); }
     for (const p of this.game.props({ x: eye.x, y: eye.y, z: eye.z }, 60)) if (p.kind === 'brazier' && p.state) all.push({ p: { ...p.at, y: p.at.y + p.h + 0.3 }, r: 14, c: [1, 0.52, 0.18], k: 1.8 * flick });
     for (const [id, p] of Object.entries(this.game.spots)) if (this.game.placeReady(id as never)) all.push({ p, r: 9, c: [0.45, 0.65, 1], k: 0.9 + night });
     for (const i of this.game.items) if (i.kind === 'ember' && !i.taken && Math.abs(i.at.x - eye.x) < 22 && Math.abs(i.at.z - eye.z) < 22) all.push({ p: { ...i.at, y: i.at.y + 0.3 }, r: 3.6, c: [1, 0.36, 0.08], k: 0.6 + night * 0.7 });

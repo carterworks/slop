@@ -29,7 +29,7 @@ const LOOPS: readonly { every: number; first: number; degree: number; octave: nu
   { every: 37.1, first: 25, degree: 6, octave: 24, voice: 'bell', gain: 0.018 },
 ];
 
-const PHRASE: Record<Rune, readonly number[]> = { one: [7, 7, 0], many: [12, 16, 19, 23, 28], rest: [19, 12, 7], change: [0, 7, 14] };
+const PHRASE: Record<Rune, readonly number[]> = { push: [0, 7, 14], pull: [14, 7, 0], speed: [12, 16, 19, 23], slow: [19, 16, 12], heat: [7, 11, 16], cool: [31, 28, 23], heavy: [0, -5, -12], light: [12, 19, 28] };
 const PICK: Record<string, number> = { moss: 0, ember: 4, dew: 7, feather: 12, slate: 9, amber: 16, frost: 19, sunstone: 14 };
 
 export class Sound {
@@ -302,9 +302,11 @@ export class Sound {
       case 'pick': this.chime([PICK[e.item.kind] + 7, PICK[e.item.kind] + 12], 0.07, 0.05, 1.3); break;
       case 'cast': this.hiss({ f: 500, to: 2600, length: 0.35, attack: 0.03, gain: 0.1, wet: 0.5 }); this.chime(PHRASE[e.rune], 0.06, 0.05, 1.4); break;
       case 'hit': this.hiss({ f: 900, to: 260, length: 0.22, gain: 0.12, wet: 0.4 }); break;
-      case 'stir': this.hiss({ f: 300, to: 900, length: 0.9, attack: 0.1, gain: 0.18 }); break;
+      case 'grow': case 'steam': this.hiss({ f: 300, to: 900, length: 0.9, attack: 0.1, gain: 0.18 }); break;
       case 'thud': if (e.speed > 5) this.hiss({ f: 200, type: 'lowpass', length: 0.3, gain: Math.min(0.4, e.speed * 0.03), wet: 0.3 }); break;
       case 'burn': this.hiss({ f: 400, to: 1200, length: 0.7, gain: 0.2 }); this.chime([12, 16], 0.14, 0.05, 3); break;
+      case 'crack': this.hiss({ f: 1700, to: 500, q: 2, length: 0.16, gain: 0.4, wet: 0.4 }); break;
+      case 'ash': break;
       case 'freeze': this.chime([31, 28, 24], 0.05, 0.03, 2); break;
       case 'melt': this.chime([28, 24, 23, 19, 16, 12], 0.12, 0.05, 4); break;
       case 'hoop': this.chime([24 - e.left * 3, 28 - e.left * 3], 0.06, 0.07, 2); break;

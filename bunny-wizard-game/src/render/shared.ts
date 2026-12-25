@@ -29,6 +29,9 @@ export const U = {
   uWind: u(new THREE.Vector2(1, 0.3)),
   uGust: u(0.5),
   uWet: u(0),
+  /** Where water is held apart: x, z and the way it runs, then its length and half its width. */
+  uTrench: u(new THREE.Vector4()),
+  uTrenchSize: u(new THREE.Vector2()),
   uNight: u(0),
   /** xyz and reach; reach 0 is off. */
   uLightAt: u(Array.from({ length: MAX_LIGHTS }, () => new THREE.Vector4())),
@@ -50,7 +53,8 @@ uniform vec3 uEye, uSunDir, uSunCol, uSkyCol, uGroundCol, uZenith, uHorizon, uFo
 uniform sampler2D uNoise, uCover, uLandNormal, uShadow;
 uniform highp sampler2D uHeight;
 uniform mat4 uShadowMat;
-uniform vec2 uWind;
+uniform vec2 uWind, uTrenchSize;
+uniform vec4 uTrench;
 uniform vec4 uLightAt[${MAX_LIGHTS}];
 uniform vec3 uLightCol[${MAX_LIGHTS}];
 float hash12(vec2 p){ vec3 q=fract(vec3(p.xyx)*.1031); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }

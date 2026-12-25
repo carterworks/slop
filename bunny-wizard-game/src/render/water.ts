@@ -58,6 +58,7 @@ export function water(): THREE.Mesh {
 
 const WATER = /* glsl */ `
   float deep=p.y-landHeight(p.xz); if(deep<-.02) discard;
+  { vec2 q=p.xz-uTrench.xy; float k=dot(q,uTrench.zw); if(k>0.&&k<uTrenchSize.x&&abs(q.x*uTrench.w-q.y*uTrench.z)<uTrenchSize.y) discard; }
   deep+=(texture(uNoise,p.xz*.35).b-.5)*.16*smoothstep(.5,.0,deep); float still=step(vUv.y,-.5), fall=max(vUv.y,0.), t=uTime;
   vec2 flow=still>.5?vec2(t*.012,t*.008):vec2(0.);
   // Two copies of the ripples slide past each other, so the flow never visibly repeats.

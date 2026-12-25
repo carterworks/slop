@@ -2,7 +2,7 @@ import { beforeEach } from 'vitest';
 import { flatDist, v3, type V3 } from '../src/core/math';
 import { EYE, Game, NO_INPUT, type Input } from '../src/game/game';
 import { roofOf } from '../src/game/sites';
-import type { Rune, Target } from '../src/game/runes';
+import type { Rune, Who } from '../src/game/runes';
 import { Forest } from '../src/world/forest';
 import { Land } from '../src/world/land';
 
@@ -36,13 +36,21 @@ export const put = (x: number, z: number, y = g.floorAt(x, z, 1000)) => {
 };
 export const face = (x: number, z: number) => { g.yaw = Math.atan2(-(x - g.pos.x), -(z - g.pos.z)); };
 export const aimAt = (p: { x: number; y: number; z: number }) => { face(p.x, p.z); g.pitch = Math.atan2(p.y - g.pos.y - EYE, flatDist(g.pos, p)); };
-/** Makes the wand in his paw this spell and clicks once. A null waits for `click`. */
-export const magic = (target: Target, ...slots: (Rune | null)[]) => {
-  Object.assign(g.wand!, { target, slots, charge: 3, at: 0, grip: null });
-  click();
+type Slots = (Rune | null)[];
+/** Makes the wand in his paw this spell and clicks once: left for what he looks at, right for himself. */
+export const magic = (who: Who, ...slots: Slots) => {
+  Object.assign(g.wand!, { slots, charge: 3 });
+  tap({ cast: who });
 };
-export const click = () => tap({ cast: true });
-export const bolt = (at: V3, ...slots: (Rune | null)[]) => { aimAt(at); magic('other', ...slots); run(0.5); };
+/** The same, held down, with the arrow turned by hand. Tilt 0 is away from him, a quarter turn is up, a half is back. */
+export const aimed = (who: Who, tilt: number, swing: number, ...slots: Slots) => {
+  Object.assign(g.wand!, { slots, charge: 3 });
+  g.press(who);
+  run(0.3);
+  g.steer(swing, tilt);
+  return g.release();
+};
+export const at = (p: V3, ...slots: Slots) => { aimAt(p); magic('other', ...slots); run(0.3); };
 export const kinds = () => g.events.map((e) => e.kind);
 /** Walks to a point, turning toward it, and reports whether it got there. */
 export const walkTo = (x: number, z: number, seconds = 30, near = 1.2) => {

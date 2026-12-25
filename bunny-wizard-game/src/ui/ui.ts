@@ -1,7 +1,7 @@
 import '../ui/style.css';
 import { GEAR, GIFT, GEARS, MATERIALS, WANDS, affords, type Cost } from '../game/craft';
 import type { Game, GameEvent, Prompt, Wand } from '../game/game';
-import { RUNES, TARGETS, read, type Rune, type Target } from '../game/runes';
+import { PAIRS, sum, type Rune } from '../game/runes';
 import { MATERIAL_COLOR } from '../render/items';
 import { RUNE_COLOR } from '../render/runes';
 import { icon } from './icons';
@@ -59,7 +59,7 @@ export class Ui {
     this.card.setAttribute('role', 'status');
     this.hud.append(this.dot, this.promptBox, this.card, this.belt, this.haul, this.sun, this.keys);
     this.hud.dataset.off = '';
-    this.keys.innerHTML = [['W A S D', 'move'], ['Shift', 'run'], ['Space', 'jump'], ['Space', 'again, to glide'], ['E', 'use'], ['Click', 'cast'], ['Q', 'switch wand']].map(([k, v]) => `<kbd>${k}</kbd><span>${v}</span>`).join('');
+    this.keys.innerHTML = [['W A S D', 'move'], ['Shift', 'run'], ['Space', 'jump'], ['Space', 'again, to glide'], ['E', 'use'], ['Click', 'cast'], ['Right click', 'on yourself'], ['Hold', 'aim'], ['Q', 'switch wand']].map(([k, v]) => `<kbd>${k}</kbd><span>${v}</span>`).join('');
     this.title.innerHTML = '<h1>Bunny Wizard Game</h1>';
     this.beginButton.disabled = true;
     this.beginButton.onclick = () => this.on.start(false);
@@ -139,10 +139,8 @@ export class Ui {
   private drawBench() {
     const g = this.game;
     const glyph = (r: Rune | null) => (r ? `<i style="--c:${css(RUNE_COLOR[r])}">${icon(r)}</i>` : '');
-    const wand = (w: Wand) => `<div class="wand" ${g.held.includes(w.id) ? 'data-held' : ''}><span class="target" aria-label="${name(w.target)}">${icon(w.target)}</span>${w.slots.map((r, i) => `<button class="slot" data-wand="${w.id}" data-at="${i}" aria-pressed="${this.slot.wand === w.id && this.slot.at === i}" aria-label="Slot ${i + 1}, ${r ?? 'empty'}">${glyph(r)}</button>`).join('')}<button class="stow" data-stow="${w.id}">${g.held.includes(w.id) ? 'Put away' : 'Carry'}</button></div>`;
+    const wand = (w: Wand) => `<div class="wand" ${g.held.includes(w.id) ? 'data-held' : ''}>${w.slots.map((r, i) => `<button class="slot" data-wand="${w.id}" data-at="${i}" aria-pressed="${this.slot.wand === w.id && this.slot.at === i}" aria-label="Slot ${i + 1}, ${r ?? 'empty'}">${glyph(r)}</button>`).join('')}<button class="stow" data-stow="${w.id}">${g.held.includes(w.id) ? 'Put away' : 'Carry'}</button></div>`;
     const rune = (r: Rune) => `<button class="rune" data-set="${r}">${glyph(r)}<b>${name(r)}</b></button>`;
-    const chosen = g.wands.find((w) => w.id === this.slot.wand);
-    const target = (t: Target) => `<button class="rune" data-target="${t}" aria-pressed="${chosen?.target === t}"><i>${icon(t)}</i><b>${name(t)}</b></button>`;
     const make = (what: string, id: string, cost: Cost | undefined, level: string) =>
       `<button class="make" data-make="${id}" ${cost && affords(g.store, cost) ? '' : 'disabled'}><b>${what}</b><small>${level}</small><span class="cost">${cost ? this.cost(cost) : ''}</span></button>`;
     const held = g.held.map((id) => g.wands.find((w) => w.id === id)!);
@@ -150,7 +148,7 @@ export class Ui {
     this.bench.innerHTML = `
       <div class="store">${MATERIALS.map((m) => orb(m, g.store[m])).join('')}</div>
       <section><h2>Carried ${held.length}/${g.carries}</h2>${held.map(wand).join('')}${rack.length ? `<h2>Rack</h2>${rack.map(wand).join('')}` : ''}</section>
-      <section class="runes"><div>${TARGETS.map(target).join('')}</div>${RUNES.map(rune).join('')}</section>
+      <section class="runes">${PAIRS.flat().map(rune).join('')}</section>
       <section class="makes">${WANDS.map((w, i) => make('Wand', `wand:${i}`, w.cost, '●'.repeat(w.slots))).join('')}${GEARS.map((k) => make(name(k), `gear:${k}`, GEAR[k][g.gear[k]], GEAR[k].map((_, i) => (i < g.gear[k] ? '●' : '○')).join(''))).join('')}</section>
       <button class="close" autofocus>Done</button>`;
   }
@@ -170,14 +168,14 @@ export class Ui {
     else if (d.set && wand) {
       g.setRune(wand, this.slot.at, d.set as Rune);
       this.slot.at = (this.slot.at + 1) % wand.slots.length;
-    } else if (d.target && wand) g.setTarget(wand, d.target as Target);
+    }
     else if (d.make) {
       const [what, id] = d.make.split(':');
       if (what === 'wand') g.craftWand(+id);
       else g.craftGear(id as (typeof GEARS)[number]);
     }
     this.on.made();
-    const key = Object.entries(d).find(([k]) => ['stow', 'set', 'target', 'make'].includes(k));
+    const key = Object.entries(d).find(([k]) => ['stow', 'set', 'make'].includes(k));
     const scroll = this.bench.scrollTop;
     this.drawBench();
     this.bench.scrollTop = scroll;
@@ -202,22 +200,23 @@ export class Ui {
     } else delete this.promptBox.dataset.on;
   }
 
-  frame(dt: number, o: { firstPerson: boolean; keys: boolean; aimed: boolean }) {
+  frame(dt: number, o: { firstPerson: boolean; keys: boolean; aimed: boolean; choosing: boolean }) {
     const g = this.game;
     this.dot.style.opacity = o.firstPerson ? '1' : '0';
     this.dot.toggleAttribute('data-on', o.aimed);
+    this.dot.toggleAttribute('data-aim', o.choosing);
     this.keys.style.opacity = o.keys ? '' : '0';
     this.cardLeft -= dt;
     if (this.cardLeft < 0) delete this.card.dataset.on;
 
     const held = g.held.map((id) => g.wands.find((w) => w.id === id)!);
-    const key = held.map((w) => `${w.id}${w.target}${w.slots}${w.at}${Math.floor(w.charge)}`).join() + g.holding;
+    const key = held.map((w) => `${w.id}${w.slots}${Math.floor(w.charge)}`).join() + g.holding;
     if (key !== this.beltKey) {
       this.beltKey = key;
       this.belt.innerHTML = held.map((w, i) => {
-        const steps = read(w.slots).map((step, k) => `<span ${k === w.at && read(w.slots).length > 1 ? 'data-next' : ''}>${step.flatMap(([r, n]) => Array.from({ length: n }, () => `<i style="--c:${css(RUNE_COLOR[r])}">${icon(r)}</i>`)).join('')}</span>`).join('<u></u>');
+        const glyphs = sum(w.slots).map((r) => `<i style="--c:${css(RUNE_COLOR[r])}">${icon(r)}</i>`).join('');
         const pips = Array.from({ length: WANDS[w.size].casts }, (_, k) => `<s ${k < Math.floor(w.charge) ? 'data-on' : ''}></s>`).join('');
-        return `<div ${i === g.holding ? 'data-on' : ''}><span class="glyphs"><i class="target">${icon(w.target)}</i>${steps}</span><span class="pips">${pips}</span></div>`;
+        return `<div ${i === g.holding ? 'data-on' : ''}><span class="glyphs">${glyphs}</span><span class="pips">${pips}</span></div>`;
       }).join('');
     }
     const haul = MATERIALS.map((m) => g.haul[m]).join();

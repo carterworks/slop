@@ -1,17 +1,11 @@
-import { ahead, clamp, dist3, mix, v3, type V3 } from '../core/math';
-import { bondBodies, makeBody, restBody, group, type Body } from './bodies';
-import { EYE, type Game, type Wand } from './game';
-import { read, type Move, type Rune } from './runes';
-import type { Solid } from './solids';
-import type { Prop } from './trials';
+import { ahead, clamp, dist3, ease, flatDist, mix, v3, type V3 } from '../core/math';
+import { makeBody, tempoOf, weightOf, type Body } from './bodies';
+import { EYE, type Game } from './game';
+import { THIN, cut, grow, ignite, thicken, type Plant } from './plants';
+import { sum, read, type Dials, type Rune, type Who } from './runes';
+import type { Prop, Trial } from './trials';
 
-export type EffectKind = 'bolt' | 'wave' | 'ice' | 'strand' | 'anchor';
-
-/** What a spell has hold of. Its later clicks act on the same things. */
-export interface Grip {
-  at: V3 | null;
-  bodies: Body[];
-}
+export type EffectKind = 'beam' | 'updraft' | 'gust' | 'trench' | 'current' | 'fire' | 'shower';
 
 /** Something magic has put in the world for a while. */
 export interface Effect {
@@ -21,47 +15,53 @@ export interface Effect {
   age: number;
   life: number;
   r: number;
-  solids: Solid[];
-  /** For its colour. */
+  h: number;
   rune: Rune;
-  vel?: V3;
-  step?: Move[];
-  wand?: Wand;
-  grip?: Grip;
-  onto?: Body | null;
-  mark?: Prop | null;
+  /** The long ones run from `at` this way for `h` metres. */
+  dir: V3;
 }
 
 export interface Hit {
   at: V3;
-  what: 'body' | 'solid' | 'ground' | 'water' | 'air';
+  what: 'body' | 'plant' | 'prop' | 'wisp' | 'solid' | 'ground' | 'water' | 'fog';
   body?: Body;
+  plant?: Plant;
+  node?: number;
+  prop?: Prop;
+  wisp?: Trial;
 }
 
-export const AREA = 5.5;
-const BOLT = 46;
-const FASTEST = 34;
-/** Pieces in the world at once, past which nothing will divide. */
-const CROWD = 160;
+export const RANGE = 38;
+/** Where the fog he takes hold of is, when he points at nothing else. */
+const FOG = 7;
+/** Beyond this it is the fog in between that he takes hold of, unless he means to be pulled there. */
+const PLAIN = 15;
+const FASTEST = 36;
 
-const lookOf = (g: Game): V3 => {
+export const lookOf = (g: Game): V3 => {
   const f = ahead(g.yaw);
   const c = Math.cos(g.pitch);
   return v3(f.x * c, Math.sin(g.pitch), f.z * c);
 };
 const plus = (a: V3, d: V3, k: number) => v3(a.x + d.x * k, a.y + d.y * k, a.z + d.z * k);
 const size = (a: V3) => Math.hypot(a.x, a.y, a.z);
-const eyeOf = (at: V3) => v3(at.x, at.y + EYE, at.z);
-const middle = (b: Body) => v3(b.at.x, b.at.y + b.h / 2, b.at.z);
+const unit = (a: V3) => { const l = size(a) || 1; return v3(a.x / l, a.y / l, a.z / l); };
+const flat = (a: V3) => { const l = Math.hypot(a.x, a.z) || 1; return v3(a.x / l, 0, a.z / l); };
+const eyeOf = (g: Game) => v3(g.pos.x, g.pos.y + EYE, g.pos.z);
+export const middle = (b: Body) => v3(b.at.x, b.at.y + b.h / 2, b.at.z);
+
+// ---- Taking hold --------------------------------------------------------------------------------
 
 /** What stands at a point, if anything does. */
-function touch(g: Game, p: V3): Hit | null {
+function touch(g: Game, p: V3, plants: Plant[], props: Prop[]): Hit | null {
   for (const b of g.bodies) if (Math.abs(b.at.x - p.x) < 4 && Math.hypot(b.at.x - p.x, b.at.z - p.z) < b.r + 0.12 && p.y > b.at.y - 0.1 && p.y < b.at.y + b.h + 0.1) return { at: p, what: 'body', body: b };
+  for (const plant of plants) for (let i = plant.nodes.length - 1; i >= 0; i--) if (dist3(plant.nodes[i].at, p) < plant.nodes[i].r + 0.3) return { at: p, what: 'plant', plant, node: i };
+  for (const prop of props) if (flatDist(prop.at, p) < prop.r + (prop.kind === 'thorn' ? 0.75 : 0.1) && p.y > prop.at.y - 0.2 && p.y < prop.at.y + prop.h + 0.1) return { at: p, what: 'prop', prop };
   let solid = false;
-  g.solids.near(p.x, p.z, (s) => { if (p.y > s.y0 && p.y < s.y1 && Math.hypot(s.x - p.x, s.z - p.z) < s.r + 0.05) solid = true; });
+  g.solids.near(p.x, p.z, (s) => { if (!s.climb && p.y > s.y0 && p.y < s.y1 && Math.hypot(s.x - p.x, s.z - p.z) < s.r + 0.05) solid = true; });
   if (solid) return { at: p, what: 'solid' };
   const land = g.land.heightAt(p.x, p.z);
-  const water = g.land.waterAt(p.x, p.z);
+  const water = g.waterAt(p.x, p.z);
   if (water > land && p.y <= water) {
     // Whatever lies on the bottom is what was meant.
     const sunk = g.bodies.find((b) => Math.abs(b.at.x - p.x) < 5 && Math.hypot(b.at.x - p.x, b.at.z - p.z) < b.r + 1.4 && b.at.y < water && b.at.y > water - 6);
@@ -70,308 +70,418 @@ function touch(g: Game, p: V3): Hit | null {
   return p.y <= land ? { at: v3(p.x, land, p.z), what: 'ground' } : null;
 }
 
-function ray(g: Game, from: V3, d: V3, range: number): Hit | null {
+const answers = (p: Prop) => ['brazier', 'thorn', 'ice', 'font'].includes(p.kind);
+const nearPlants = (g: Game) => g.plants.filter((p) => flatDist(p.nodes[0].at, g.pos) < 60);
+
+function ray(g: Game, d: V3, range: number, plants: Plant[], props: Prop[]): Hit | null {
+  const from = eyeOf(g);
   for (let k = 0.5; k < range; k += 0.3) {
-    const hit = touch(g, plus(from, d, k));
+    const hit = touch(g, plus(from, d, k), plants, props);
     if (hit) return hit;
   }
   return null;
 }
 
-/** Where he is really pointing. Looking almost at something that would answer counts as looking at it. */
-function meant(g: Game): V3 {
-  const from = eyeOf(g.pos);
+/** What he is really pointing at. Looking almost at something that would answer counts as looking at it. */
+export function grab(g: Game, pulls = false): Hit {
+  const plants = nearPlants(g);
+  const props = [...g.props(g.pos, RANGE)].filter(answers);
+  const from = eyeOf(g);
   const d = lookOf(g);
-  if (ray(g, from, d, 36)?.body) return d;
-  let best = d;
+  const straight = ray(g, d, RANGE, plants, props);
+  if (straight && ['body', 'plant', 'prop'].includes(straight.what)) return straight;
+  let best: Hit | null = null;
   let least = 1;
-  const offer = (p: V3, r: number) => {
+  const offer = (p: V3, r: number, hit: Hit) => {
     const l = dist3(p, from);
-    if (l < 1.5 || l > 36) return;
-    const to = v3((p.x - from.x) / l, (p.y - from.y) / l, (p.z - from.z) / l);
+    if (l < 1 || l > RANGE) return;
+    const to = unit(v3(p.x - from.x, p.y - from.y, p.z - from.z));
     const off = Math.acos(clamp(to.x * d.x + to.y * d.y + to.z * d.z, -1, 1)) / (Math.atan2(r + 0.35, l) + 0.035);
     if (off >= least) return;
-    const first = ray(g, from, to, l - r * 0.5 - 0.3);
+    const first = ray(g, to, l - r * 0.5 - 0.3, plants, props);
     if (first && dist3(first.at, p) > r + 1) return;
     least = off;
-    best = to;
+    best = hit;
   };
-  for (const b of g.bodies) if (Math.abs(b.at.x - from.x) < 36 && Math.abs(b.at.z - from.z) < 36) offer(middle(b), b.r);
-  for (const p of g.props(g.pos, 34)) if (['glyph', 'brazier', 'thorn', 'ice', 'font'].includes(p.kind)) offer(v3(p.at.x, p.at.y + p.h * (p.kind === 'brazier' ? 0.9 : 0.5), p.at.z), Math.min(p.r, p.h / 2));
-  for (const t of g.trials) if (t.kind === 'wisp' && !t.taken) offer(t.chest, 0.4);
-  return best;
+  // A floe is never what he almost meant: he wants the water beside it, for the next.
+  for (const b of g.bodies) if (b.kind !== 'ice' && Math.abs(b.at.x - from.x) < RANGE && Math.abs(b.at.z - from.z) < RANGE) offer(middle(b), b.r, { at: middle(b), what: 'body', body: b });
+  for (const plant of plants) { const node = plant.nodes.length - 1; offer(plant.nodes[node].at, 0.3, { at: { ...plant.nodes[node].at }, what: 'plant', plant, node }); }
+  for (const prop of props) { const at = v3(prop.at.x, prop.at.y + prop.h * (prop.kind === 'brazier' ? 0.9 : 0.5), prop.at.z); offer(at, Math.min(prop.r, prop.h / 2), { at, what: 'prop', prop }); }
+  for (const wisp of g.trials) if (wisp.kind === 'wisp' && !wisp.taken) offer(wisp.chest, 0.4, { at: { ...wisp.chest }, what: 'wisp', wisp });
+  const near = straight && (pulls || dist3(straight.at, from) < PLAIN) ? straight : null;
+  return best ?? near ?? { at: plus(from, d, FOG), what: 'fog' };
 }
 
-export const aim = (g: Game, range: number): Hit | null => ray(g, eyeOf(g.pos), meant(g), range);
-
 function make(g: Game, kind: EffectKind, rune: Rune, at: V3, life: number, o: Partial<Effect> = {}): Effect {
-  const e: Effect = { id: g.newId(), kind, rune, at: { ...at }, age: 0, life, r: 1, solids: [], ...o };
+  const e: Effect = { id: g.newId(), kind, rune, at: { ...at }, age: 0, life, r: 1, h: 1, dir: v3(0, 1, 0), ...o };
   g.effects.push(e);
-  if (e.solids.length) g.settleSolids();
   return e;
 }
 
 // ---- Casting ------------------------------------------------------------------------------------
 
-/** Plays the wand's next step. False when there is nothing to do, or nothing to do it to. */
-export function cast(g: Game, w: Wand): boolean {
-  const steps = read(w.slots);
-  const step = steps[w.at];
-  if (!step) return false;
-  if (w.target === 'self') {
-    let did = false;
-    for (const [r, n] of step) did = onSelf(g, r, n, lookOf(g)) || did;
-    if (!did) return false;
-  } else if (w.at === 0) {
-    const d = meant(g);
-    w.grip = { at: null, bodies: [] };
-    for (const p of [g.pos, ...g.echoes])
-      make(g, 'bolt', step[0][0], plus(plus(eyeOf(p), d, 0.6), v3(0, -0.12, 0), 1), 1.5, { vel: v3(d.x * BOLT, d.y * BOLT, d.z * BOLT), step, wand: w, grip: w.grip, r: 0.2 });
-  } else {
-    if (!w.grip?.at) return false;
-    act(g, w.grip, step, lookOf(g), w.target === 'area');
-    if (w.target === 'area') for (const [r, n] of step) if (r !== 'one' && dist3(g.pos, w.grip.at) < AREA) onSelf(g, r, n, lookOf(g));
+/** Turns the dials of whatever he has hold of. `chosen` when he picked the way himself. False when nothing answers. */
+export function cast(g: Game, slots: readonly (Rune | null)[], who: Who, hit: Hit | null, dir: V3, chosen: boolean): boolean {
+  const [lead] = sum(slots);
+  if (!lead) return false;
+  const s = read(slots);
+  const at = hit?.body ? middle(hit.body) : (hit?.at ?? eyeOf(g));
+  const did = who === 'self' ? onSelf(g, s, dir, chosen)
+    : hit!.what === 'body' ? onBody(g, hit!.body!, s, dir, chosen)
+    : hit!.what === 'plant' ? onPlant(g, hit!, s, dir, chosen)
+    : hit!.what === 'prop' ? onProp(g, hit!, s, dir, chosen)
+    : hit!.what === 'wisp' ? onWisp(g, hit!.wisp!, s, dir)
+    : hit!.what === 'water' ? onWater(g, at, s, dir, chosen)
+    : hit!.what === 'fog' ? onFog(g, at, s, dir, chosen)
+    : onRock(g, at, s, dir, chosen);
+  if (!did) return false;
+  g.events.push({ kind: 'cast', rune: lead, at: { ...g.pos } });
+  if (who === 'other') {
+    make(g, 'beam', lead, at, 0.25);
+    g.events.push({ kind: 'hit', rune: lead, at });
   }
-  g.events.push({ kind: 'cast', rune: step[0][0], at: { ...g.pos } });
-  w.at = (w.at + 1) % steps.length;
-  w.idle = 0;
   return true;
 }
 
-function onSelf(g: Game, r: Rune, n: number, d: V3): boolean {
-  const { vel } = g;
-  switch (r) {
-    case 'one': {
-      if (g.tie) { g.untie(); return true; }
-      const hit = aim(g, 24 + 8 * n);
-      if (!hit || hit.what === 'water') return false;
-      if (hit.body) {
-        const b = hit.body;
-        Object.assign(b, { held: 0, orbit: null, asleep: false });
-        g.tie = { to: b, off: v3(b.at.x - g.pos.x, Math.max(0.35, b.at.y - g.pos.y), b.at.z - g.pos.z), left: 14 * n };
-      } else g.cling = 8 * n;
-      return true;
-    }
-    case 'many': g.spread = 14; g.others = 2 * n; g.abreast = g.yaw; return true;
-    case 'rest': {
-      const saved = g.still?.saved ?? { ...vel };
+function onSelf(g: Game, s: Dials, dir: V3, chosen: boolean): boolean {
+  if (s.force > 0) {
+    const k = (12 + 6 * (s.force - 1)) * (g.weigh < 0 ? 1.2 : g.weigh > 0 ? 0.7 : 1);
+    if (g.mode === 'glide' && !chosen && g.tempo >= 1) g.speed = Math.min(FASTEST, g.speed + 9 * s.force);
+    else {
+      // A slowed fall is still a fall. Pushed, all of it goes the new way.
+      const kept = g.tempo < 1 ? size(g.vel) : g.mode === 'glide' ? g.speed * 0.8 : 0;
       if (g.mode === 'glide') g.fold();
-      g.still = { left: 3 + 2 * n, saved };
-      g.vel = v3();
-      return true;
-    }
-    case 'change': {
-      if (g.mode === 'glide') { g.speed = Math.min(FASTEST, g.speed + 9 * n); return true; }
-      const saved = g.still ? size(g.still.saved) : 0;
-      g.still = null;
-      const k = Math.min(FASTEST, (12 + 5 * (n - 1) + saved) * (g.spread > 0 ? 1.15 : 1));
-      g.vel = v3(vel.x * 0.4 + d.x * k, Math.max(d.y * k * 1.05, g.grounded ? 3.4 : 1.5), vel.z * 0.4 + d.z * k);
-      if (!g.grounded && d.y < -0.3) g.vel.y = d.y * k;
+      const v = Math.min(FASTEST, k + kept);
+      g.vel = v3(dir.x * v, Math.max(dir.y * v * 1.05, g.grounded ? 3.6 : -FASTEST), dir.z * v);
+      if (!kept && !g.grounded && dir.y > -0.3) g.vel.y = Math.max(g.vel.y, 1.5);
       g.grounded = false;
-      return true;
     }
+    if (g.tempo < 1) { g.tempo = 1; g.tempoLeft = 0; }
   }
-}
-
-/** Works a step on whatever the spell has hold of. */
-function act(g: Game, grip: Grip, step: Move[], d: V3, wide: boolean) {
-  const at = grip.at!;
-  const reach = wide ? AREA : 0.6;
-  for (const [r, n] of step) {
-    grip.bodies = grip.bodies.filter((b) => g.bodies.includes(b));
-    switch (r) {
-      case 'one': join(g, grip, n, wide); break;
-      case 'many': grip.bodies = grip.bodies.flatMap((b) => divide(g, b, n)); break;
-      case 'rest':
-        for (const b of grip.bodies) restBody(g, b, 8 + 6 * n);
-        still(g, grip, n, wide);
-        break;
-      case 'change': {
-        const seen = new Set<Body>();
-        for (const b of grip.bodies) if (!seen.has(b)) { for (const o of group(g, b)) seen.add(o); throwBody(g, b, d, n); }
-        wake(g, at, wide ? AREA : 1.2);
-        for (const t of g.trials) if (t.kind === 'wisp' && !t.taken && dist3(t.chest, at) < reach + 1) t.still = 0;
-        break;
-      }
-    }
+  if (s.force < 0) gather(g, g.pos, null, dir, -s.force, true);
+  if (s.tempo) { g.tempo = tempoOf(s.tempo); g.tempoLeft = s.tempo > 0 ? 9 + 3 * s.tempo : 5; }
+  if (s.warmth) { g.temp = s.warmth; g.tempLeft = 14 + 4 * Math.abs(s.warmth); }
+  if (s.weight) {
+    g.weigh = s.weight;
+    g.down = chosen && s.weight > 0 ? { ...dir } : null;
+    g.weighLeft = g.down ? 2 + s.weight : 12 + 4 * Math.abs(s.weight);
+    if (g.down) { if (g.mode === 'glide') g.fold(); g.grounded = false; }
   }
+  return true;
 }
 
-/** Sends a thing, and all that is one with it, the way he points. Motion it was holding comes back as well. */
-function throwBody(g: Game, b: Body, d: V3, n: number) {
-  const all = group(g, b);
-  const mass = all.reduce((m, o) => m + o.mass, 0);
-  const saved = Math.max(...all.map((o) => (o.held > 0 ? size(o.saved) : 0)));
-  const k = Math.min(FASTEST, (12.5 * n) / clamp(mass, 0.12, 40) ** 0.22 + saved);
-  for (const o of all) Object.assign(o, { vel: v3(d.x * k, Math.max(d.y * k, o.held > 0 ? -FASTEST : 3.6), d.z * k), held: 0, orbit: null, asleep: false });
+/** The dials that loose things have. */
+function onBody(g: Game, b: Body, s: Dials, dir: V3, chosen: boolean): boolean {
+  if (b.kind === 'ice' && s.warmth < 0 && spread(g, b, flat(dir), -s.warmth)) return true;
+  b.asleep = false;
+  if (s.weight) {
+    b.weigh = s.weight;
+    b.weighLeft = 16;
+    b.down = chosen && s.weight > 0 ? { ...dir } : null;
+    b.top = b.at.y + (s.weight < -1 ? -2.6 * s.weight : 0.5);
+    if (s.weight < 0 && b.orbit) b.orbit = null;
+  }
+  if (s.tempo) for (const o of b.orbit ? g.bodies.filter((q) => q.orbit === b.orbit) : [b]) { o.tempo = tempoOf(s.tempo); o.tempoLeft = 10 + 4 * Math.abs(s.tempo); o.asleep = false; }
+  if (s.warmth) for (const o of warm(g, b, s.warmth, s.tempo > 0)) if (o !== b && s.force > 0) throwBody(o, dir, s.force);
+  if (s.force > 0) throwBody(b, dir, s.force);
+  if (s.force < 0) gather(g, middle(b), b, chosen ? dir : unit(v3(g.pos.x - b.at.x, 0, g.pos.z - b.at.z)), -s.force, false);
+  return true;
 }
 
-/** Shares a thing out: along its path if it was moving, and round about if it was not. */
-function divide(g: Game, b: Body, n: number): Body[] {
-  if (b.kind === 'chest') { b.thin = true; b.asleep = false; return [b]; }
-  const parts = n > 1 ? 9 : 5;
-  // Flat pieces, so that one can stand on them. Together they are as much as the whole.
-  const r = b.r * (n > 1 ? 0.6 : 0.75);
-  const h = (b.h * b.r * b.r) / (r * r * parts);
-  if (r < 0.32 || g.bodies.filter((o) => o.whole).length + parts > CROWD) return [b];
-  const v = b.held > 0 ? b.saved : b.vel;
-  const spots: { at: V3; vel: V3 }[] = [];
-  const flat = Math.hypot(v.x, v.z);
-  if (flat > 2.5 || Math.abs(v.y) > 4) {
-    // Back the way it came as far as his paws, and what is left over goes on ahead.
-    const gap = (r * 1.65) / Math.max(flat, 3);
-    const on = (t: number) => ({ at: v3(b.at.x + v.x * t, b.at.y + v.y * t - 9 * t * t, b.at.z + v.z * t), vel: v3(v.x, v.y - 18 * t, v.z) });
-    spots.push(on(0));
-    for (let i = 1; i < parts; i++) {
-      const s = on(-i * gap);
-      if (Math.hypot(s.at.x - g.pos.x, s.at.z - g.pos.z) < 1.1) break;
-      const ground = g.land.heightAt(s.at.x, s.at.z);
-      const low = s.at.y <= ground;
-      s.at.y = Math.max(s.at.y, ground);
-      spots.push(s);
-      if (low) break;
-    }
-    for (let i = 1; spots.length < parts; i++) { const s = on(i * gap); s.at.y = Math.max(s.at.y, g.land.heightAt(s.at.x, s.at.z)); spots.push(s); }
-  } else for (let i = 0; i < parts; i++) {
-    const a = (i / parts) * 6.283;
+/** More cold on a floe makes the next one, on the far side of it. */
+function spread(g: Game, b: Body, along: V3, n: number) {
+  let made = 0;
+  for (let k = b.r + 1.55; k < 20 && made < n + 1; k += 1.5) {
+    const p = plus(b.at, along, k);
+    if (g.bodies.some((o) => Math.abs(o.at.x - p.x) < 4 && flatDist(o.at, p) < o.r + 1.4)) continue;
+    if (!floe(g, p.x, p.z, 1.5)) break;
+    made++;
+  }
+  return made > 0;
+}
+
+function throwBody(b: Body, d: V3, n: number) {
+  // The slower a thing's time, the more of its motion is left to turn round.
+  const kept = b.tempo < 1 ? size(b.vel) : 0;
+  const k = Math.min(FASTEST, (12.5 * n) / clamp(weightOf(b), 0.08, 40) ** 0.3 + kept);
+  if (kept) { b.tempo = 1; b.tempoLeft = 0; }
+  Object.assign(b, { vel: v3(d.x * k, d.y * k, d.z * k), orbit: null, asleep: false });
+  // Along the ground it needs a hop to get going.
+  if (b.weigh >= 0 && Math.abs(d.y) < 0.25) b.vel.y = Math.max(b.vel.y, 3.6);
+}
+
+/** Heats or cools a loose thing, and gives back what is left of it. */
+export function warm(g: Game, b: Body, n: number, quick = false): Body[] {
+  b.asleep = false;
+  if (b.kind === 'ice') { if (n > 0) melt(g, b); return n > 0 ? [] : [b]; }
+  if (b.kind === 'crate') {
+    if (n > 0) { b.burn ||= 0.01; b.quick ||= quick; } else b.burn = 0;
+    return [b];
+  }
+  if (b.kind === 'chest') return [b];
+  if (b.temp > 0 && n < 0) return crack(g, b);
+  b.temp = clamp(b.temp + n, -3, 3);
+  b.tempLeft = 16;
+  if (b.temp >= 2 && !b.flat) {
+    // Soft stone slumps, and stays slumped.
+    b.h *= 0.42;
+    b.r *= 1.5;
+    b.flat = true;
+  }
+  g.events.push({ kind: n > 0 ? 'burn' : 'freeze', at: middle(b) });
+  return [b];
+}
+
+function melt(g: Game, b: Body) {
+  g.swapBodies([b], []);
+  g.events.push({ kind: 'melt', at: { ...b.at } });
+}
+
+/** Hot stone that is cooled in a hurry comes apart in slabs. */
+function crack(g: Game, b: Body): Body[] {
+  g.events.push({ kind: 'crack', at: middle(b) });
+  b.temp = b.tempLeft = 0;
+  const r = b.r * (b.flat ? 0.5 : 0.75);
+  if (r < 0.32) return [b];
+  const h = (b.h * b.r * b.r) / (r * r * 5);
+  const pieces = Array.from({ length: 5 }, (_, i) => {
+    const a = (i / 5) * 6.283;
     const l = b.r + r * 0.5;
     const at = v3(b.at.x + Math.sin(a) * l, b.at.y + 0.05, b.at.z + Math.cos(a) * l);
     at.y = Math.max(at.y, g.land.heightAt(at.x, at.z));
-    spots.push({ at, vel: v3(Math.sin(a) * 2.6, 1.5, Math.cos(a) * 2.6) });
-  }
-  const pieces = spots.map((s) => {
-    const o = makeBody(g.newId(), b.kind, s.at, r);
-    Object.assign(o, { h, mass: b.mass / parts, whole: { of: b.id, parts, r: b.r } });
-    o.solid.y1 = o.at.y + h;
-    o.vel = s.vel;
-    if (b.held > 0) { o.held = b.held; o.saved = s.vel; o.vel = v3(); }
+    const o = makeBody(g.newId(), 'boulder', at, r, h);
+    Object.assign(o, { flat: true, mass: b.mass / 5, vel: v3(b.vel.x + Math.sin(a) * 2.6, b.vel.y + 1.5, b.vel.z + Math.cos(a) * 2.6), weigh: b.weigh, weighLeft: b.weighLeft, top: b.top });
     return o;
   });
   g.swapBodies([b], pieces);
   return pieces;
 }
 
-/** The first thing waits for a second, and then what happens to either happens to both. Two fixed ends make a bridge. */
-function join(g: Game, grip: Grip, n: number, wide: boolean) {
-  const at = grip.at!;
-  const set = new Set(grip.bodies);
-  if (set.size) for (const b of g.bodies) if (!b.orbit && dist3(b.at, at) < (wide ? AREA : 2.5 + 2 * n) + b.r) set.add(b);
-  // Pieces of one thing find each other from farther off.
-  const parts = new Set([...set].map((b) => b.whole?.of));
-  for (const b of g.bodies) if (b.whole && parts.has(b.whole.of) && dist3(b.at, at) < 16) set.add(b);
-  let mark: Prop | null = null;
-  for (const p of g.props(at, 0.6)) if (p.kind === 'glyph') mark = p;
-  const first = g.effects.find((e) => e.kind === 'anchor' && e.age < e.life);
-  const lead = grip.bodies[0] ?? null;
-  if (first) {
-    first.life = 0;
-    if (first.onto) set.add(first.onto);
-    const fixed = !first.onto || !lead;
-    if (first.mark && mark) { if (first.mark !== mark) first.mark.state = mark.state = 1; }
-    else if (!first.onto && !lead) { const l = dist3(first.at, at); if (l > 1 && l < 24 + 18 * n) strand(g, first.at, at); }
-    else if (fixed) for (const b of set) restBody(g, b, 30);
-  } else if (!wide) make(g, 'anchor', 'one', at, 25, { onto: lead, mark });
-
-  // All the pieces of a thing, brought together, are that thing again.
-  const byWhole = new Map<number, Body[]>();
-  for (const b of set) if (b.whole) byWhole.set(b.whole.of, [...(byWhole.get(b.whole.of) ?? []), b]);
-  for (const pieces of byWhole.values()) {
-    const { parts: all, r } = pieces[0].whole!;
-    if (pieces.length < all) continue;
-    const mean = (f: (b: Body) => number) => pieces.reduce((s, b) => s + f(b), 0) / all;
-    const x = mean((b) => b.at.x);
-    const z = mean((b) => b.at.z);
-    const whole = makeBody(g.newId(), pieces[0].kind, v3(x, Math.max(mean((b) => b.at.y), g.land.heightAt(x, z)), z), r);
-    whole.vel = v3(mean((b) => b.vel.x), mean((b) => b.vel.y), mean((b) => b.vel.z));
-    g.swapBodies(pieces, [whole]);
-    for (const b of pieces) set.delete(b);
-    set.add(whole);
+/**
+ * Draws what lies one way from a place toward it. Things meet in proportion to their weight, so what is fixed or
+ * heavier than he is stays put, and he comes.
+ */
+function gather(g: Game, at: V3, held: Body | null, dir: V3, n: number, self: boolean) {
+  const far = 14 + 8 * n;
+  const lies = (p: V3) => { const d = v3(p.x - at.x, p.y - at.y, p.z - at.z); const l = size(d); return l > 0.6 && l < far && (d.x * dir.x + d.y * dir.y + d.z * dir.z) / l > 0.72; };
+  const toss = (b: Body, to: V3, share: number, stop: number) => {
+    const l = dist3(to, b.at) || 1;
+    const t = clamp(l / 11, 0.4, 1.4);
+    const near = Math.max(0, 1 - (b.r + stop) / l) * share;
+    b.vel = v3(((to.x - b.at.x) * near) / t, b.weigh < 0 ? ((to.y - b.at.y) * near) / t : ((to.y - b.at.y) * share) / t + 9 * t * share, ((to.z - b.at.z) * near) / t);
+    Object.assign(b, { orbit: null, asleep: false });
+  };
+  for (const b of g.bodies) if (b !== held && !b.orbit && Math.abs(b.at.x - at.x) < far && lies(b.at)) toss(b, at, held ? weightOf(held) / (weightOf(held) + weightOf(b)) : 1, self ? 1.6 : 0.4);
+  for (const t of g.trials) if (t.kind === 'wisp' && !t.taken && lies(t.chest)) { if (self) g.loot(t); else { t.chest = plus(at, dir, 0.6); t.still = 2; } }
+  if (self) { for (const i of g.items) if (!i.taken && Math.abs(i.at.x - at.x) < far && lies(i.at)) g.take(i); return; }
+  if (!lies(eyeOf(g))) return;
+  const mine = 3 ** g.weigh;
+  const share = held ? weightOf(held) / (weightOf(held) + mine) : 1;
+  if (held && share < 0.75) toss(held, g.pos, 1 - share * 0.5, 1.6);
+  if (share >= 0.4) {
+    g.hook = { at: { ...at }, age: 0 };
+    if (g.mode === 'glide') g.fold();
   }
-  if (set.size > 1) bondBodies(g, [...set]);
-  grip.bodies = [...set];
 }
 
-function strand(g: Game, a: V3, b: V3) {
-  const l = dist3(a, b);
-  const steps = Math.ceil(l / 0.55);
-  const solids: Solid[] = [];
-  for (let i = 0; i <= steps; i++) {
-    const t = i / steps;
-    const y = mix(a.y, b.y, t) - Math.sin(t * Math.PI) * l * 0.03 + 0.05;
-    solids.push({ x: mix(a.x, b.x, t), z: mix(a.z, b.z, t), r: 0.62, y0: y - 0.25, y1: y, wait: t * 0.5 });
+function onPlant(g: Game, hit: Hit, s: Dials, dir: V3, chosen: boolean): boolean {
+  const p = hit.plant!;
+  const bare = p.nodes.length < 2;
+  let did = false;
+  if (s.warmth > 0) {
+    if (bare) return false;
+    ignite(p, hit.node!, s.tempo > 0);
+    g.events.push({ kind: 'burn', at: hit.at });
+    return true;
   }
-  make(g, 'strand', 'one', a, 1e9, { solids, r: 0.62 });
+  if (s.weight > 0 && !bare) { thicken(g, p, s.weight); did = true; }
+  if (s.tempo > 0) {
+    grow(p, dir, 8 * s.tempo, THIN + 0.4 * Math.max(0, s.weight));
+    g.events.push({ kind: 'grow', at: hit.at });
+    did = true;
+  }
+  if (s.warmth < 0 && !bare) { p.brittle = 25; for (const n of p.nodes) n.burn = 0; g.events.push({ kind: 'freeze', at: hit.at }); did = true; }
+  if (s.force > 0 && p.brittle > 0) { cut(g, p, hit.node!); g.events.push({ kind: 'crack', at: hit.at }); did = true; }
+  if (s.force < 0) { gather(g, hit.at, null, back(g, hit.at, dir, chosen), -s.force, false); did = true; }
+  return did;
 }
 
-/** Quiet water will bear him, and a quiet light may be caught. */
-function still(g: Game, grip: Grip, n: number, wide: boolean) {
-  const at = grip.at!;
-  const reach = wide ? AREA : 1.2;
-  for (const p of g.props(at, reach)) if (p.kind === 'font' && !p.state) { p.state = 1; g.events.push({ kind: 'freeze', at: p.at }); }
-  for (const t of g.trials) if (t.kind === 'wisp' && !t.taken && dist3(t.chest, at) < reach + 0.4) t.still = 6 + 6 * n;
-  const water = g.land.waterAt(at.x, at.z);
-  if (grip.bodies.length && !wide) return;
-  if (water <= g.land.heightAt(at.x, at.z) || Math.abs(water - at.y) > 3) return;
-  const r = wide ? AREA + n : 1.9 + 0.9 * n;
-  make(g, 'ice', 'rest', v3(at.x, water, at.z), 45, { r, solids: [{ x: at.x, z: at.z, r, y0: water - 0.5, y1: water + 0.08 }] });
-  g.events.push({ kind: 'freeze', at });
+const back = (g: Game, at: V3, dir: V3, chosen: boolean) => (chosen ? dir : unit(v3(g.pos.x - at.x, g.pos.y + EYE - at.y, g.pos.z - at.z)));
+
+function onProp(g: Game, hit: Hit, s: Dials, dir: V3, chosen: boolean): boolean {
+  const p = hit.prop!;
+  if (s.force < 0) { gather(g, hit.at, null, back(g, hit.at, dir, chosen), -s.force, false); return true; }
+  if (s.warmth > 0) { burnAt(g, hit.at, 0.8); return true; }
+  if (s.warmth < 0 && p.kind === 'thorn') { p.state = 1; p.burn = 0; g.events.push({ kind: 'freeze', at: p.at }); }
+  if (s.warmth < 0 && p.kind === 'font' && !p.state) { p.state = 1; g.events.push({ kind: 'freeze', at: p.at }); }
+  if (s.force > 0 && p.kind === 'thorn' && p.state) { g.clearProp(p); g.events.push({ kind: 'crack', at: hit.at }); return true; }
+  return s.warmth < 0;
 }
 
-/** Whatever was sleeping stirs: lamps light, thorns creep off, ice runs. */
-export function wake(g: Game, at: V3, r: number) {
+function onWisp(g: Game, t: Trial, s: Dials, dir: V3): boolean {
+  if (s.tempo < 0) t.still = 7 * -s.tempo;
+  if (s.force < 0) { t.chest = plus(eyeOf(g), lookOf(g), 1); t.still = 1; }
+  if (s.force > 0) t.vel = v3(dir.x * 14, 0, dir.z * 14);
+  return s.tempo < 0 || s.force !== 0;
+}
+
+/** Ground, trees and walls do not move, whatever is done to them. */
+function onRock(g: Game, at: V3, s: Dials, dir: V3, chosen: boolean): boolean {
+  if (s.force < 0) { gather(g, at, null, back(g, at, dir, chosen), -s.force, false); return true; }
+  if (s.warmth > 0) { make(g, 'fire', 'heat', at, 7 + 4 * s.warmth, { r: 0.6 + 0.3 * s.warmth, h: 8 }); g.events.push({ kind: 'burn', at }); return true; }
+  if (s.warmth < 0) { douse(g, at, 2 + s.warmth * -1); g.events.push({ kind: 'freeze', at }); return true; }
+  return false;
+}
+
+function onWater(g: Game, at: V3, s: Dials, dir: V3, chosen: boolean): boolean {
+  const along = flat(dir);
+  if (s.warmth > 0) { steam(g, at, s.warmth); return true; }
+  if (s.warmth < 0) {
+    for (let i = 0; i <= -s.warmth; i++) {
+      const p = plus(at, along, i * 2.9);
+      const b = floe(g, p.x, p.z, 1.5);
+      if (b && s.force > 0) throwBody(b, along, s.force);
+      if (b && s.weight < 0) onBody(g, b, { force: 0, tempo: 0, warmth: 0, weight: s.weight }, dir, chosen);
+    }
+    return true;
+  }
+  if (s.weight > 0) {
+    // Only one at a time, since the picture can only part the water once.
+    g.effects = g.effects.filter((e) => e.kind !== 'trench');
+    make(g, 'trench', 'heavy', plus(at, along, -4), 16 + 6 * s.weight, { r: 1.5 + 0.4 * s.weight, h: 12 + 10 * s.weight, dir: along });
+    return true;
+  }
+  if (s.tempo > 0 || s.force > 0) {
+    make(g, 'current', s.tempo > 0 ? 'speed' : 'push', plus(at, along, -3), s.tempo > 0 ? 14 : 2, { r: 2.6, h: 18 + 10 * Math.max(s.tempo, s.force), dir: along });
+    return true;
+  }
+  return false;
+}
+
+/** Fog is water that has not made up its mind. */
+function onFog(g: Game, at: V3, s: Dials, dir: V3, chosen: boolean): boolean {
+  if (s.warmth < -1) {
+    const n = -s.warmth - 1;
+    const b = makeBody(g.newId(), 'ice', v3(at.x, at.y - 0.25, at.z), 0.85 + 0.35 * (n - 1), 0.4);
+    b.tempLeft = 70;
+    b.temp = -1;
+    g.swapBodies([], [b]);
+    if (s.weight || s.tempo) onBody(g, b, { ...s, force: 0, warmth: 0 }, dir, chosen);
+    if (s.weight < 0) { b.top = b.at.y + (s.weight < -1 ? -2.6 * s.weight : 0); b.weighLeft = 40; }
+    if (s.force > 0) throwBody(b, dir, s.force);
+    g.events.push({ kind: 'freeze', at });
+    return true;
+  }
+  if (s.warmth < 0 || s.weight > 0) { make(g, 'shower', 'cool', v3(at.x, g.land.heightAt(at.x, at.z), at.z), 5, { r: 2.2 + Math.max(0, s.weight), h: Math.max(3, at.y - g.land.heightAt(at.x, at.z)) }); return true; }
+  if (s.warmth > 0) { make(g, 'updraft', 'heat', v3(at.x, Math.max(g.land.heightAt(at.x, at.z), at.y - 14), at.z), 8 + 3 * s.warmth, { r: 2.8, h: 24 + 6 * s.warmth }); return true; }
+  if (s.tempo > 0 || s.force > 0) { make(g, 'gust', s.tempo > 0 ? 'speed' : 'push', plus(at, dir, -4), 3 + 2 * Math.max(0, s.tempo), { r: 3, h: 22 + 10 * Math.max(s.tempo, s.force), dir: { ...dir } }); return true; }
+  return false;
+}
+
+// ---- Heat, cold and water, whoever brought them --------------------------------------------------
+
+export function steam(g: Game, at: V3, n: number) {
+  make(g, 'updraft', 'heat', at, 8 + 3 * n, { r: 2.8, h: 12 + 7 * n });
+  g.events.push({ kind: 'steam', at });
+}
+
+function floe(g: Game, x: number, z: number, r: number): Body | null {
+  const water = g.waterAt(x, z);
+  if (water - g.land.heightAt(x, z) < 0.2) return null;
+  const b = makeBody(g.newId(), 'ice', v3(x, water - 0.28, z), r, 0.4);
+  Object.assign(b, { temp: -1, tempLeft: 70 });
+  g.swapBodies([], [b]);
+  g.events.push({ kind: 'freeze', at: b.at });
+  return b;
+}
+
+/** Everything near enough to a flame catches, lights, melts or thaws, each in its own way. */
+export function burnAt(g: Game, at: V3, r: number) {
   for (const p of g.props(at, r)) {
     if (at.y < p.at.y - r - 0.5 || at.y > p.at.y + p.h + r) continue;
-    if (p.kind === 'brazier' && !p.state) { p.state = 1; g.events.push({ kind: 'burn', at: v3(p.at.x, p.at.y + p.h, p.at.z) }); }
-    if (p.kind === 'thorn' && !p.burn) { p.burn = 0.01; g.events.push({ kind: 'stir', at: p.at }); }
+    const top = v3(p.at.x, p.at.y + p.h, p.at.z);
+    if (p.kind === 'brazier' && !p.state) { p.state = 1; g.events.push({ kind: 'burn', at: top }); }
+    if (p.kind === 'thorn' && !p.burn) { p.burn = 0.01; g.events.push({ kind: 'burn', at: p.at }); }
     if (p.kind === 'ice') { g.clearProp(p); g.events.push({ kind: 'melt', at: p.at }); }
     if (p.kind === 'font' && p.state === 1) { p.state = 2; g.events.push({ kind: 'melt', at: p.at }); }
   }
-  for (const e of g.effects) if (e.kind === 'ice' && dist3(e.at, at) < e.r + r) e.life = Math.min(e.life, e.age + 0.1);
+  for (const p of g.plants) if (flatDist(p.nodes[0].at, at) < 50) p.nodes.forEach((n, i) => { if (i && !n.burn && dist3(n.at, at) < r + n.r) ignite(p, i); });
+  for (const b of [...g.bodies]) if ((b.kind === 'crate' || b.kind === 'ice') && !b.burn && Math.abs(b.at.x - at.x) < 6 && dist3(middle(b), at) < r + b.r) warm(g, b, 1);
+}
+
+function douse(g: Game, at: V3, r: number) {
+  for (const e of g.effects) if (e.kind === 'fire' && dist3(e.at, at) < r + e.r) e.life = 0;
+  for (const p of g.plants) for (const n of p.nodes) if (n.burn && dist3(n.at, at) < r) n.burn = 0;
+  for (const b of g.bodies) if (b.burn && dist3(b.at, at) < r + b.r) b.burn = 0;
 }
 
 // ---- What goes on by itself ---------------------------------------------------------------------
 
+/** How far along a long effect a point is, or null when it is outside. */
+export function within(e: Effect, p: V3, pad = 0): number | null {
+  const d = v3(p.x - e.at.x, p.y - e.at.y, p.z - e.at.z);
+  const k = d.x * e.dir.x + (e.kind === 'gust' ? d.y * e.dir.y : 0) + d.z * e.dir.z;
+  if (k < 0 || k > e.h) return null;
+  const off = Math.hypot(d.x - e.dir.x * k, e.kind === 'gust' ? d.y - e.dir.y * k : 0, d.z - e.dir.z * k);
+  return off < e.r + pad ? k : null;
+}
+
 export function stepMagic(g: Game, dt: number) {
-  let changed = false;
+  if (g.temp > 0) burnAt(g, v3(g.pos.x, g.pos.y + 0.5, g.pos.z), 0.8);
+  for (const b of g.near) stepHeat(g, b, dt);
   for (const e of [...g.effects]) {
     e.age += dt;
-    for (const s of e.solids) if (s.wait) s.wait = Math.max(0, s.wait - dt);
-    if (e.kind === 'bolt') stepBolt(g, e, dt);
-    else if (e.kind === 'anchor' && e.onto) e.at = middle(e.onto);
-    if (e.age >= e.life) changed = true;
+    if (e.kind === 'fire') { burnAt(g, e.at, e.r + 0.4); draft(g, e, 3.6); }
+    else if (e.kind === 'updraft') draft(g, e, 7);
+    else if (e.kind === 'gust' || e.kind === 'current') carry(g, e, dt);
+    else if (e.kind === 'shower') rain(g, e);
   }
-  if (!changed) return;
-  const spent = g.effects.filter((e) => e.kind === 'bolt' && e.age >= e.life);
   g.effects = g.effects.filter((e) => e.age < e.life);
-  // A spell that took hold of nothing begins again.
-  for (const e of spent) if (!e.grip!.at && e.wand!.grip === e.grip && !g.effects.some((o) => o.grip === e.grip)) { e.wand!.at = 0; e.wand!.grip = null; }
-  g.settleSolids();
 }
 
-function stepBolt(g: Game, e: Effect, dt: number) {
-  const v = e.vel!;
-  const d = v3(v.x / BOLT, v.y / BOLT, v.z / BOLT);
-  const steps = Math.ceil((BOLT * dt) / 0.3);
-  for (let i = 0; i < steps; i++) {
-    e.at = plus(e.at, v, dt / steps);
-    const light = g.trials.find((t) => t.kind === 'wisp' && !t.taken && dist3(t.chest, e.at) < 0.9);
-    const hit: Hit | null = light ? { at: { ...light.chest }, what: 'air' } : touch(g, e.at);
-    if (hit) return land(g, e, hit, d);
+function stepHeat(g: Game, b: Body, dt: number) {
+  if (b.kind === 'ice') { if (b.tempLeft <= 0) melt(g, b); return; }
+  if (b.burn) {
+    b.burn += dt * (b.quick ? 9 : 1);
+    if (b.burn > 0.4) burnAt(g, middle(b), b.r + 0.6);
+    if (b.burn > 4) { g.swapBodies([b], []); g.events.push({ kind: 'ash', at: middle(b) }); }
+    return;
   }
-  if (e.age >= e.life && e.wand!.target === 'area') land(g, e, { at: e.at, what: 'air' }, d);
+  if (!b.temp) return;
+  const water = g.waterAt(b.at.x, b.at.z);
+  const wet = water > b.at.y + 0.1 && water > g.land.heightAt(b.at.x, b.at.z) + 0.2;
+  if (b.temp > 0) {
+    burnAt(g, middle(b), b.r + 0.35);
+    if (wet) { steam(g, v3(b.at.x, water, b.at.z), b.temp); crack(g, b); }
+  } else if (wet) {
+    b.temp = b.tempLeft = 0;
+    floe(g, b.at.x, b.at.z, 2.4);
+  }
 }
 
-function land(g: Game, e: Effect, hit: Hit, d: V3) {
-  const grip = e.grip!;
-  const wide = e.wand!.target === 'area';
-  e.age = e.life;
-  g.events.push({ kind: 'hit', rune: e.rune, at: hit.at });
-  const caught = wide ? g.bodies.filter((b) => dist3(b.at, hit.at) < AREA + b.r) : hit.body ? [hit.body] : [];
-  const mine: Grip = { at: hit.at, bodies: caught };
-  act(g, mine, e.step!, d, wide);
-  grip.at = hit.at;
-  grip.bodies = [...new Set([...grip.bodies, ...mine.bodies])];
-  if (!wide) return;
-  make(g, 'wave', e.rune, hit.at, 0.7, { r: AREA });
-  for (const [r, n] of e.step!) if (r !== 'one' && dist3(g.pos, hit.at) < AREA) onSelf(g, r, n, d);
+/** Warm air bears up him and whatever is light. */
+function draft(g: Game, e: Effect, speed: number) {
+  const inside = (p: V3, r: number) => flatDist(p, e.at) < e.r + r && p.y > e.at.y - 1.5 && p.y < e.at.y + e.h;
+  if (inside(g.pos, g.mode === 'glide' ? 2.4 : 0) && (e.kind === 'updraft' || g.mode === 'glide')) g.updraft = Math.max(g.updraft, speed * clamp((e.at.y + e.h - g.pos.y) / 3, 0.2, 1));
+  for (const b of g.near) if (b.weigh < 0 && inside(b.at, 0)) { b.vel.y = Math.max(b.vel.y, 3); b.asleep = false; }
+}
+
+/** Wind and water that go somewhere take things along. */
+function carry(g: Game, e: Effect, dt: number) {
+  const pace = e.kind === 'current' ? 7 : 17;
+  const drag = (v: V3, k: number) => { for (const c of ['x', 'y', 'z'] as const) if (c !== 'y' || e.kind === 'gust') v[c] = mix(v[c], e.dir[c] * pace, ease(k, dt)); };
+  for (const b of g.near) {
+    if (b.orbit || within(e, b.at, b.r) === null) continue;
+    if (e.kind === 'current' ? b.at.y < g.waterAt(b.at.x, b.at.z) : true) { drag(b.vel, e.kind === 'current' ? 1.6 : 1.4 / clamp(weightOf(b), 0.12, 9)); b.asleep = false; }
+  }
+  if (e.kind !== 'gust' || within(e, g.pos, 1) === null) return;
+  if (g.mode === 'glide') { g.speed = Math.min(FASTEST, g.speed + 14 * dt); g.updraft = Math.max(g.updraft, 1.5 + Math.max(0, e.dir.y) * 9); }
+  else if (!g.grounded || g.weigh < 0) { drag(g.vel, g.weigh < 0 ? 3 : 1.6); if (e.dir.y > 0.3) g.grounded = false; }
+}
+
+function rain(g: Game, e: Effect) {
+  if (e.age < 0.6) return;
+  douse(g, e.at, e.r + 1);
+  for (const p of g.plants) if (p.nodes.length === 1 && !p.growing && flatDist(p.nodes[0].at, e.at) < e.r) { grow(p, v3(0, 1, 0), 3, THIN); g.events.push({ kind: 'grow', at: p.nodes[0].at }); }
+  for (const b of g.near) if (b.temp > 0 && flatDist(b.at, e.at) < e.r) crack(g, b);
 }

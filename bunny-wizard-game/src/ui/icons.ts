@@ -1,15 +1,15 @@
-import type { Rune, Target } from '../game/runes';
+import type { Rune } from '../game/runes';
 
-const PATHS: Record<Rune | Target, string> = {
-  one: 'M5 12a7 7 0 1 0 14 0a7 7 0 1 0-14 0M12 11.9v.2',
-  many: 'M12 4.9v.2M5 11.9v.2M19 11.9v.2M8 18.9v.2M16 18.9v.2',
-  rest: 'M3 12h18',
-  change: 'M3 14c3-8 6-8 9-2s6 6 9-2',
-  self: 'M10 12a2 2 0 1 0 4 0a2 2 0 1 0-4 0M4 12a8 8 0 1 0 16 0a8 8 0 1 0-16 0',
-  other: 'M3 12h11M10 8l4 4-4 4M20 5v14',
-  area: 'M4 9a8.5 8.5 0 0 1 5-5M15 4a8.5 8.5 0 0 1 5 5M20 15a8.5 8.5 0 0 1-5 5M9 20a8.5 8.5 0 0 1-5-5',
+const PATHS: Record<Rune, string> = {
+  push: 'M4 5v14M8 12h12M15 7l5 5-5 5',
+  pull: 'M4 5v14M20 12H8M13 7l-5 5 5 5',
+  speed: 'M4 6l6 6-6 6M12 6l6 6-6 6',
+  slow: 'M12 4a8 8 0 1 0 .1 0M12 8v4.5l3 1.8',
+  heat: 'M12 3c1 4 6 6 6 11a6 6 0 0 1-12 0c0-3 2-4 2.500-7 2 1 3 2 3.500-4',
+  cool: 'M12 3v18M4.200 7.500l15.600 9M19.800 7.500l-15.600 9',
+  heavy: 'M12 3v9M8 8.500l4 4 4-4M4 16h16v4H4z',
+  light: 'M12 14V4M8 8l4-4 4 4M5 19c2-2.500 4-2.500 7 0s5 2.500 7 0',
 };
-const BOLD = new Set<string>(['many', 'one']);
 
-export const icon = (r: Rune | Target) =>
-  `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${BOLD.has(r) ? 3.6 : 2}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${PATHS[r]}"/></svg>`;
+export const icon = (r: Rune) =>
+  `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${PATHS[r]}"/></svg>`;

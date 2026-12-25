@@ -23,6 +23,7 @@ kbd { font: inherit; font-size: 0.82em; padding: 0 0.45em; border: 1px solid cur
 .card[data-on] { opacity: 1; }
 .card strong { font-weight: 400; font-size: 2.7rem; }
 .card .big { width: 4.6rem; color: var(--c); }
+.dot[data-aim] { visibility: hidden; }
 .dot[data-on] { scale: 2; background: #fff; }
 i svg { display: block; width: 100%; }
 .belt { position: absolute; left: 50%; bottom: 1.5rem; translate: -50%; display: flex; gap: 1.1rem; align-items: end; }
@@ -30,10 +31,6 @@ i svg { display: block; width: 100%; }
 .belt div[data-on] { opacity: 1; scale: 1.18; margin-inline: 0.6rem; }
 .glyphs { display: flex; gap: 0.35rem; }
 .glyphs i { width: 1.5rem; height: 1.5rem; color: var(--c); border-radius: 50%; }
-.glyphs span { display: flex; border-radius: 0.6rem; padding: 0.1rem; }
-.glyphs span[data-next] { background: #ffffff2e; }
-.glyphs u { align-self: center; width: 0.3rem; height: 0.3rem; border-radius: 50%; background: #fff8; }
-.glyphs .target { color: #e6eef4b0; margin-right: 0.2rem; }
 .pips { display: flex; gap: 0.28rem; }
 .pips s { width: 0.95rem; height: 0.22rem; border-radius: 9px; background: #fff3; }
 .pips s[data-on] { background: #dff1ff; box-shadow: 0 0 6px #9cd0ff; }
@@ -74,17 +71,15 @@ dialog::backdrop { background: #06090a80; overflow: hidden; overscroll-behavior:
 .slot i, .rune i { display: block; color: var(--c); }
 .slot[aria-pressed='true'] { border-color: #bfe2ff; box-shadow: 0 0 0 2px #bfe2ff77; }
 .stow { margin-left: auto; opacity: 0.75; font-size: 0.95rem; }
-.runes { display: grid; gap: 0.2rem; }
+.runes { display: grid; grid-template-columns: 1fr 1fr; gap: 0.35rem 0.2rem; }
 .rune, .make { display: grid; align-items: center; gap: 0.6rem; width: 100%; min-height: 2.35rem; padding: 0.2rem 0.6rem; text-align: left; border-radius: 8px; }
-.rune { grid-template-columns: 1.6rem 1fr auto; }
+.rune { grid-template-columns: 1.6rem 1fr; }
 .rune i { width: 1.5rem; height: 1.5rem; }
 .make { grid-template-columns: 4rem 3.6rem 1fr; }
 .make small { opacity: 0.6; font-size: 0.6rem; letter-spacing: 0.1em; }
 .rune b, .make b { font-weight: 400; font-size: 1.1rem; }
-.rune[data-ready] { background: #ffffff10; }
-.rune:disabled:not([data-ready]), .make:disabled { opacity: 0.5; cursor: default; }
-.rune[data-unknown] { opacity: 0.22; }
-@media (hover: hover) { .rune:not(:disabled):hover, .make:not(:disabled):hover, .slot:hover { background: #ffffff2a; } }
+.make:disabled { opacity: 0.5; cursor: default; }
+@media (hover: hover) { .rune:hover, .make:not(:disabled):hover, .slot:hover { background: #ffffff2a; } }
 .cost { display: flex; gap: 0.2rem; justify-content: end; }
 .cost .orb { width: 1.45rem; height: 1.45rem; font-size: 0.86rem; }
 .need[data-short] { filter: saturate(0.4) brightness(0.6); }
@@ -102,7 +97,3 @@ dialog::backdrop { background: #06090a80; overflow: hidden; overscroll-behavior:
   .bench[open] { display: block; }
   .keys { display: none; }
 }
-.wand .target { width: 1.5rem; opacity: 0.8; }
-.runes div { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.2rem; margin-bottom: 0.7rem; }
-.runes div .rune { grid-template-columns: 1fr; justify-items: center; gap: 0.1rem; }
-.rune[aria-pressed='true'] { background: #ffffff1f; box-shadow: 0 0 0 1px #bfe2ff77; }
