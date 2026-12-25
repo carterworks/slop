@@ -7,8 +7,9 @@
 /// `film` writes every frame from there on to the standard output, as raw BGRA with the pointer in it. `glide`
 /// moves the pointer there in S seconds, and `pull` does the same with the button down.
 ///
-/// Every step waits until the scan, the jobs and the motion of the one before it are done. Steps
-/// that would change a disk or a pool are refused until `changes`.
+/// Every step waits until the scan, the jobs and the motion of the one before it are done. A
+/// film does not wait for motion, `wait` does. Steps that would change a disk or a pool are refused
+/// until `changes`.
 namespace babesia.shots
 
 struct Stage { sh: ui.Window, scene: ui.Scene<babesia.Msg>, frame: u64 = 0, changes: bool = false, slowest: u64 = 0, film: bool = false, x: f32 = 720.0, y: f32 = 450.0 }
@@ -77,7 +78,7 @@ fn settle(mut app: babesia.App, mut stage: Stage, scan: babesia.Scan) -> bool ne
             if app.reading { let _ = try { std.tasks.sleep(std.time.millis(1))? } catch { std.tasks.Cancelled { .. } => {} } }
         }
         let moving = draw_frame(mut app, mut stage)
-        calm = if app.reading || moving || busy { 0 } else { calm + 1 }
+        calm = if app.reading || (moving && !stage.film) || busy { 0 } else { calm + 1 }
     }
     true
 }
