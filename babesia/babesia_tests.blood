@@ -853,3 +853,12 @@ test "the command line" {
     assert parse_args(["--tiem"]) is .None
     assert parse_args(["/a", "/b"]) is .None
 }
+
+test "only a desktop without animations keeps the dots calm" {
+    assert is_calm("[KDE]\nAnimationDurationFactor=0\n", "")
+    assert is_calm("AnimationDurationFactor = 0.0", "")
+    assert !is_calm("[KDE]\nAnimationDurationFactor=0.25\n", "")
+    assert is_calm("", "[Settings]\ngtk-enable-animations=false\n")
+    assert !is_calm("", "[Settings]\ngtk-enable-animations=true\n")
+    assert !is_calm("", "")
+}

@@ -138,6 +138,27 @@ priv fn print_zfs(h: Host) -> u8 needs { std.sys.Process, std.sys.Stdio } {
     printed(out)
 }
 
+/// True when the desktop's settings turn animations off. A small factor in KDE only makes them fast.
+pub fn is_calm(kde: str, gtk: str) -> bool {
+    let factor = value_of(kde, "AnimationDurationFactor")
+    let allowed = value_of(gtk, "gtk-enable-animations")
+    (factor != "" && factor.replace("0", "").replace(".", "") == "") || allowed == "0" || allowed == "false"
+}
+
+priv fn value_of(text: str, key: str) -> str {
+    for line in text.lines() {
+        let parts = line.split("=")
+        if parts.len() == 2 && parts[0].trim() == key { return parts[1].trim() }
+    }
+    ""
+}
+
+fn read_calm() -> bool needs { std.sys.Fs, std.sys.Env } {
+    let asked = std.sys.Env.var("XDG_CONFIG_HOME") ?? ""
+    let config = if asked.starts_with("/") { asked } else { "${std.sys.Env.var("HOME") ?? "/nonexistent"}/.config" }
+    is_calm(std.sys.Fs.read_text("$config/kdeglobals") ?? "", std.sys.Fs.read_text("$config/gtk-4.0/settings.ini") ?? "")
+}
+
 /// Shows the window and keeps reading the disk until the user closes it.
 fn window(move app: App, jobs: std.sync.Channel<Job>, results: std.sync.Channel<Done>, visit: std.sync.Atomic<u64>) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, ui.WindowHost, std.tasks.Tasks, std.os.Libc, Light } {
     let (w, h) = (1440.0f32, 900.0f32)
@@ -146,6 +167,7 @@ fn window(move app: App, jobs: std.sync.Channel<Job>, results: std.sync.Channel<
     defer sh.close()
     if !dress(mut sh) { std.sys.Stdio.eprintln("babesia: the dots found no place in this version of the UI library"); return 6 }
     let scene = ui.Scene.open<Msg>(4096, w, h)
+    app.dots.calm = read_calm()
     app.jobs.push(.Pools)
     let root = app.files.disk.root.clone()
     app.read(root)
