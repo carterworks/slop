@@ -9,22 +9,29 @@ he is through the door. At midnight he falls asleep wherever he is, and loses wh
 
 ## Magic
 
-Everything is either one or many, and either still or changing. A wand has a **target** and a few slots for
-**runes**. Whatever is set in it is the spell.
+Left click casts on what he looks at, and right click on himself. A quick click goes forward. Held, it brings
+out an arrow, and the mouse turns that instead of his head: up is away, then overhead, then back at him.
 
-| | Self | Other: what he points at | Area: all round where it lands |
-| --- | --- | --- | --- |
-| **One** | He clings to a wall, or a loose thing goes where he goes | Things near each other move and weigh as one. Two fixed points become a bridge | The same, for all of it |
-| **Many** | He is light, and two others do as he does | It breaks into five slabs: along its path if it was moving, round about if not | |
-| **Rest** | He hangs in the air and keeps the motion he had | It stops and keeps its motion. Water bears weight | |
-| **Change** | He flies the way he looks | It flies the way he looks. Lamps light, thorns creep off, ice runs | |
+A wand holds a few **runes**, in four pairs of opposites. Each pair turns one dial. The same rune twice turns
+it twice as far, opposites undo each other, and the order makes no difference. What a dial does is up to
+whatever it is turned on:
 
-- Runes that touch work together, from left to right. The same one twice is stronger.
-- An empty slot between two runes waits for the next click, which acts on whatever the first took hold of.
-- Rest saves motion, and change gives it back on top of its own, in whatever direction he now points.
-- Pieces of one thing brought together are that thing again.
+| | Stone, crates | Plants | Water | Fog, which is any empty air | Himself |
+| --- | --- | --- | --- | --- | --- |
+| **Push** | Flies that way | Snaps, if brittle | A wave | A gust | Flies that way |
+| **Pull** | Things that way come to it, him too | He comes to it | | | Things that way come to him |
+| **Speed** | Its time runs fast | Grows that way | A current | Wind | Quick |
+| **Slow** | Its time all but stops, and it keeps its motion | | | | The same |
+| **Heat** | Glows and lights things. Twice, it slumps. Crates burn | Burns | Steam, which lifts | Warm air, which lifts | Burns what he touches |
+| **Cool** | Cracks if it was hot. In water it makes ice | Brittle | A floe | Rain. Twice, a block of ice | Walks on water |
+| **Heavy** | Presses plates, and falls that way | Thick | Parts | Rain | The same, and walks the bed |
+| **Light** | Floats. Twice, it rises | | | | Leaps high |
 
-He has all four runes from the start. Materials make longer wands, boots, a sail, a belt that carries more
+- Heavy falls straight down, and Pull points at him, unless he turns the arrow.
+- Pushing something slowed adds to the motion it kept, and turns all of it the new way.
+- Heat with speed is ash in a moment. Cool, cool and light is a step of ice that hangs in the air.
+
+He has every rune from the start. Materials make longer wands, boots, a sail, a belt that carries more
 wands, and gloves for steep ground. Eight places in the valley hold gifts, and each makes his tower taller.
 
 New things are drawn as plain shapes (`src/render/greybox.ts`) until the game is settled.
@@ -44,7 +51,8 @@ pnpm build
 | `Shift` | Hurry |
 | `Space` | Jump. Again in the air, or held, opens the glider |
 | `E` | Gather, open, craft, climb, sleep |
-| Click or `F` | Cast, or play the spell's next step |
+| Left click or `F` | Cast on what he looks at. Hold to aim |
+| Right click or `R` | Cast on himself. Hold to aim |
 | Wheel, `Q`, `1`–`4` | Choose a wand |
 | `Esc` or `P` | Pause and settings |
 
