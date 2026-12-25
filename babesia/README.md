@@ -1,7 +1,8 @@
 # Babesia
 
-Shows what fills a disk as a tray of shiny candy, on this machine or over SSH, and manages the ZFS
-pools under it. The pointer is a small lamp: sweets near it light up.
+Shows what fills a disk as fields of blue dots, on this machine or over SSH, and manages the ZFS
+pools under it. The same dots draw every view: they fly from one to the next, and the pointer pushes
+them aside a little.
 
 Babesia is a parasite of penguins, and this is a Linux port of [Leech](https://github.com/cyriltovena/leech)
 by Cyril Tovena. It is written in [Blood](https://blood-lang.org).
@@ -22,10 +23,11 @@ It needs Wayland or X11 and a Vulkan driver. `--time` and `--zfs` print to the t
 
 ## Files
 
-- Click a sweet to go in, Escape to go out.
-- A **pearl** in the corner marks what can be built or downloaded again: `node_modules`, Rust
+- Click a field to go in, Escape to go out.
+- **Amber** marks what can be built or downloaded again: `node_modules`, Rust
   targets, caches, shader caches. Filter it by kind, size and age, and move it to the Trash.
-- Dark sweets are files too small to draw.
+- The denser the dots, the newer the files. Fields without a name are too small for one, and *smaller
+  files* are too small to draw on their own.
 - Sizes are blocks on disk, so compression counts. The size before it stands next to it.
 - *Versions* on a picked folder lists its older states in ZFS snapshots. *Restore* puts a copy
   beside the current one and never overwrites.
@@ -35,7 +37,7 @@ It needs Wayland or X11 and a Vulkan driver. `--time` and `--zfs` print to the t
 ![History](docs/history.webp)
 
 *History* above the map takes the folder on it back through the snapshots of its ZFS dataset. Drag
-the dates below the map, use the left and right keys, or press *Play*, and the sweets grow, shrink
+the dates below the map, use the left and right keys, or press *Play*, and the fields grow, shrink
 and vanish.
 
 - The bars show how large the folder was. The panel lists what changed between that date and now.
@@ -49,7 +51,7 @@ and vanish.
 ## Pools
 
 - The map comes from ZFS's own accounting, so it is there at once, whatever the size.
-- A **pearl** marks space that only snapshots hold. *Snapshots* lists them with a timeline, looks
+- **Amber** marks space that only snapshots hold. *Snapshots* lists them with a timeline, looks
   inside one, compares one with the present, and rolls back.
 - Select snapshots to see what destroying them together frees. ZFS works that out in a dry run; the
   sizes in the list cannot be added up, since snapshots share blocks.
@@ -69,10 +71,10 @@ It does not destroy datasets, and it does not roll back the dataset that is moun
 
 ## 3D
 
-*3D* lifts the map into up to three plates, each the inside of one sweet on the plate below. A
+*3D* lifts the map into up to three plates, each the inside of one field on the plate below. A
 string of beads leads to the largest file, or to the dataset you selected.
 
-- Drag to turn the plates, click a sweet to go in.
+- Drag to turn the plates, click a field to go in.
 - Beside the files, the panel lists the five largest. Click one to lead the beads there, and again
   to see its details.
 
@@ -154,5 +156,5 @@ Files that share blocks through `cp --reflink` or deduplication count each time.
 
 ## License
 
-MIT, like Leech. The font in `share/` is [Fredoka](https://github.com/hafontia/Fredoka-One) under the
+MIT, like Leech. The font in `share/` is [Chakra Petch](https://github.com/cadsondemak/Chakra-Petch) under the
 SIL Open Font License.
