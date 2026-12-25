@@ -322,7 +322,7 @@ async function main() {
     fade = fadeTo > fade ? Math.min(1, fade + dt * 1.5) : Math.max(0, fade - dt * 0.75);
     pipe.final.uFade.value = smooth(0, 1, fade);
     pipe.final.uFadeCol.value.copy(light);
-    const glare = Math.max(land.coverAt(cam.position.x, cam.position.z, 0) * 0.42, land.coverAt(cam.position.x, cam.position.z, 1) * 0.28);
+    const glare = Math.max(land.coverAt(cam.position.x, cam.position.z, 0) * 0.54, land.coverAt(cam.position.x, cam.position.z, 1) * 0.28);
     const dark = inside() && playing ? 1.12 : 1 - glare;
     pipe.final.uExposure.value = mix(pipe.final.uExposure.value, dark * (1 + U.uNight.value * 0.55), ease(1.5, dt));
     const high = clamp01((cam.position.y - land.heightAt(cam.position.x, cam.position.z) - 12) / 60);
@@ -372,7 +372,7 @@ async function main() {
     if (!told.roof && game.pos.y > roof - 0.5 && Math.hypot(game.pos.x, game.pos.z) < 4) { told.roof = true; ui.say('Out along the plank, jump, and jump again to open the glider. It only goes down, but it goes down a long way.'); }
     if (!told.glide && game.mode === 'glide') { told.glide = true; ui.say('Look down to go fast, up to float. The lights are what I am after.'); }
     if (!told.home && told.glide && game.mode === 'walk' && game.grounded && Math.hypot(game.pos.x, game.pos.z) > 60) { told.home = true; ui.say('And now I walk home, with my eyes open. Things to gather glow a little, if you look low.'); }
-    if (!told.dusk && game.hour > 18.4) { told.dusk = true; ui.say('It is getting late. Home is under the smoke, or I could hold H and just doze off.'); }
+    if (!told.dusk && game.hour > 18.4 && game.hour < 21 && game.mode === 'walk') { told.dusk = true; ui.say('It is getting late. Home is under the smoke, or I could hold H and just doze off.'); }
   };
 
   let slow = 0;

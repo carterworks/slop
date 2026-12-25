@@ -47,7 +47,8 @@ export class Ui {
   private readonly book = el('dialog', 'book');
   private readonly pause = el('dialog', 'pause');
   private readonly ending = el('div', 'ending');
-  private readonly lines: { text: string; seconds: number }[] = [];
+  private readonly lines: { text: string; seconds: number; since: number }[] = [];
+  private clock = 0;
   private sayLeft = 0;
   private cardLeft = 0;
   private picked: Material[] = [];
@@ -77,7 +78,7 @@ export class Ui {
     }
     this.ending.innerHTML = '<p>It turned out the moon was not very far away at all.</p><p>It had only been waiting for someone to come and give the pieces back.</p>';
     const stay = el('button', '', 'Go home and put the kettle on');
-    stay.onclick = () => { delete this.ending.dataset.on; this.on.again(); };
+    stay.onclick = () => { delete this.ending.dataset.on; delete this.hud.dataset.off; this.on.again(); };
     this.ending.append(stay);
     this.buildPause();
     this.book.setAttribute('aria-label', 'Spellbook');
@@ -233,7 +234,7 @@ export class Ui {
 
   say(text: string, seconds = 4 + text.length * 0.045) {
     if (this.lines.some((l) => l.text === text)) return;
-    this.lines.push({ text, seconds });
+    this.lines.push({ text, seconds, since: this.clock });
   }
 
   chapter(big: string, small: string) {
@@ -248,6 +249,8 @@ export class Ui {
   }
 
   showEnding() {
+    this.lines.length = 0;
+    this.hud.dataset.off = '';
     this.ending.dataset.on = '';
     this.ending.querySelector('button')!.focus();
   }
@@ -270,6 +273,9 @@ export class Ui {
     const g = this.game;
     this.dot.style.opacity = o.firstPerson ? '1' : '0';
     this.keys.style.opacity = o.keys ? '' : '0';
+    this.clock += dt;
+    // He walks on while he talks, so a remark that waited too long is no longer about anything here.
+    while (this.lines.length && this.clock - this.lines[0].since > 11) this.lines.shift();
     this.cardLeft -= dt;
     if (this.cardLeft < 0) delete this.card.dataset.on;
     if (this.sayLeft > 0) {

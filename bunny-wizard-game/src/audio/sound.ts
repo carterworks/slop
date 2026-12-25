@@ -310,7 +310,7 @@ export class Sound {
       case 'thorns': this.hiss({ f: 1600, to: 500, length: 1.5, attack: 0.2, gain: 0.16 }); this.chime([4, 7, 11, 16], 0.2, 0.05, 4); break;
       case 'melt': this.chime([28, 24, 23, 19, 16, 12], 0.12, 0.05, 4); break;
       case 'font': this.chime([0, 1, 5, 7, 12, 17], 0.24, 0.06, 6); break;
-      case 'shard': this.chime([0, 7, 12, 16, 19, 23, 28, 31], 0.15, 0.075, 6.5); for (const n of [-12, 0, 7, 11]) this.tone({ f: hz(n), at: now, attack: 1.2, hold: 1.5, release: 6, gain: 0.07, type: 'triangle', cut: 900, wet: 0.9 }); break;
+      case 'shard': this.chime([0, 7, 12, 16, 19, 23, 28, 31], 0.15, 0.12, 6.5); for (const n of [-12, 0, 7, 11]) this.tone({ f: hz(n), at: now, attack: 1.2, hold: 1.5, release: 6, gain: 0.07, type: 'triangle', cut: 900, wet: 0.9 }); break;
       case 'found': this.chime([7, 14, 11], 0.3, 0.035, 5); break;
       case 'fizzle': this.hiss({ f: 1500, to: 300, length: 0.3, gain: 0.08 }); break;
       case 'climb': for (let i = 0; i < 4; i++) this.hiss({ f: 340, q: 3, at: now + i * 0.13, length: 0.07, gain: 0.16 }); break;

@@ -19,7 +19,7 @@ const slab = (w: number, h: number, d: number, seed: number) => {
     const [x, y, z] = [p.getX(i), p.getY(i), p.getZ(i)];
     const k = 1 - Math.max(0, y / h) * 0.28;
     const j = (s: number) => (hash2(Math.round(x * 40 + s), Math.round(y * 40) + Math.round(z * 40) * 31, seed) - 0.5) * 0.09 * Math.min(w, 1);
-    p.setXYZ(i, x * k + j(1), y + j(2) * 1.5, z * k + j(3));
+    p.setXYZ(i, x * k + j(1), y + j(2) * Math.min(1.5, h * 1.8), z * k + j(3));
   }
   g.computeVertexNormals();
   return tinted(weld(g), GREY);
@@ -189,7 +189,7 @@ export class Places {
   private thornMaterial() {
     const m = litMaterial({
       side: THREE.DoubleSide, uniforms: { uPart: this.thorn }, head: 'uniform float uPart;',
-      vertex: 'vec3 c=(modelMatrix*vec4(4.4,0.,0.,1.)).xyz; float s=sign(p.z-c.z+.001); p.z+=s*uPart*(1.5+.4*sin(p.y*4.)); p.x+=uPart*uPart*1.1; p.y=mix(p.y,c.y+(p.y-c.y)*.55,uPart);',
+      vertex: 'vec3 c=(modelMatrix*vec4(4.4,0.,0.,1.)).xyz; float s=sign(p.z-c.z+.001); float low=uPart*uPart; p.z+=s*uPart*(.9+.3*sin(p.y*4.)); p.x+=low*.5; p.y-=low*2.35;',
       fragment: 'albedo=mix(vColor,vColor*1.6+vec3(.03,.05,.01)*(1.+uPart),texture(uNoise,p.zy*.8).g); open=.6;',
     });
     m.vertexColors = true;
