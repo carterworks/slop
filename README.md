@@ -8,6 +8,7 @@ toolchain and lockfile, and its commands run from inside it.
 | [`babesia`](babesia) | Disk treemap and ZFS manager drawn in blue dots, here or over SSH, in Blood |
 | [`bank-simulation`](bank-simulation) | Simulator for strategies in the dice game BANK |
 | [`bunny-stealth-game`](bunny-stealth-game) | Browser stealth game about a bunny, in Blood |
+| [`bunny-wizard-game`](bunny-wizard-game) | Cozy browser game about a bunny wizard who wants to reach the moon, in Three.js |
 | [`clipsmash`](clipsmash) | Search your media library by what is said in it |
 | [`FARM-gaming`](FARM-gaming) | Browser game set on a simulated 2006 internet |
 | [`gbsp`](gbsp) | Second-screen game companions, served by a local hub |
