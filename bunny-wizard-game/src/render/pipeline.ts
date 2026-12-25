@@ -61,7 +61,7 @@ void main(){
     float a=1.-exp(-d*dt);
     float seen=sunAt(p);
     float under=textureLod(uCover,landUv(p.xz),1.).a*smoothstep(24.,4.,p.y-landHeight(p.xz));
-    vec3 s=uFogCol*mix(1.,.5,under)+uSunCol*seen*phase*.27;
+    vec3 s=uFogCol*mix(1.,.42,under)+uSunCol*seen*phase*.3;
     for(int l=0;l<${MAX_LIGHTS};l++){ vec4 L=uLightAt[l]; if(L.w<=0.) continue; float q=distance(p,L.xyz); if(q<L.w){ float f=1.-q/L.w; s+=uLightCol[l]*f*f*.32/(1.+q*q*.3); } }
     sum+=trans*a*s; trans*=1.-a;
     if(trans<.012) break;

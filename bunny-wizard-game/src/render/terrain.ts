@@ -106,6 +106,13 @@ const TERRAIN_FRAGMENT = /* glsl */ `
   float s=smoothstep(.25,.6,cov.r+(mid-.5)*.3);
   col=mix(col,vec3(.72,.77,.84)*(.88+fine*.18),s);
   n=normalize(n+(vec3(n2.b,0.,n2.g)-vec3(.5,0.,.5))*(.5*close)*(1.-s*.7)+(vec3(n1.g,0.,n1.b)-vec3(.5,0.,.5))*.28*(1.-s*.6));
+  // Close to, the floor is made of small things: needles, sprigs and grit.
+  vec4 d1=texture(uNoise,p.xz*1.35), d2=texture(uNoise,p.zx*3.1+.5);
+  float grit=(d1.g*.5+d2.b*.5), sprig=smoothstep(.42,.12,d1.a)*smoothstep(.35,.7,d2.g);
+  float near=smoothstep(26.,3.,dist);
+  col*=mix(1.,.38+grit*1.25,near*(1.-s*.8)*(1.-cov.g*.7));
+  col=mix(col,mix(vec3(.1,.14,.03),vec3(.2,.13,.06),step(.55,d1.r)),sprig*near*.55*(1.-cliff)*(1.-s)*(1.-cov.g));
+  n=normalize(n+(vec3(d1.g,0.,d1.b)+vec3(d2.b,0.,d2.g)-vec3(1.,0.,1.))*.55*near*(1.-s*.8));
   float wet=max(uWet,smoothstep(.2,.7,cov.b)*.55)*(1.-cov.g);
   albedo=col*mix(1.,.62,wet*(1.-s)); gloss=wet*.35*(1.-s)+s*.25;
   open=mix(1.,.72+fine*.4,close);

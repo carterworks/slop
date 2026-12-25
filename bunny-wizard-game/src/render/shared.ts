@@ -76,11 +76,11 @@ float sunSeen(vec3 p){
   float canopy=1.-texture(uCover,landUv(p.xz)).a*.8;
   if(edge<=0.||s.z>1.) return canopy;
   float lit=0.,a=ign(gl_FragCoord.xy)*6.283;
-  for(int i=0;i<5;i++){
-    vec2 o=vec2(cos(a),sin(a))*(.5+float(i)*.55)*uShadowTexel; a+=2.4;
+  for(int i=0;i<8;i++){
+    vec2 o=vec2(cos(a),sin(a))*(.4+float(i)*.36)*uShadowTexel; a+=2.4;
     lit+=step(s.z-.0009,texture(uShadow,s.xy+o).r);
   }
-  return mix(canopy,lit*.2,edge);
+  return mix(canopy,lit*.125,edge);
 }
 vec3 lamps(vec3 p,vec3 n,float wrap){
   vec3 c=vec3(0.);
@@ -101,7 +101,7 @@ vec3 lightUp(vec3 albedo,vec3 n,vec3 p,float thin,float open,float gloss){
   vec4 cov=texture(uCover,landUv(p.xz));
   float under=cov.a*smoothstep(26.,0.,p.y-landHeight(p.xz));
   vec3 amb=mix(uGroundCol,uSkyCol,n.y*.5+.5)*open*mix(1.,.62,under);
-  vec3 col=albedo*(uSunCol*seen*(lit+back*2.2*(albedo*.6+.7))+amb+lamps(p,n,.35+thin));
+  vec3 col=albedo*(uSunCol*seen*(lit+back*1.6*(albedo*.6+.7))+amb+lamps(p,n,.35+thin));
   vec3 h=normalize(v+uSunDir);
   float spec=pow(max(0.,dot(n,h)),mix(12.,90.,gloss))*gloss;
   col+=uSunCol*seen*spec*.8+uSkyCol*gloss*pow(1.-max(0.,dot(n,v)),5.)*.6*open;

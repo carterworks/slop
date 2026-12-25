@@ -26,7 +26,7 @@ export function card(cell: number, w: number, len: number, bend: number, segs: n
       const y = Math.sin(k * bend) / Math.max(bend, 0.001);
       const drop = (1 - Math.cos(k * bend)) / Math.max(bend, 0.001);
       for (const s of [-0.5, 0.5]) {
-        pos.push(turn ? 0 : s * w, y * len, -drop * len + (turn ? s * w : 0));
+        pos.push(turn ? 0 : s * w, y * len, drop * len + (turn ? s * w : 0));
         uv.push(s + 0.5, k);
         col.push(cell / 16, light, swing * k);
       }
@@ -209,7 +209,7 @@ export function leafMaterial(leafTex: THREE.Texture) {
     fragment: /* glsl */ `
       vec4 t=leaf(vUv,vMisc.x); alpha=t.a;
       float hue=hash12(vMisc.zw);
-      albedo=t.rgb*t.rgb*mix(vec3(.86,1.,.8),vec3(1.18,1.06,.82),hue)*mix(.9,1.28,texture(uNoise,p.xz*.021).g);
+      albedo=t.rgb*t.rgb*mix(vec3(.62,.76,.66),vec3(.98,.9,.68),hue)*mix(.9,1.28,texture(uNoise,p.xz*.021).g);
       albedo=mix(albedo,vec3(.7,.75,.82),smoothstep(168.,205.,p.y)*smoothstep(.0,.6,n.y+hue*.3)*.85);
       n=dot(n,vN)<0.?-n:n; thin=.85; open=vMisc.y*vMisc.y; gloss=uWet*.15;`,
   });
@@ -316,7 +316,7 @@ export class Trees {
         vMisc=vec4(floor(aPlace.w),fract(aPlace.w),position.y,0.); vUv=vec2((vMisc.x+uv.x)*.25,uv.y);`,
       fragment: /* glsl */ `
         vec4 t=texture(uShots,vUv); alpha=t.a*1.25;
-        albedo=t.rgb*t.rgb/max(t.a,.2)*mix(vec3(.86,1.,.8),vec3(1.18,1.06,.82),vMisc.y)*mix(.9,1.28,texture(uNoise,p.xz*.021).g);
+        albedo=t.rgb*t.rgb/max(t.a,.2)*mix(vec3(.62,.76,.66),vec3(.98,.9,.68),vMisc.y)*mix(.9,1.28,texture(uNoise,p.xz*.021).g);
         albedo=mix(albedo,vec3(.7,.75,.82),smoothstep(168.,205.,p.y)*.6);
         thin=.7; open=mix(.4,1.,vMisc.z);`,
     });

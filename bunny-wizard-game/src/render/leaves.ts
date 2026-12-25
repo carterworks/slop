@@ -80,13 +80,13 @@ export function leafSheet(): THREE.Texture {
     },
     [LEAF.beard]: (c) => {
       for (let i = 0; i < 90; i++) {
-        const x = j(T * 0.06, T * 0.94);
-        const len = T * j(0.25, 0.97) * (1 - Math.abs(x / T - 0.5) * 0.9);
+        const x = T / 2 + (r() + r() - 1) * T * 0.4;
+        const len = T * j(0.3, 0.97) * (1 - Math.abs(x / T - 0.5) * 1.3);
         c.strokeStyle = hsl(j(64, 86), j(24, 40), j(24, 48));
         c.lineWidth = j(1.2, 3);
-        c.beginPath(); c.moveTo(x, 0);
-        c.bezierCurveTo(x + j(-9, 9), len * 0.4, x + j(-9, 9), len * 0.7, x + j(-12, 12), len); c.stroke();
-        for (let y = 8; y < len; y += 9) blade(c, x + j(-3, 3), y, j(1.8, 4.4), j(5, 10), 1.6, 0, hsl(j(64, 88), 36, j(28, 50)));
+        c.beginPath(); c.moveTo(T / 2 + (x - T / 2) * 0.35, 0);
+        c.bezierCurveTo(x + j(-9, 9), len * 0.3, x + j(-9, 9), len * 0.7, x + j(-12, 12), len); c.stroke();
+        for (let y = 14; y < len; y += 9) blade(c, T / 2 + (x - T / 2) * Math.min(1, 0.35 + (y / len) * 2) + j(-3, 3), y, j(1.8, 4.4), j(5, 10), 1.6, 0, hsl(j(64, 88), 36, j(28, 50)));
       }
     },
     [LEAF.fern]: (c) => {
