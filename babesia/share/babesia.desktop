@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Babesia
+Comment=See what fills a disk and manage ZFS pools
+Exec=babesia %f
+Icon=babesia
+Terminal=false
+Categories=System;Filesystem;
+MimeType=inode/directory;

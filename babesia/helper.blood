@@ -1,0 +1,153 @@
+/// Chooses how a remote disk is read: with `find`, which is there already, or with `babesia-probe`,
+/// our own scanner in one static file, which has to be copied there first.
+namespace babesia
+
+@derive(Copy, Eq) pub enum Way { Auto, Find, Helper }
+
+/// What is settled for one machine. The speeds are in entries per second, zero until measured.
+@derive(Copy) pub struct Choice {
+    way: Way = .Auto
+    /// The user was asked about the copy, and what they said.
+    asked: bool = false
+    allowed: bool = false
+    find: u32 = 0
+    helper: u32 = 0
+}
+
+pub fn Choice.helps(c: Choice) -> bool { c.allowed && (c.way == .Helper || (c.way == .Auto && c.helper >= c.find)) }
+
+/// Whether the next scan should compare the two.
+pub fn Choice.open(c: Choice) -> bool { c.way == .Auto && c.find == 0 }
+
+/// The choice with what `s` found out about the speeds, if it compared them.
+pub fn Choice.measured(c: Choice, s: Scan) -> Option<Choice> {
+    let find = s.find_speed.load(.Acquire)
+    if find == 0 { .None } else { .Some(Choice { find, helper: s.helper_speed.load(.Acquire), ..c }) }
+}
+
+pub fn way_of(name: str) -> Option<Way> {
+    match name { "auto" => .Some(.Auto), "find" => .Some(.Find), "helper" => .Some(.Helper), _ => .None }
+}
+
+priv fn Way.name(w: Way) -> str { match w { .Auto => "auto", .Find => "find", .Helper => "helper" } }
+
+// ---- What is remembered, one line per machine
+
+pub fn Choice.line(c: Choice, dest: str) -> str { "$dest\t${c.way.name()}\t${if !c.asked { "new" } else if c.allowed { "yes" } else { "no" }}\t${c.find}\t${c.helper}" }
+
+pub fn choice_in(text: str, dest: str) -> Choice {
+    for line in text.lines() {
+        let f = line.split("\t")
+        if f.len() == 5 && f[0] == dest {
+            return Choice { way: way_of(f[1]) ?? .Auto, asked: f[2] != "new", allowed: f[2] == "yes", find: number(f[3]).to_u32(), helper: number(f[4]).to_u32() }
+        }
+    }
+    Choice {}
+}
+
+/// `text` with the line for `dest` replaced.
+pub fn with_choice(text: str, dest: str, c: Choice) -> str {
+    let out = ""
+    for line in text.lines() { if line != "" && !line.starts_with("$dest\t") { out.push("$line\n") } }
+    out.push("${c.line(dest)}\n")
+    out
+}
+
+/// Files on this machine. Threads may not read the environment, so `main` finds them.
+pub struct Places {
+    memory: str = ""
+    /// Folders that can hold the probes.
+    share: Vec<str> = []
+}
+
+pub fn find_places() -> Places needs { std.sys.Env, std.sys.Process } {
+    let state = std.sys.Env.var("XDG_STATE_HOME") ?? ""
+    let below = if state.starts_with("/") { state } else { "${std.sys.Env.var("HOME") ?? "/nonexistent"}/.local/state" }
+    let prefix = std.path.parent(std.path.parent(std.sys.Process.self_path() ?? "") ?? "") ?? ""
+    Places { memory: "$below/babesia/machines", share: ["$prefix/share/babesia", "${std.sys.Env.var("PWD") ?? ""}/share"] }
+}
+
+pub fn Host.recall_choice(h: Host) -> Choice needs { std.sys.Fs } { choice_in(std.sys.Fs.read_text(h.places.memory) ?? "", h.dest) }
+
+pub fn Host.keep_choice(h: Host, c: Choice) needs { std.sys.Fs } {
+    let path = h.places.memory.clone()
+    if path == "" { return }
+    let bytes: Vec<u8> = []
+    let text = with_choice(std.sys.Fs.read_text(path) ?? "", h.dest, c)
+    for i in 0..text.len() { bytes.push(text.byte(i)) }
+    try {
+        std.sys.Fs.make_dir_all(std.path.parent(path) ?? "/")?
+        std.sys.Fs.write("$path.new", bytes)?
+        std.sys.Fs.rename("$path.new", path)?
+    } catch { std.sys.IoError { .. } => () }
+}
+
+// ---- The copy
+
+/// Prints the processor and every probe that lies there and is ours. `/var/tmp` belongs to
+/// everybody, so what another user put there does not count.
+priv const LOOK: str = r#"
+uname -sm
+for d in "${XDG_CACHE_HOME:-$HOME/.cache}/babesia" "/var/tmp/babesia-$(id -u)"; do
+  [ -d "$d" ] && [ -O "$d" ] && [ ! -L "$d" ] || continue
+  for f in "$d"/probe-*; do [ -O "$f" ] && [ -x "$f" ] && printf '%s\n' "$f"; done
+done
+true
+"#
+
+/// Takes the program on standard input. A folder can be on a filesystem that runs no programs, so it
+/// has to answer before it counts. Older versions go.
+priv const COPY: str = r#"
+umask 077
+got=
+for d in "${XDG_CACHE_HOME:-$HOME/.cache}/babesia" "/var/tmp/babesia-$(id -u)"; do
+  mkdir -p "$d" 2>/dev/null
+  [ -d "$d" ] && [ -O "$d" ] && [ ! -L "$d" ] || continue
+  f=$d/probe-$1
+  if [ -n "$got" ]; then cp "$got" "$f.new"; else cat > "$f.new"; fi
+  [ "$(wc -c < "$f.new")" -eq "$2" ] && chmod 700 "$f.new" && mv -f "$f.new" "$f" || { rm -f "$f.new"; continue; }
+  if [ "$("$f" --hello 2>/dev/null)" = babesia ]; then
+    for old in "$d"/probe-*; do [ "$old" = "$f" ] || rm -f "$old"; done
+    [ -z "$got" ] || rm -f "$got"
+    printf '%s\n' "$f"
+    exit 0
+  fi
+  [ -z "$got" ] || rm -f "$f"
+  got=${got:-$f}
+done
+[ -z "$got" ] || rm -f "$got"
+echo 'No folder there may hold a program' >&2
+exit 1
+"#
+
+/// The probe for a Linux machine as `uname -sm` describes it.
+priv fn local_probe(folders: Vec<str>, machine: str) -> std.bytes.Bytes needs { std.sys.Fs } {
+    let out = std.bytes.Bytes.new()
+    let arch = machine.trim().split(" ")
+    if arch.len() != 2 || arch[0] != "Linux" || arch[1].contains("/") { return out }
+    for folder in folders {
+        let path = "$folder/probe-${arch[1]}"
+        if std.sys.Fs.exists(path) ?? false { let _ = try { std.sys.Fs.read_into(path, mut out)? }; break }
+    }
+    out
+}
+
+priv fn digest(bytes: std.bytes.Bytes) -> str {
+    let sum = std.crypto.sha256(bytes.view_of())
+    let out = std.bytes.Bytes.new()
+    for i in 0..8u64 { out.push_hex(sum[i].to_u64(), 2, .Lower) }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+/// Where the probe is on this host, copied there first if it is not. Nothing when that machine
+/// cannot run it.
+pub fn Host.helper(h: Host) -> str needs { std.sys.Fs, std.sys.Process } {
+    let seen = h.run(script(LOOK, [])).out.lines()
+    if seen.is_empty() { return "" }
+    let program = local_probe(h.places.share, seen[0])
+    if program.is_empty() { return "" }
+    let version = digest(program)
+    for i in 1..seen.len() { if seen[i].ends_with("/probe-$version") { return seen[i].clone() } }
+    let ran = h.run_bytes(script(COPY, [version, "${program.len()}"]), program.view_of())
+    if ran.ok { ran.out.trim() } else { "" }
+}

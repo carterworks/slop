@@ -1,0 +1,864 @@
+namespace babesia
+
+// ---- Where to look
+
+test "a target is a path, a host with a path, or a URL" {
+    for c in [
+        ("/home/me", "", "/home/me"), ("truenas:/mnt/tank", "truenas", "/mnt/tank"), ("me@nas:", "me@nas", "/")
+        ("ssh://me@nas:2222/mnt", "ssh://me@nas:2222", "/mnt"), ("ssh://nas", "ssh://nas", "/"), ("./odd:name", "", "./odd:name")
+    ] {
+        let t = parse_target(c.0)
+        assert t.path == c.2
+        assert t.host.dest == c.1 || "ssh://${t.host.dest}" == c.1
+    }
+    assert !(Host { dest: "-oProxyCommand=sh" }).valid()
+    assert !(Host { dest: "a b" }).valid()
+}
+
+test "a shell gets back the exact words, whatever is in them" {
+    provide { std.sys.Host } {
+        let odd = "it's \"odd\" $$HOME `x` \\ ; & \n end"
+        let line = "printf %s ${quoted(odd)}"
+        assert (Host {}).run(["sh", "-c", line.clone()]).out == odd
+        // The same words after the second round of quoting that ssh needs.
+        assert (Host {}).run(["sh", "-c", "sh -c ${quoted(line)}"]).out == odd
+    }
+}
+
+test "only a lack of rights leads to sudo" {
+    assert refused("cannot create snapshots : permission denied")
+    assert refused("The sys_mount privilege or diff delegated permission is needed")
+    assert !refused("cannot destroy 'tank@a': dataset is busy")
+    assert !refused("cannot open 'tank/x': dataset does not exist")
+}
+
+// ---- Mounts
+
+priv fn table() -> Vec<Mount> {
+    parse_mounts("""
+        24 1 0:21 / / rw - zfs zroot/ROOT/nixos rw
+        25 24 0:21 /nix/store /nix/store ro - zfs zroot/ROOT/nixos rw
+        26 24 0:30 / /home rw shared:3 - zfs zroot/data/home rw
+        27 24 0:31 / /games rw - zfs zroot/data/games rw
+        28 24 0:5 / /proc rw - proc proc rw
+        29 24 0:50 / /mnt/share rw - nfs4 nas:/x rw
+        30 24 0:31 /steam /srv/steam rw - zfs zroot/data/games rw
+        31 26 0:60 / /home/me/.zfs/snapshot/a ro - zfs zroot/data/home@a ro
+        32 24 8:1 / /mnt/my\\040disk rw - ext4 /dev/sda1 rw
+        """)
+}
+
+test "a scan enters other datasets and disks once, and nothing virtual, remote or past" {
+    let ms = table()
+    assert ms.len() == 9 && ms[8].at == "/mnt/my disk"
+    let all = crossings(ms, "/")
+    // The bind mount of /nix/store shows the files that are there anyway.
+    for at in ["/nix/store", "/home", "/games", "/mnt/my disk"] { assert all.contains(at) }
+    for at in ["/proc", "/mnt/share", "/srv/steam", "/home/me/.zfs/snapshot/a"] { assert !all.contains(at) }
+    assert crossings(ms, "/home").len() == 0
+    assert crossings(ms, "/srv").contains("/srv/steam")
+}
+
+test "a prefix of a name is not a parent" {
+    assert below("/home/me", "/home") && below("/home", "/home") && below("/x", "/")
+    assert !below("/homes", "/home")
+}
+
+// ---- ZFS
+
+priv fn sample() -> Zfs {
+    parse_zfs("""
+        tank	1000	600	400	12	60	ONLINE
+
+        --babesia--
+        tank	filesystem	600	300	10	10	0	0	900	1.50	none	no	zstd	131072	off	0	off
+        tank/ROOT	filesystem	200	300	150	150	50	0	300	1.50	legacy	yes	zstd	131072	off	0	off
+        tank/home	filesystem	390	300	200	200	180	10	600	1.50	/home	yes	lz4	131072	on	500	off
+
+        --babesia--
+          pool: tank
+         state: ONLINE
+          scan: scrub repaired 0B in 00:01:00 with 0 errors
+        errors: No known data errors
+
+        --babesia--
+        size                            4    100
+        c_max                           4    200
+        hits                            4    9
+        misses                          4    1
+
+        --babesia--
+        24 1 0:21 / / rw - zfs tank/ROOT rw
+        26 24 0:30 / /home rw - zfs tank/home rw
+        """)
+}
+
+test "pools and datasets are read, and the mount table finds what is mounted the legacy way" {
+    let z = sample()
+    assert z.pools.len() == 1 && z.pools[0].alloc == 600 && z.pools[0].cap == 60 && z.pools[0].frag == 12
+    assert z.pools[0].scan.contains("repaired 0B")
+    assert z.sets.len() == 3 && z.sets[1].at == "/" && z.sets[1].mounted
+    assert z.sets[2].snaps == 180 && z.sets[2].reserved == 10 && z.sets[2].compression == "lz4"
+    assert z.arc.size == 100 && z.arc.most == 200 && z.arc.hits == 9
+    assert z.set_of("/home/me") == Option.Some(2u64) && z.set_of("/homes") == Option.Some(1u64)
+}
+
+test "the pool map adds up to what ZFS says" {
+    let z = sample()
+    let (d, slots) = pool_disk(z, "All pools", false)
+    assert slots.len() == d.nodes.len()
+    // tank itself 10, ROOT 150 + 50, home 200 + 180 + 10.
+    assert d.bytes(0) == 600
+    let (with_free, more) = pool_disk(z, "All pools", true)
+    assert with_free.bytes(0) == 900 && more.len() == with_free.nodes.len()
+}
+
+test "snapshots and what they would free are read" {
+    let list = parse_snaps("tank/home@a b\t10\t20\t30\t1700000000\t1\nbroken\ntank/home@z\t0\t20\t0\t1700000001\t0\n")
+    assert list.len() == 2 && list[0].name == "a b" && list[0].holds == 1 && list[1].used == 0
+    assert parse_reclaim("destroy\ttank@a\nreclaim\t3000800\n") == Option.Some(3_000_800u64)
+    assert parse_reclaim("nothing") is .None
+}
+
+test "every change is the exact command that is shown" {
+    let set = "tank/home"
+    for c in [
+        (Action.Snapshot { set: set.clone(), name: "a", deep: true }, "zfs snapshot -r tank/home@a")
+        (Action.Destroy { set: set.clone(), names: ["a", "b"] }, "zfs destroy tank/home@a,b")
+        (Action.Rollback { set: set.clone(), name: "a", newer: 0 }, "zfs rollback tank/home@a")
+        (Action.Rollback { set: set.clone(), name: "a", newer: 2 }, "zfs rollback -r tank/home@a")
+        (Action.Hold { set: set.clone(), name: "a" }, "zfs hold babesia tank/home@a")
+        (Action.Release { set: set.clone(), name: "a" }, "zfs release babesia tank/home@a")
+        (Action.Change { set: set.clone(), key: "atime", value: "off" }, "zfs set atime=off tank/home")
+        (Action.Scrub { pool: "tank", how: "-p" }, "zpool scrub -p tank")
+    ] { assert std.text.join(c.0.argv(), " ") == c.1 }
+    // A dry run can never become a real one.
+    assert dry_run(set, ["a", "b"])[2] == "-nvp"
+}
+
+test "names that ZFS would read as something else are refused" {
+    for good in ["daily-1", "auto_2026.12:24"] { assert name_ok(good) }
+    for bad in ["", "-r", "a b", "a@b", "a/b", "a,b", "a%b", "a;b"] { assert !name_ok(bad) }
+}
+
+// ---- Scans
+
+priv fn one(id: u32, kid: u32, loose: u64) -> Batch {
+    let names = std.bytes.Bytes.new()
+    names.push_str("k")
+    let kids: Vec<Kid> = if kid == 0 { [] } else { [Kid { id: kid, name_at: 0, name_len: 1, dir: true, bytes: 0, logical: 0, newest: 0 }] }
+    let end = kids.len().to_u32()
+    Batch { listed: [Listed { id, loose, loose_logical: loose, files: 1, kids_end: end }], kids: move kids, links: [], names: move names }
+}
+
+test "folders that arrive before their parent wait for it" {
+    let d = Disk.new("/x", 0)
+    d.merge(one(2, 3, 5))
+    d.merge(one(3, 0, 7))
+    d.merge(one(1, 2, 3))
+    assert d.files == 0
+    d.merge(one(0, 1, 1))
+    assert d.files == 4 && d.bytes(0) == 16 && d.bytes(2) == 12
+}
+
+test "a deep chain in one batch arrives complete with the children first" {
+    // `find` over SSH closes the deepest folder first. Counting batches instead of folders as
+    // progress used to drop everything below the second level.
+    for n in [3u32, 10, 200] {
+        let b = Batch.new()
+        for i in 0..n {
+            let id = n - 1 - i
+            let at = b.kids.len().to_u32()
+            b.names.push_str("k")
+            if id + 1 < n { b.kids.push(Kid { id: id + 1, name_at: 0, name_len: 1, dir: true, bytes: 0, logical: 0, newest: 0 }) }
+            b.listed.push(Listed { id, loose: 1, loose_logical: 1, files: 1, kids_at: at, kids_end: b.kids.len().to_u32() })
+        }
+        let d = Disk.new("/x", 0)
+        d.merge(move b)
+        assert d.files == n.to_u64() && d.bytes(0) == n.to_u64()
+    }
+}
+
+test "a file that shares its blocks counts once" {
+    let d = Disk.new("/x", 0)
+    let b = one(0, 0, 0)
+    b.links.push(Link { shared: 9, id: 0, bytes: 100, logical: 100 })
+    b.links.push(Link { shared: 9, id: 0, bytes: 100, logical: 100 })
+    b.listed[0].links_end = 2
+    d.merge(move b)
+    assert d.bytes(0) == 100
+}
+
+priv fn read_disk(root: str, h: Host) -> Disk needs { std.tasks.Tasks, std.os.Libc, std.sys.Process, std.sys.Fs } {
+    let d = Disk.new(root, 1_800_000_000)
+    let scan = Scan.new()
+    defer (move scan).close()
+    scope {
+        let reader = fork { scan.run(h, root) }
+        loop { if scan.next() is .Some(b) { d.merge(move b) } else { break } }
+        reader.join_ok()
+    }
+    d.finish()
+    move d
+}
+
+test "a real tree gives the numbers that du gives, here and through the remote reader" {
+    provide { std.sys.Host, std.os.Libc, std.tasks.Tasks = std.tasks.PoolTasks } {
+        // Not the folder of the test runner, which is hidden: nothing in hidden folders is a project.
+        let root = (Host {}).run(["mktemp", "-d", "/tmp/babesia-test-XXXXXX"]).out.trim()
+        defer { let _ = (Host {}).run(script("chmod 700 \"$$1/closed\"; rm -r -- \"$$1\"", [root.clone()])) }
+        let made = (Host {}).run(script(r#"
+            cd "$1" || exit 1
+            mkdir -p app/node_modules/x/y/z deep/a/b/c/d/e/f closed 'odd name'
+            echo '{}' > app/package.json
+            for f in app/node_modules/x/one app/node_modules/x/y/z/two deep/a/b/c/d/e/f/three 'odd name/it'"'"'s $HOME'; do head -c 300000 /dev/urandom > "$f"; done
+            ln deep/a/b/c/d/e/f/three deep/again
+            ln -s /etc deep/link
+            sync
+            chmod 000 closed
+            find . ! -type d -printf '%i %b\n' | sort -u | awk '{ s += $2 * 512 } END { print s }'
+        "#, [root.clone()]))
+        assert made.ok
+        let bytes = number(made.out.trim())
+        // Without a server, the same script runs here, so both readers see the same files.
+        let near = read_disk(root, Host {})
+        let far = far_disk(root)
+        let helped = helped_disk(root)
+        assert near.files == far.files && near.nodes.len() == far.nodes.len()
+        assert near.files == helped.files && near.nodes.len() == helped.nodes.len()
+        for d in [move near, move far, move helped] {
+            assert d.bytes(0) == bytes
+            assert d.denied == 1
+            assert d.items.len() == 1
+            assert d.items[0].kind == Kind.Node
+            assert d.path(d.find("$root/deep/a/b/c/d/e/f")).ends_with("/e/f")
+        }
+    }
+}
+
+/// Feeds the output of the real `find` to the reader, one odd-sized piece at a time.
+priv fn far_disk(root: str) -> Disk needs { std.sys.Process } {
+    let d = Disk.new(root, 1_800_000_000)
+    let scan = Scan.new()
+    defer (move scan).close()
+    let r = Reader.new([Far { id: 0, path: root.clone() }], std.u64.MAX, std.Set.new())
+    let raw = (Host {}).run(script("${FIND}", ["", root.clone()])).out
+    let bytes = std.bytes.of_str(raw)
+    let at: u64 = 0
+    while at < bytes.len() { let end = std.num.min(at + 7, bytes.len()); r.feed(scan, bytes.view_range(at, end)); at = end }
+    r.unwind(0)
+    d.merge(std.mem.replace(mut r.out, Batch.new()))
+    d.finish()
+    move d
+}
+
+/// Sends a scan through the format of the helper, one odd-sized piece at a time.
+priv fn helped_disk(root: str) -> Disk needs { std.tasks.Tasks, std.os.Libc, std.sys.Fs } {
+    let there = Scan.new()
+    defer (move there).close()
+    let here = Scan.new()
+    defer (move here).close()
+    there.read_folders(root, [root.clone()], false)
+    there.finish()
+    let u = Unpacker.new([0])
+    while there.next() is .Some(batch) {
+        let raw = encode(batch)
+        let at: u64 = 0
+        while at < raw.len() { let end = std.num.min(at + 7, raw.len()); u.feed(here, raw.view_range(at, end)); at = end }
+    }
+    u.feed(here, b"\0\0\0\0")
+    assert u.ended && !u.bad && u.missing().listed.is_empty()
+    here.finish()
+    let d = Disk.new(root, 1_800_000_000)
+    while here.next() is .Some(b) { d.merge(move b) }
+    d.finish()
+    move d
+}
+
+test "a helper that breaks off leaves no folder that looks empty" {
+    let s = Scan.new()
+    defer (move s).close()
+    let b = one(0, 1, 5)
+    let u = Unpacker.new([0])
+    let raw = encode(b)
+    u.feed(s, raw.view_range(0, raw.len() - 1))
+    assert !u.ended && u.missing().listed.len() == 1
+    u.feed(s, raw.view_range(raw.len() - 1, raw.len()))
+    // The folder arrived and named another one, which never came.
+    let lost = u.missing()
+    assert !u.ended && !u.bad && lost.listed.len() == 1 && lost.listed[0].denied
+}
+
+test "damage does not pass for a listing" {
+    let s = Scan.new()
+    defer (move s).close()
+    let u = Unpacker.new([0])
+    u.feed(s, b"\x03\0\0\0\x09\xff\xff")
+    assert u.bad && !u.ended
+}
+
+test "the way to read a machine is remembered" {
+    let a = Choice { way: .Auto, asked: true, allowed: true, find: 100, helper: 900 }
+    let text = with_choice(with_choice("", "nas", Choice { way: .Find, asked: true }), "root@nas", a)
+    assert choice_in(text, "root@nas").helps() && choice_in(text, "root@nas").find == 100
+    assert choice_in(text, "nas").asked && !choice_in(text, "nas").helps()
+    assert !choice_in(text, "other").asked
+    let slower = with_choice(text, "root@nas", Choice { helper: 50, ..a })
+    assert !choice_in(slower, "root@nas").helps() && slower.lines().len() == 2
+    // Without a yes nothing is copied, whatever else is chosen.
+    assert !Choice { way: .Helper }.helps()
+}
+
+test "a listing that breaks off is not taken for a small folder" {
+    let scan = Scan.new()
+    defer (move scan).close()
+    let whole = "R\0d 0 1 1 1 0 0 1.0 \0f 1 1 2 1 8 4096 1.0 a\0E\0"
+    for (text, ended) in [(whole.clone(), true), (whole[0..whole.len() - 2].clone(), false)] {
+        let r = Reader.new([Far { id: 0, path: "/x" }], std.u64.MAX, std.Set.new())
+        r.feed(scan, std.bytes.of_str(text).view_of())
+        assert r.ended == ended && r.levels.is_empty() == ended
+    }
+}
+
+// ---- What can go
+
+test "a build folder counts only next to the file that can rebuild it" {
+    assert classify("node_modules", "app", "work", 0, PACKAGE, true) == Option.Some(Kind.Node)
+    assert classify("node_modules", "app", "work", 0, 0, true) is .None
+    assert classify("target", "app", "work", 0, CARGO, true) == Option.Some(Kind.Rust)
+    assert classify("target", "photos", "work", 0, 0, true) is .None
+    assert classify("out", "app", "work", CMAKE_CACHE, 0, true) == Option.Some(Kind.Cpp)
+}
+
+test "a node_modules that belongs to an installed program is left alone" {
+    assert classify("node_modules", "some.extension-1.2.0", "extensions", 0, PACKAGE, false) is .None
+}
+
+test "every kind has its own place in the sums" { for i in 0..KINDS.len { assert KINDS[i].ix() == i } }
+
+// ---- The map
+
+test "squarify fills the area and gives each size its share" (seed: u64, mut random: std.Tape) {
+    let sizes: Vec<f64> = []
+    let total: f64 = 0.0
+    for _ in 0..(1 + random.pick(40)) { sizes.push((1 + random.pick(1000)).to_f64()) }
+    sizes.sort_by { (a: f64, b: f64) -> Ordering => if a > b { .Less } else if a < b { .Greater } else { .Equal } }
+    for s in sizes { total += s }
+    let area = ui.Rect.new(10.0, 20.0, 900.0, 600.0)
+    let rects = squarify(sizes.view_of(), area)
+    assert rects.len() == sizes.len()
+    for i in 0..rects.len() {
+        let r = rects[i]
+        let want = sizes[i] / total * 540000.0
+        assert ((r.w * r.h).to_f64() - want).abs() < want * 0.01 + 1.0
+        assert r.x > 9.9 && r.y > 19.9 && r.x + r.w < 910.1 && r.y + r.h < 620.1
+    }
+}
+
+test "a folder that is read before the window has a size waits for it" {
+    let a = App.new(Host {}, "/x", "", 0)
+    let _ = a.files.disk.add(0, "big.bin", false, 9_000_000)
+    a.grew(false)
+    assert a.files.cells.is_empty()
+    a.resize(1440.0, 900.0)
+    assert a.files.cells.len() == 1
+}
+
+test "sizes, dates and names read well" {
+    assert size_text(1_500_000_000) == "1.5 GB" && count_text(1234567) == "1,234,567"
+    assert date_text(0) == "1970-01-01" && date_text(951_782_400) == "2000-02-29" && date_text(1_798_070_400) == "2026-12-24"
+    assert stamp(1_798_070_400) == "2026-12-24_000000" && name_ok("babesia-${stamp(1_798_070_400)}")
+}
+
+// ---- The window
+
+priv fn pooled() -> App {
+    let a = App.new(Host {}, "/home", "/home/me", 1_800_000_000)
+    a.resize(1440.0, 900.0)
+    a.act(.Show(.Pools))
+    a.take(.Pools { zfs: sample(), problem: "" })
+    let home = a.node_of("tank/home")
+    a.act(.Select(home))
+    a.jobs = []
+    a.take(.Snapshots { set: "tank/home", snaps: Snaps { list: parse_snaps("tank/home@a\t1\t2\t3\t10\t0\ntank/home@b\t1\t2\t3\t20\t1\ntank/home@c\t1\t2\t3\t30\t0\n"), problem: "" } })
+    move a
+}
+
+priv fn runs(a: App) -> u64 { let n: u64 = 0; for j in a.jobs { if j is .Run { .. } { n += 1 } }; n }
+
+test "a change waits for a yes, runs once, and asks for a password only when it must" {
+    let a = pooled()
+    a.act(.Mark("a"))
+    a.act(.Ask(.Destroy { set: "tank/home", names: ["a"] }))
+    assert a.ask is .Some(_) && runs(a) == 0
+    a.act(.Dismiss)
+    assert a.ask is .None && runs(a) == 0
+    a.act(.Ask(.Destroy { set: "tank/home", names: ["a"] }))
+    a.act(.Confirm)
+    a.act(.Confirm)
+    assert runs(a) == 1
+    a.jobs = []
+    a.take(.Ran { action: .Destroy { set: "tank/home", names: ["a"] }, outcome: .NeedsPassword("") })
+    a.act(.Confirm)
+    assert runs(a) == 0 // nothing typed yet
+    a.act(.Type("secret"))
+    a.act(.Confirm)
+    assert runs(a) == 1 && a.typed == ""
+    a.jobs = []
+    a.take(.Ran { action: .Destroy { set: "tank/home", names: ["a"] }, outcome: .Done("") })
+    assert a.ask is .None
+}
+
+test "the running system is never rolled back, and bad names never reach ZFS" {
+    let a = pooled()
+    a.act(.Ask(.Rollback { set: "tank/ROOT", name: "a", newer: 0 }))
+    assert a.ask is .None && a.note.contains("running system")
+    a.act(.Ask(.Rollback { set: "tank/home", name: "a", newer: 2 }))
+    assert a.ask is .Some(_)
+    a.act(.Dismiss)
+    a.act(.Ask(.Snapshot { set: "tank/home", name: "a b", deep: false }))
+    assert a.ask is .None && a.note != ""
+}
+
+test "selecting all leaves protected snapshots alone" {
+    let a = pooled()
+    a.act(.MarkAll)
+    assert a.marked.len() == 2 && !a.marked.contains("b")
+    // It can still be selected by hand, to look inside or to lift the protection.
+    a.act(.Mark("b"))
+    assert a.marked.contains("b")
+    a.act(.Ask(.Destroy { set: "tank/home", names: a.marked.clone() }))
+    assert a.ask is .None && a.note.contains("protected")
+}
+
+test "nothing is moved to the Trash on another machine or inside a snapshot" {
+    let a = App.new(Host { dest: "nas" }, "/x", "", 0)
+    assert !a.can_trash(0)
+    let b = App.new(Host {}, "/home/.zfs/snapshot/a", "", 0)
+    assert b.in_snapshot() && !b.can_trash(0)
+}
+
+test "the force follows the pointer, settles, and ends when it leaves" {
+    let a = pooled()
+    a.act(.Point { x: 900.0, y: 500.0 })
+    let frames: u64 = 0
+    while a.advance(1.0 / 60.0) && frames < 600 { frames += 1 }
+    assert frames < 600 && a.pointer.on > 0.95 && std.f32.abs(a.pointer.x - 900.0) < 2.0
+    a.act(.Away)
+    frames = 0
+    while a.advance(1.0 / 60.0) && frames < 600 { frames += 1 }
+    assert frames < 600 && a.pointer.on < 0.02
+}
+
+// ---- The dots
+
+/// `/x` with the folders `a`, which holds `one` and `two`, and `b`.
+priv fn folders() -> Disk {
+    let d = Disk.new("/x", 0)
+    let a = d.add(0, "a", true, 0)
+    let _ = d.add(a, "one", true, 9_000_000)
+    let _ = d.add(a, "two", true, 5_000_000)
+    let _ = d.add(0, "b", true, 7_000_000)
+    d
+}
+
+/// A picture with one full cell per node, side by side.
+priv fn cells_of(nodes: Vec<(u32, ui.Rect)>, tone: f32) -> Picture {
+    let p = Picture {}
+    for n in nodes { p.cell(Shape { key: 1u64 << 36 | n.0.to_u64(), sum: 0, layer: 0, x: 0.0, y: 0.0 }, n.1, tone, (0.0, 0.0), 4.0, 4.0) }
+    p
+}
+
+priv fn land(mut f: Field) -> u64 {
+    let frames: u64 = 0
+    loop { f.step(1.0 / 60.0, Pointer {}); frames += 1; if !f.moving || frames > 900 { return frames } }
+}
+
+/// Every place has exactly one dot, and the dot lies on it.
+priv fn complete(f: Field) -> bool {
+    if f.dots.len() != f.now.spots.len() { return false }
+    let taken: Vec<bool> = std.Vec.filled(f.now.spots.len(), false)
+    for k in f.dots {
+        let at = f.now.shapes[k.shape.to_u64()].from + k.spot.to_u64()
+        let (x, y) = f.goal(k)
+        if taken[at] || (k.x - x).abs() > 0.5 || (k.y - y).abs() > 0.5 { return false }
+        taken[at] = true
+    }
+    true
+}
+
+test "after any change every place gets one dot, and all come to rest" {
+    let d = folders()
+    let f = Field {}
+    let (left, right) = (ui.Rect.new(0.0, 0.0, 300.0, 200.0), ui.Rect.new(300.0, 0.0, 300.0, 200.0))
+    let steps: Vec<Vec<(u32, ui.Rect)>> = [[(1, left), (4, right)], [(2, right), (3, left)], [(4, ui.Rect.new(10.0, 10.0, 40.0, 40.0))], [], [(1, ui.Rect.new(0.0, 0.0, 600.0, 200.0))]]
+    for i in 0..steps.len() {
+        f.pour(cells_of(steps[i].clone(), 0.3 + 0.1 * i.to_f32()), d, 1)
+        let frames = land(mut f)
+        assert frames < 300 && complete(f)
+    }
+}
+
+test "a cell that stays the same keeps its dots where they are" {
+    let d = folders()
+    let f = Field {}
+    let b = ui.Rect.new(300.0, 0.0, 300.0, 200.0)
+    f.pour(cells_of([(1, ui.Rect.new(0.0, 0.0, 300.0, 200.0)), (4, b)], 0.6), d, 1)
+    let _ = land(mut f)
+    let before = f.dots.clone()
+    f.pour(cells_of([(4, b), (1, ui.Rect.new(0.0, 0.0, 300.0, 150.0))], 0.6), d, 1)
+    f.step(1.0 / 60.0, Pointer {})
+    let still: u64 = 0
+    for i in 0..f.dots.len() { if before[i].shape == 1 { still += 1; assert f.dots[i].x == before[i].x && f.dots[i].y == before[i].y && f.dots[i].shape == 0 } }
+    assert still > 500
+}
+
+test "a folder that opens gives its dots to the folders in it, and gets them back" {
+    let d = folders()
+    let f = Field {}
+    let b = ui.Rect.new(300.0, 0.0, 300.0, 200.0)
+    let shut: Vec<(u32, ui.Rect)> = [(1, ui.Rect.new(0.0, 0.0, 300.0, 200.0)), (4, b)]
+    f.pour(cells_of(shut, 0.6), d, 1)
+    let _ = land(mut f)
+    let was = f.dots.clone()
+    f.pour(cells_of([(2, ui.Rect.new(0.0, 0.0, 180.0, 200.0)), (3, ui.Rect.new(180.0, 0.0, 120.0, 200.0)), (4, b)], 0.6), d, 1)
+    for i in 0..was.len() { assert was[i].shape == 1 || f.dots[i].shape == GONE || f.dots[i].shape < 2 }
+    let _ = land(mut f)
+    assert complete(f)
+    f.pour(cells_of(shut, 0.6), d, 1)
+    for k in f.dots { assert k.x > 299.0 || k.shape == GONE || k.shape == 0 }
+}
+
+test "the pointer pushes the dots near it a little, and they return" {
+    let d = folders()
+    let f = Field {}
+    f.pour(cells_of([(1, ui.Rect.new(0.0, 0.0, 600.0, 400.0))], 0.6), d, 1)
+    let _ = land(mut f)
+    let was = f.dots.clone()
+    for _ in 0..90u64 { f.step(1.0 / 60.0, Pointer { x: 300.0, y: 200.0, on: 1.0 }) }
+    let most: f32 = 0.0
+    for i in 0..was.len() {
+        let off = std.num.max((f.dots[i].x - was[i].x).abs(), (f.dots[i].y - was[i].y).abs())
+        most = std.num.max(most, off)
+        if (was[i].x - 300.0).abs() > 121.0 || (was[i].y - 200.0).abs() > 121.0 { assert off < 0.01 }
+    }
+    assert most > 3.0 && most < 25.0 && !f.moving
+    let _ = land(mut f)
+    assert complete(f)
+}
+
+test "dots that arrive beside a resting pointer come to rest too" {
+    let d = folders()
+    let f = Field {}
+    let cell = ui.Rect.new(200.0, 100.0, 300.0, 300.0)
+    f.pour(cells_of([(4, ui.Rect.new(0.0, 0.0, 200.0, 100.0))], 0.6), d, 1)
+    let _ = land(mut f)
+    f.pour(cells_of([(1, cell)], 0.6), d, 1)
+    let frames: u64 = 0
+    while f.moving && frames < 900 { f.step(1.0 / 60.0, Pointer { x: 300.0, y: 200.0, on: 1.0 }); frames += 1 }
+    assert frames < 300
+}
+
+test "a bar in a list that scrolls takes its dots along" {
+    let d = folders()
+    let f = Field {}
+    for y in [100.0f32, 40.0f32] {
+        let p = Picture {}
+        p.bar(Shape { key: 9, sum: 0, layer: 0, x: 10.0, y }, 300.0, 8.0, 0.5, 0.6, 0.9, 0.0)
+        f.pour(move p, d, 1)
+        if y > 50.0 { let _ = land(mut f) }
+        assert complete(f) && !f.moving
+    }
+}
+
+// ---- The 3D view
+
+/// `/x/deep` holds two large files and `/x/other` a small one.
+priv fn stacked() -> App {
+    let a = App.new(Host {}, "/x", "", 0)
+    let deep = a.files.disk.add(0, "deep", true, 0)
+    let inner = a.files.disk.add(deep, "inner", true, 0)
+    let _ = a.files.disk.add(inner, "big.bin", false, 9_000_000)
+    let _ = a.files.disk.add(inner, "next.bin", false, 6_000_000)
+    let _ = a.files.disk.add(deep, "loose.bin", false, 5_000_000)
+    let other = a.files.disk.add(0, "other", true, 0)
+    let _ = a.files.disk.add(other, "small.bin", false, 2_000_000)
+    a.resize(1440.0, 900.0)
+    a.grew(false)
+    move a
+}
+
+priv fn rest(mut a: App) -> u64 {
+    let frames: u64 = 0
+    while a.advance(1.0 / 60.0) && frames < 2000 { frames += 1 }
+    frames
+}
+
+test "the plates follow the largest file, and folding them leaves nothing behind" {
+    let a = stacked()
+    let big = a.files.disk.find("/x/deep/inner/big.bin")
+    a.act(.Solid(true))
+    assert rest(mut a) < 2000 && a.solid.spread == 1.0
+    assert a.files.pinned == big && a.files.traces.len() == 4
+    assert a.files.plates.len() == 3 && a.files.plates[2].root == a.files.disk.find("/x/deep/inner")
+    a.act(.Trace(a.files.disk.find("/x/other/small.bin")))
+    assert a.files.plates[0].branch == a.files.disk.find("/x/other") && a.files.picked.is_none()
+    a.act(.Solid(false))
+    assert rest(mut a) < 2000 && a.solid.spread == 0.0 && a.files.plates.is_empty()
+}
+
+test "a tilted plate picks what it shows, however it is turned" (seed: u64, mut random: std.Tape) {
+    let a = stacked()
+    a.act(.Solid(true))
+    let _ = rest(mut a)
+    a.solid.turn = random.pick(1001).to_f32() / 1000.0 - 0.5
+    for i in 0..a.files.plates.len() {
+        let m = a.plane(i)
+        for k in a.files.plates[i].cells {
+            let (x, y) = m.point(k, a.files.rect())
+            let (u, v) = m.local(x, y, m.height(k), a.files.rect())
+            assert (u - k.rect.x - k.rect.w * 0.5).abs() < 0.5 && (v - k.rect.y - k.rect.h * 0.5).abs() < 0.5
+            assert x > 0.0 && y > 0.0 && x < a.files.w && y < a.files.h
+            if !k.group { assert a.files.plates[i].hit(m, x, y, a.files.rect()) is .Some(_) }
+        }
+    }
+}
+
+test "a drag turns the plates and a click opens a folder" {
+    let a = stacked()
+    a.act(.Solid(true))
+    let _ = rest(mut a)
+    let turn = a.solid.turn
+    let folder = a.files.disk.find("/x/deep")
+    let at = (0.0f32, 0.0f32)
+    for k in a.files.plates[0].cells { if k.node == folder { at = a.plane(0).point(k, a.files.rect()) } }
+    a.act(.Press { x: at.0, y: at.1 })
+    a.act(.Hover { x: at.0 - 100.0, y: at.1 })
+    a.act(.Release { x: at.0 - 100.0, y: at.1 })
+    assert a.solid.turn < turn && a.files.focus == 0
+    a.solid.turn = turn
+    a.act(.Press { x: at.0, y: at.1 })
+    a.act(.Release { x: at.0, y: at.1 })
+    assert a.files.focus == folder && a.files.plates[0].root == folder
+}
+
+test "a new scan leaves no plate of the old disk" {
+    let a = stacked()
+    a.act(.Solid(true))
+    let _ = rest(mut a)
+    a.act(.Rescan)
+    assert a.files.plates.is_empty() && a.files.traces.is_empty() && a.files.pinned == NONE
+    let b = pooled()
+    b.act(.Solid(true))
+    let _ = rest(mut b)
+    assert b.pools.plates.len() >= 2
+    b.act(.Free)
+    for p in b.pools.plates { for k in p.cells { assert k.node == REST || k.node.to_u64() < b.slots.len() } }
+}
+
+// ---- History
+
+test "with one plan, rectangles fill the area at any sizes and stay in their order" (seed: u64, mut random: std.Tape) {
+    let n = 2 + random.pick(30)
+    let (plan, one, two): (Vec<f64>, Vec<f64>, Vec<f64>) = ([], [], [])
+    for i in 0..n {
+        plan.push(1000.0 / (i + 1).to_f64())
+        one.push((random.pick(1000)).to_f64())
+        two.push(if i == n / 2 { 0.0 } else { 1.0 + (random.pick(1000)).to_f64() })
+    }
+    let area = ui.Rect.new(0.0, 0.0, 900.0, 600.0)
+    for sizes in [one, two] {
+        let total: f64 = 0.0
+        for s in sizes { total += s }
+        if total == 0.0 { continue }
+        let rects = arrange(plan.view_of(), sizes.view_of(), area)
+        assert rects.len() == n
+        for i in 0..n {
+            let got = rects[i].w.to_f64() * rects[i].h.to_f64()
+            assert (got - sizes[i] / total * 540_000.0).abs() < 60.0
+            assert rects[i].x > -0.1 && rects[i].y > -0.1 && rects[i].x + rects[i].w < 900.1 && rects[i].y + rects[i].h < 600.1
+        }
+    }
+}
+
+priv fn snap(name: str, created: u64, written: u64) -> Snap { Snap { name: name.clone(), created, written } }
+
+test "a snapshot that nothing was written before is not read again" {
+    let ms = moments_of([snap("a", 1, 5), snap("b", 2, 0), snap("c", 3, 7), snap("d", 4, 0)], "/", "/home/me", 9)
+    assert ms.len() == 5
+    let twins: Vec<u64> = []
+    for m in ms { twins.push(m.twin) }
+    assert twins == [0, 0, 2, 2, 4]
+    assert ms[1].path == "/.zfs/snapshot/b/home/me" && ms[4].path == "/home/me" && ms[4].name == ""
+    assert moments_of([snap("a", 1, 5)], "/tank", "/tank", 9)[0].path == "/tank/.zfs/snapshot/a"
+}
+
+test "many snapshots are thinned out, both ends stay, and each is read once" {
+    let list: Vec<Snap> = []
+    for i in 0..1000u64 { list.push(snap("s$i", i, if i % 50 == 0 { 9 } else { 0 })) }
+    let h = History { map: Chart { disk: Disk.new("", 0) }, moments: moments_of(list, "/x", "/x/y", 5000) }
+    assert h.moments.len() == 65
+    assert h.moments[0].name == "s0" && h.moments[63].name == "s999" && h.live(64)
+    h.at = 64
+    let reads: u64 = 0
+    while h.next() is .Some(i) { assert !h.moments[i].known; h.moments[i].known = true; reads += 1 }
+    assert reads == 21
+    for i in 0..65u64 { assert h.knows(i) }
+}
+
+priv fn past(video: u64, raw: u64) -> Disk {
+    let d = Disk.new("/tank/pics", 0)
+    if raw > 0 { let r = d.add(0, "raw", true, 0); let _ = d.add(r, "a.raw", false, raw) }
+    if video > 0 { let _ = d.add(0, "video", false, video) }
+    d
+}
+
+test "the history shows what a folder held, and closing it brings the live map back" {
+    let a = App.new(Host {}, "/tank/pics", "", 1_800_000_000)
+    a.resize(1440.0, 900.0)
+    a.files.disk = past(300_000_000, 0)
+    a.grew(false)
+    a.act(.History(true))
+    assert !a.history.open && a.note != ""
+    a.zfs.sets.push(Set { name: "tank", at: "/tank", mounted: true })
+    a.act(.History(true))
+    let asked = a.jobs.pop() ?? Job.Scan
+    assert asked is .Snapshots { .. }
+    a.take(.Snapshots { set: "tank", snaps: Snaps { list: [snap("old", 1, 5), snap("mid", 2, 5)] } })
+    assert a.history.open && a.files.h < a.pools.h
+    let order: Vec<u64> = []
+    // The live map is there already.
+    assert a.files.disk.bytes(0) == 300_000_000
+    for _ in 0..2u64 {
+        let job = a.jobs.pop() ?? Job.Scan
+        assert job is .Recall { .. }
+        if job is .Recall { path, moment, visit } {
+            order.push(moment)
+            assert path == ["/tank/.zfs/snapshot/old/pics", "/tank/.zfs/snapshot/mid/pics", "/tank/pics"][moment]
+            a.take(.Recalled { moment, visit, disk: [past(100_000_000, 50_000_000), past(0, 80_000_000), past(300_000_000, 0)][moment].trimmed(0) })
+        }
+    }
+    assert order == [0, 1] && a.jobs.is_empty()
+    assert a.files.disk.bytes(0) == 300_000_000
+    a.act(.Step(true))
+    assert a.files.disk.bytes(0) == 80_000_000
+    a.act(.Seek { x: 1.0 })
+    assert a.files.disk.bytes(0) == 150_000_000
+    let raw = a.files.disk.find("/tank/pics/raw")
+    assert raw != 0 && a.files.disk.bytes(raw) == 50_000_000 && !a.can_trash(raw)
+    let changed = a.shifts()
+    assert changed.len() == 2 && changed[0].size() == 200_000_000 && changed[1].node == raw && changed[1].now == 0
+    a.act(.Go(raw))
+    a.act(.Revive)
+    let back = a.jobs.pop() ?? Job.Scan
+    assert back is .Restore { .. }
+    if back is .Restore { from, to } { assert from == "/tank/.zfs/snapshot/old/pics/raw" && to == "/tank/pics/raw.from-old" }
+    a.take(.Restored { problem: "", to: "x" })
+    let visit = a.history.visit
+    a.act(.Up)
+    a.act(.Up)
+    assert !a.history.open && a.files.disk.bytes(0) == 300_000_000 && a.files.disk.steady.is_empty() && a.files.h == a.pools.h
+    a.take(.Recalled { moment: 0, visit, disk: past(1, 1) })
+    assert a.files.disk.bytes(0) == 300_000_000
+}
+
+test "a folder with datasets below it is read again without them" {
+    let a = App.new(Host {}, "/tank", "", 1_800_000_000)
+    a.resize(1440.0, 900.0)
+    a.files.disk.root = "/tank"
+    let _ = a.files.disk.add(0, "child", true, 5_000_000)
+    a.grew(false)
+    a.zfs.sets.push(Set { name: "tank", at: "/tank", mounted: true })
+    a.zfs.sets.push(Set { name: "tank/child", at: "/tank/child", mounted: true })
+    a.snaps.insert("tank", Snaps { list: [snap("a", 1, 5)] })
+    a.act(.History(true))
+    let job = a.jobs.pop() ?? Job.Scan
+    assert job is .Recall { path: "/tank", moment: 1, .. } && a.files.disk.bytes(0) == 0
+}
+
+test "playing the history starts over, stops at now, and ends when it is closed" {
+    let a = App.new(Host {}, "/tank", "", 1_800_000_000)
+    a.resize(1440.0, 900.0)
+    a.grew(false)
+    a.zfs.sets.push(Set { name: "tank", at: "/tank", mounted: true })
+    a.snaps.insert("tank", Snaps { list: [snap("a", 1, 5), snap("b", 2, 5)] })
+    a.act(.History(true))
+    for m in [0u64, 1] { a.take(.Recalled { moment: m, visit: a.history.visit, disk: past(1_000_000 * (m + 1), 0) }) }
+    a.act(.Play)
+    assert a.history.at == 0
+    for _ in 0..200u64 { let _ = a.advance(0.016) }
+    assert a.history.at == 2 && !a.history.playing
+    a.act(.Play)
+    a.act(.History(false))
+    assert !a.history.playing && !a.history.open
+}
+
+test "a folder of any size gives all its files" {
+    provide { std.sys.Host, std.os.Libc, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let root = (Host {}).run(["mktemp", "-d", "/tmp/babesia-test-XXXXXX"]).out.trim()
+        defer { let _ = (Host {}).run(["rm", "-r", "--", root.clone()]) }
+        // The folder of 3000 takes several reads. ZFS says how many entries to expect.
+        let made = (Host {}).run(script(r#"
+            cd "$1" && mkdir none one three many many/below && touch one/a three/a three/b three/.c many/below/x || exit 1
+            cd many && seq -f 'a rather long name for one small file %g' 3000 | tr '\n' '\0' | xargs -0 touch
+        "#, [root.clone()]))
+        assert made.ok
+        assert read_disk(root, Host {}).files == 3005
+        assert read_disk("$root/many", Host {}).files == 3001
+        assert read_disk("$root/none", Host {}).files == 0
+    }
+}
+
+test "a folder that several workers share arrives whole" {
+    provide { std.sys.Host, std.os.Libc, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let root = (Host {}).run(["mktemp", "-d", "/tmp/babesia-test-XXXXXX"]).out.trim()
+        defer { let _ = (Host {}).run(["rm", "-r", "--", root.clone()]) }
+        let made = (Host {}).run(script(r#"
+            mkdir "$1/wide" && cd "$1/wide" || exit 1
+            seq -f 'a rather long name for one small file %g' 4000 | tr '\n' '\0' | xargs -0 touch
+            echo '{}' > package.json; mkdir node_modules; head -c 200000 /dev/urandom > node_modules/x
+            for i in $(seq 50); do mkdir "sub $i"; echo $i > "sub $i/file"; done
+            for i in 1 2 3; do head -c 1500000 /dev/urandom > "big $i"; ln "big $i" "again $i"; done
+            sync
+            # ZFS knows the blocks of a new file only after its next transaction group.
+            for i in $(seq 300); do [ $(stat -c %b 'big 3') -gt 2000 ] && [ $(stat -c %b node_modules/x) -gt 300 ] && [ $(stat -c %b 'sub 50/file') -gt 0 ] && break; sleep 0.1; done
+            find "$1" ! -type d -printf '%i %b\n' | sort -u | awk '{ s += $2 * 512 } END { print s }'
+        "#, [root.clone()]))
+        assert made.ok
+        // Who gets which piece differs from run to run.
+        for _ in 0..20 {
+            let d = read_disk(root, Host {})
+            assert d.files == 4058 && d.denied == 0
+            assert d.bytes(0) == number(made.out.trim())
+            assert d.items.len() == 1 && d.items[0].kind == Kind.Node
+            assert d.nodes.len() == 1 + 1 + 51 + 6
+        }
+    }
+}
+
+test "ZFS datasets are known by their device" {
+    let found = zfs_devices(parse_mounts("66 1 0:32 / / rw shared:1 - zfs zroot/root rw\n70 66 259:1 / /boot rw - vfat /dev/nvme0n1p1 rw\n71 66 0:300 / /data rw - zfs zroot/data rw\n"))
+    assert found.len() == 2
+    assert found.contains(32) && found.contains(std.os.linux_makedev(0, 300))
+}
+
+test "the command line" {
+    let time = parse_args(["--time", "/srv"])
+    assert time is .Some(a) && a.mode == "--time" && a.where == "/srv"
+    let shot = parse_args(["/srv", "--render", "wait", "shot=x.png"])
+    assert shot is .Some(a) && a.where == "/srv" && a.rest.len() == 2
+    let last = parse_args(["nas:/srv", "--time", "--with=helper"])
+    assert last is .Some(a) && a.where == "nas:/srv" && a.way is .Some(w) && w == .Helper
+    assert parse_args([]) is .Some(a) && a.where == "/" && a.mode == ""
+    assert parse_args(["--tiem"]) is .None
+    assert parse_args(["/a", "/b"]) is .None
+}
+
+test "only a desktop without animations keeps the dots calm" {
+    assert is_calm("[KDE]\nAnimationDurationFactor=0\n", "")
+    assert is_calm("AnimationDurationFactor = 0.0", "")
+    assert !is_calm("[KDE]\nAnimationDurationFactor=0.25\n", "")
+    assert is_calm("", "[Settings]\ngtk-enable-animations=false\n")
+    assert !is_calm("", "[Settings]\ngtk-enable-animations=true\n")
+    assert !is_calm("", "")
+}

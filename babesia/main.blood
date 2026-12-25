@@ -1,0 +1,237 @@
+/// Babesia finds what fills a disk, here or over SSH, and manages the ZFS pools under it.
+namespace babesia
+
+priv const USAGE: str = """
+usage: babesia [PATH | HOST:PATH | ssh://HOST/PATH] [--pools] [--with=WAY]
+               [--time | --zfs | --render …]
+
+  --pools   open on the pools instead of the files
+  --with=   how to read another machine: find, helper (copies a small program there), or auto,
+            which copies it, compares the two and keeps the faster one
+  --time    print a summary of a scan, without a window
+  --zfs     print pools and datasets, without a window
+"""
+
+/// What the command line asks for. `rest` are the steps after `--render`.
+pub struct Asked { where: str = "", mode: str = "", rest: Vec<str> = [], pools: bool = false, way: Option<Way> = .None }
+
+/// Nothing for a command line that makes no sense.
+pub fn parse_args(args: Vec<str>) -> Option<Asked> {
+    let a = Asked {}
+    for word in args {
+        if a.mode == "--render" { a.rest.push(word.clone()) }
+        else if word == "--help" || word == "-h" { a.mode = "--help" }
+        else if word == "--pools" { a.pools = true }
+        else if word.starts_with("--with=") { a.way = way_of(word[7..word.len()]); if a.way.is_none() { return .None } }
+        else if a.mode == "" && (word == "--time" || word == "--zfs" || word == "--render") { a.mode = word.clone() }
+        else if word.starts_with("-") || a.where != "" { return .None }
+        else { a.where = word.clone() }
+    }
+    if a.where == "" { a.where = "/" }
+    .Some(a)
+}
+
+fn full_path(path: str) -> str needs { std.sys.Env } {
+    std.path.normalize(if path.starts_with("/") { path.clone() } else { std.path.join(std.sys.Env.var("PWD") ?? "/", path) })
+}
+
+/// The folder to sum up, when that is all the command line asks for and it is on this machine.
+pub fn summary_of(args: Vec<str>) -> Option<str> needs { std.sys.Env, std.sys.Fs } {
+    let .Some(asked) = parse_args(args) else { return .None }
+    let Target { host, path } = parse_target(asked.where)
+    if asked.mode != "--time" || host.remote() { return .None }
+    let root = full_path(path)
+    if std.sys.Fs.exists(root) ?? false { .Some(root) } else { .None }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, ui.WindowHost, Volume, Light, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let .Some(asked) = parse_args(std.os.args()) else { std.sys.Stdio.eprintln(USAGE); return 2 }
+        if asked.mode == "--help" { return printed("$USAGE\n") }
+        let Asked { where, mode, rest, pools, way } = move asked
+        let Target { host, path } = parse_target(where)
+        if !host.valid() { std.sys.Stdio.eprintln("babesia: ${host.dest} is not a host name"); return 2 }
+        let root = path
+        if !host.remote() {
+            root = full_path(root)
+            if !(std.sys.Fs.exists(root) ?? false) { std.sys.Stdio.eprintln("babesia: $root does not exist"); return 1 }
+        } else {
+            let found = host.run(script("cd -- \"$1\" && pwd -P", [root]))
+            if !found.ok { std.sys.Stdio.eprintln("babesia: ${found.problem}"); return 1 }
+            root = found.out.trim()
+            host.places = find_places()
+            // Asking for a way on the command line allows the copy, for this run.
+            host.choice = if way is .Some(w) { Choice { way: w, asked: true, allowed: w != .Find } } else { host.recall_choice() }
+        }
+        let now = (std.sys.Clock.wall().ns / 1_000_000_000).to_u32()
+        if mode == "--time" { return time_scan(host, root, now) }
+        let app = App.new(host.twin(), root, if host.remote() { "" } else { std.sys.Env.var("HOME") ?? "" }, now)
+        if pools { app.tab = .Pools }
+        if !host.remote() { app.space = space_of(root) }
+        if mode == "--zfs" { return print_zfs(host) }
+        if mode == "--render" { return babesia.shots.run(move app, rest) }
+        let jobs: std.sync.Channel<Job> = std.sync.Channel.unbounded()
+        defer (move jobs).release()
+        let results: std.sync.Channel<Done> = std.sync.Channel.unbounded()
+        defer (move results).release()
+        let visit = std.sync.Atomic.new(0u64)
+        let code: u8 = 0
+        scope {
+            // Two, so that a slow `zfs diff` does not hold up everything else.
+            let first = fork { work_off(host, jobs, results, visit) }
+            let second = fork { work_off(host, jobs, results, visit) }
+            code = window(move app, jobs, results, visit)
+            visit.store(std.u64.MAX, .Release)
+            jobs.close()
+            first.join_ok()
+            second.join_ok()
+        }
+        code
+    }
+}
+
+/// Reads the filesystem size and the space available to an unprivileged user.
+fn space_of(root: str) -> Space needs { Volume } {
+    let raw = std.bytes.Bytes.zeroed(4096)
+    let ok = provide { std.mem.Arena } {
+        try { let path = std.ffi.CStr.from_str(root)?; let out: [u8] = raw.slice_mut(0, 4096); Volume.statfs(path, mut out) == 0 } catch { std.Malformed { .. } => false }
+    }
+    if !ok { return Space {} }
+    let bytes: [u8] = raw.view_of()
+    // 64-bit Linux: f_bsize, f_blocks, f_bavail and f_frsize are 64-bit fields.
+    let fragment = std.bytes.load_u64_le(bytes, 72)
+    let block = if fragment != 0 { fragment } else { std.bytes.load_u64_le(bytes, 8) }
+    Space { total: block * std.bytes.load_u64_le(bytes, 16), free: block * std.bytes.load_u64_le(bytes, 32) }
+}
+
+priv fn printed(out: str) -> u8 needs { std.sys.Stdio } {
+    try { std.sys.Stdio.write_out(out)?; 0 } catch { std.sys.IoError { .. } => 1 }
+}
+
+pub fn time_scan(h: Host, root: str, now: u32) -> u8 needs { std.tasks.Tasks, std.os.Libc, std.sys.Stdio, std.sys.Process, std.sys.Fs } {
+    let d = Disk.new(root, now)
+    let scan = Scan.new()
+    defer (move scan).close()
+    let start = std.perf.now_ns()
+    scope {
+        let reader = fork { scan.run(h, root) }
+        while scan.next() is .Some(batch) { d.merge(move batch) }
+        reader.join_ok()
+    }
+    if h.remote() && h.choice.measured(scan) is .Some(c) { std.sys.Stdio.eprintln("find ${count_text(c.find.to_u64())}/s, helper ${count_text(c.helper.to_u64())}/s") }
+    d.finish()
+    let ms = (std.perf.now_ns() - start) / 1_000_000
+    let out = "${count_text(d.files)} files, ${count_text(d.nodes.len())} nodes, ${count_text(d.denied)} unreadable folders in $ms ms\n"
+    out.push("${size_text(d.bytes(0))} on disk (${d.bytes(0)} bytes), ${size_text(d.nodes[0].logical)} before compression\n")
+    out.push("${size_text(d.bloat(0))} to review in ${d.items.len() - d.trees.len()} folders, ${d.trees.len()} linked worktrees\n")
+    for k in KINDS { let s = d.sums[k.ix()]; if s.count > 0 { out.push("  ${size_text(s.bytes)}\t${s.count}\t${k.label()}\n") } }
+    printed(out)
+}
+
+priv fn print_zfs(h: Host) -> u8 needs { std.sys.Process, std.sys.Stdio } {
+    let ran = h.run(script(READ_ZFS, []))
+    if !ran.ok { std.sys.Stdio.eprintln("babesia: ${ran.problem}"); return 1 }
+    let z = parse_zfs(ran.out)
+    let out = ""
+    for p in z.pools { out.push("${p.name}\t${p.health}\t${size_text(p.alloc)} of ${size_text(p.size)}\t${p.frag}% fragmented\t${p.scan}\n") }
+    for s in z.sets { out.push("  ${s.name}\t${size_text(s.used)}\tlive ${size_text(s.live)}\tsnapshots ${size_text(s.snaps)}\t${s.ratio}x\t${s.at}\n") }
+    printed(out)
+}
+
+/// True when the desktop's settings turn animations off. A small factor in KDE only makes them fast.
+pub fn is_calm(kde: str, gtk: str) -> bool {
+    let factor = value_of(kde, "AnimationDurationFactor")
+    let allowed = value_of(gtk, "gtk-enable-animations")
+    (factor != "" && factor.replace("0", "").replace(".", "") == "") || allowed == "0" || allowed == "false"
+}
+
+priv fn value_of(text: str, key: str) -> str {
+    for line in text.lines() {
+        let parts = line.split("=")
+        if parts.len() == 2 && parts[0].trim() == key { return parts[1].trim() }
+    }
+    ""
+}
+
+fn read_calm() -> bool needs { std.sys.Fs, std.sys.Env } {
+    let asked = std.sys.Env.var("XDG_CONFIG_HOME") ?? ""
+    let config = if asked.starts_with("/") { asked } else { "${std.sys.Env.var("HOME") ?? "/nonexistent"}/.config" }
+    is_calm(std.sys.Fs.read_text("$config/kdeglobals") ?? "", std.sys.Fs.read_text("$config/gtk-4.0/settings.ini") ?? "")
+}
+
+/// Shows the window and keeps reading the disk until the user closes it.
+fn window(move app: App, jobs: std.sync.Channel<Job>, results: std.sync.Channel<Done>, visit: std.sync.Atomic<u64>) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, ui.WindowHost, std.tasks.Tasks, std.os.Libc, Light } {
+    let (w, h) = (1440.0f32, 900.0f32)
+    let sh = ui.Window.open(w, h, "Babesia", ui.tokens.Theme.Dark, ui.SurfaceMode.Standard { min_w_pt: 940.0, min_h_pt: 640.0 })
+    if !sh.is_open() { std.sys.Stdio.eprintln("babesia: no window. It needs Wayland or X11 and a Vulkan driver."); return 2 }
+    defer sh.close()
+    if !dress(mut sh) { std.sys.Stdio.eprintln("babesia: the dots found no place in this version of the UI library"); return 6 }
+    let scene = ui.Scene.open<Msg>(4096, w, h)
+    app.dots.calm = read_calm()
+    app.jobs.push(.Pools)
+    let root = app.files.disk.root.clone()
+    app.read(root)
+    let more = true
+    while more { more = session(mut app, mut sh, mut scene, jobs, results, visit) }
+    0
+}
+
+/// One scan and the time until the next one. True when the user asks for another.
+fn session(mut app: App, mut sh: ui.Window, mut scene: ui.Scene<Msg>, jobs: std.sync.Channel<Job>, results: std.sync.Channel<Done>, visit: std.sync.Atomic<u64>) -> bool needs { Light, std.sys.Fs, std.sys.Process, ui.WindowHost, std.tasks.Tasks, std.os.Libc } {
+    let scan = Scan.new()
+    defer (move scan).close()
+    let root = app.files.disk.root.clone()
+    let host = app.host.twin()
+    let again = false
+    let queued = std.mem.replace(mut app.jobs, [])
+    for j in move queued { if !(j is .Scan) { app.jobs.push(move j) } }
+    scope {
+        let reader = fork { scan.run(host, root) }
+        again = turn(mut app, mut sh, mut scene, scan, jobs, results, visit)
+        scan.cancel()
+        reader.join_ok()
+    }
+    again
+}
+
+fn turn(mut app: App, mut sh: ui.Window, mut scene: ui.Scene<Msg>, scan: Scan, jobs: std.sync.Channel<Job>, results: std.sync.Channel<Done>, visit: std.sync.Atomic<u64>) -> bool needs { ui.WindowHost, Light } {
+    let ev: buf<ui.engine.HostEvent> = std.buf.filled<ui.engine.HostEvent>(32, ui.engine.HostEvent { kind: 0, mods: 0, a: 0, b: 0, t_ns: 0 })
+    let started = std.perf.now_ns()
+    let last = started
+    let moving = true
+    loop {
+        let into: [ui.engine.HostEvent] = std.buf.slice_mut<ui.engine.HostEvent>(mut ev, 0, 32)
+        let open = sh.poll_inputs_with(if moving { 1 } else { 60 }, mut into, mut scene, mut app, ui.OutlineText {}, draw) { mut a, move msg, move cmds => a.act(msg); move cmds }
+        if !open { return false }
+        if std.mem.replace(mut app.copy_path, .None) is .Some(path) { let _ = sh.clipboard_write(path) }
+        visit.store(app.history.visit, .Release)
+        let again = false
+        let queued = std.mem.replace(mut app.jobs, [])
+        for j in move queued { if j is .Scan { again = true } else { let _ = jobs.try_send(move j) } }
+        if again { return true }
+        while results.try_recv() is .Ok(done) { app.take(move done); scene.invalidate() }
+        // Merges for at most a third of a frame, so the map stays smooth while the disk pours in.
+        if app.reading {
+            app.grew(scan.merge_into(mut app.files.disk, 5_000_000))
+            app.compared(scan)
+            app.took = ((std.perf.now_ns() - started).to_f64() / 1.0e9).to_f32()
+        }
+        let size = scene.vp()
+        app.resize(size.w, size.h)
+        let now = std.perf.now_ns()
+        let dt = std.num.min((now - last).to_f64() / 1.0e9, 0.05).to_f32()
+        last = now
+        moving = app.advance(dt)
+        if moving { scene.invalidate() }
+        let kind = scene.step_host_with(app, mut sh, draw)
+        focus_password(mut app, mut scene)
+        if !(kind is .Idle) {
+            app.glow(scene, dt)
+            app.dots.show(app.w, app.h, app.sweep())
+            // A scroll or a click can set dots off that `advance` did not know about.
+            if app.dots.moving { moving = true }
+        }
+        if !(kind is .Idle) { let _ = sh.present(mut scene, kind, scene.wants_frame() || moving) }
+        continue()
+    }
+}

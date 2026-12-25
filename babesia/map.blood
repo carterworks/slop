@@ -1,0 +1,339 @@
+/// The map: a treemap that goes as deep as there is room, down to cells of a few points.
+namespace babesia
+
+/// Stands for everything too small to draw.
+pub const REST: u32 = 0xFFFF_FFFE
+
+/// The smallest area worth a cell, in square points.
+priv const MIN_AREA: f32 = 70.0
+/// More parts than this in one folder say nothing.
+priv const MAX_PARTS: u64 = 160
+
+@derive(Copy) pub struct Cell {
+    /// The folder or file, and the outermost folder it stands for when each holds only the next.
+    node: u32
+    top: u32
+    /// Where the cell belongs, and where it is on its way there.
+    rect: ui.Rect
+    at: ui.Rect
+    bytes: u64
+    depth: u8
+    /// The frame around the cell, by index, or `NONE`. It always comes before the cell.
+    up: u32
+    /// The place in that frame, in fractions of it: now, and at rest. A cell moves inside its
+    /// frame, so everything in a frame travels along with it.
+    now: ui.Rect = ui.Rect.zero()
+    rest: ui.Rect = ui.Rect.zero()
+    /// A folder drawn as a frame around its own cells, and whether the frame has a title.
+    group: bool = false
+    head: bool = false
+    /// Fades in from 0 to 1.
+    seen: f32 = 0.0
+    /// How much of the cell can be made again, and how much it will be.
+    level: f32 = 0.0
+    goal: f32 = 0.0
+}
+
+@derive(Copy) priv struct Share { node: u32, bytes: u64, plan: u64 }
+
+/// Splits `area` into one rectangle per size, in order, each as close to a square as possible
+/// (Bruls, Huizing and van Wijk, "Squarified Treemaps"). Sizes must be positive and descending.
+pub fn squarify(sizes: [f64], area: ui.Rect) -> Vec<ui.Rect> { arrange(sizes, sizes, area) }
+
+/// The same, but `plan` decides which rectangles share a row. With the same plan they keep their
+/// places while their sizes change, and one of size zero leaves its place to the others.
+pub fn arrange(plan: [f64], sizes: [f64], area: ui.Rect) -> Vec<ui.Rect> {
+    let out: Vec<ui.Rect> = []
+    let planned: f64 = 0.0
+    let total: f64 = 0.0
+    for s in plan { planned += s }
+    for s in sizes { total += s }
+    if !(total > 0.0) || !(planned > 0.0) || area.w <= 0.0 || area.h <= 0.0 { return out }
+    let whole = area.w.to_f64() * area.h.to_f64()
+    let scale = whole / planned
+    let real = whole / total
+    let guide = area
+    let left = area
+    let i: u64 = 0
+    while i < plan.len {
+        let side = std.num.max(std.num.min(guide.w, guide.h), 0.001).to_f64()
+        let sum: f64 = 0.0
+        let worst: f64 = std.f64.INFINITY
+        let j = i
+        while j < plan.len {
+            let next = sum + plan[j] * scale
+            let big = plan[i] * scale
+            let small = plan[j] * scale
+            let w = std.num.max(side * side * big / (next * next), next * next / (side * side * small))
+            if w > worst { break }
+            worst = w
+            sum = next
+            j += 1
+        }
+        let column = guide.w >= guide.h
+        let thick = (sum / side).to_f32()
+        guide = if column { ui.Rect.new(guide.x + thick, guide.y, guide.w - thick, guide.h) } else { ui.Rect.new(guide.x, guide.y + thick, guide.w, guide.h - thick) }
+        let row: f64 = 0.0
+        for k in i..j { row += sizes[k] * real }
+        let along = if column { left.h } else { left.w }
+        let deep = if along > 0.0 { (row / along.to_f64()).to_f32() } else { 0.0 }
+        let at: f32 = 0.0
+        for k in i..j {
+            let long = if row > 0.0 { (sizes[k] * real / row).to_f32() * along } else { 0.0 }
+            out.push(if column { ui.Rect.new(left.x, left.y + at, deep, long) } else { ui.Rect.new(left.x + at, left.y, long, deep) })
+            at += long
+        }
+        left = if column { ui.Rect.new(left.x + deep, left.y, left.w - deep, left.h) } else { ui.Rect.new(left.x, left.y + deep, left.w, left.h - deep) }
+        i = j
+    }
+    out
+}
+
+/// The parts of `node` that are large enough to draw in `area`, largest first, plus the rest.
+priv fn parts(d: Disk, node: u32, area: f32, matches: bool) -> Vec<Share> {
+    let all: Vec<Share> = []
+    let total = if matches { d.bloat(node) } else { d.bytes(node) }
+    // A small folder can be read before the window has a size.
+    if total == 0 || !(area > MIN_AREA) { return all }
+    let least = (total.to_f64() * (MIN_AREA / area).to_f64()).to_u64() + 1
+    let c = d.nodes[node.to_u64()].first
+    let kept: u64 = 0
+    while c != NONE {
+        let bytes = if matches { d.bloat(c) } else { d.bytes(c) }
+        let plan = if d.steady.is_empty() { bytes } else { std.num.max(d.steady[c.to_u64()], 1u64) }
+        if bytes >= least || !d.steady.is_empty() && plan >= least { all.push(Share { node: c, bytes, plan }); kept += bytes }
+        c = d.nodes[c.to_u64()].next
+    }
+    all.sort_by(larger)
+    if all.len() > MAX_PARTS {
+        for i in MAX_PARTS..all.len() { kept -= all[i].bytes }
+        all.truncate(MAX_PARTS)
+    }
+    let rest = total - kept
+    if !all.is_empty() && rest >= least {
+        if d.steady.is_empty() { all.push(Share { node: REST, bytes: rest, plan: rest }); all.sort_by(larger) }
+        else { let last = all[all.len() - 1].plan; all.push(Share { node: REST, bytes: rest, plan: std.num.min(rest, last) }) }
+    }
+    all
+}
+
+priv fn larger(a: Share, b: Share) -> Ordering { b.plan.cmp(a.plan) }
+
+fn Disk.opens(d: Disk, node: u32) -> bool { node != REST && d.is_dir(node) && !(d.item_at(node) is .Some(_)) }
+
+/// Snaps to half points, which are whole pixels on a Retina screen.
+priv fn crisp(v: f32) -> f32 { std.f32.floor(v * 2.0 + 0.5) * 0.5 }
+
+/// The cells for `node` on a map of `w` by `h` points. A frame comes before the cells in it.
+pub fn cells(d: Disk, node: u32, w: f32, h: f32, matches: bool) -> Vec<Cell> {
+    let out: Vec<Cell> = []
+    let r = ui.Rect.new(0.0, 0.0, w, h)
+    if d.worktrees && d.item_at(node).is_some() && d.bloat(node) == d.bytes(node) {
+        out.push(Cell { node, top: node, bytes: d.bytes(node), rect: r, at: r, depth: 0, up: NONE })
+    } else { fill(d, node, r, 0, NONE, matches, mut out) }
+    for i in 0..out.len() {
+        out[i].rest = part_of(out[i].rect, frame(out, out[i].up, w, h, true))
+        out[i].now = out[i].rest
+    }
+    out
+}
+
+/// The frame around a cell: where it belongs or where it is.
+pub fn frame(cs: Vec<Cell>, up: u32, w: f32, h: f32, at_rest: bool) -> ui.Rect {
+    if up == NONE { ui.Rect.new(0.0, 0.0, w, h) } else if at_rest { cs[up.to_u64()].rect } else { cs[up.to_u64()].at }
+}
+
+/// `r` in fractions of `whole`, and back.
+pub fn part_of(r: ui.Rect, whole: ui.Rect) -> ui.Rect { carry(r, whole, ui.Rect.new(0.0, 0.0, 1.0, 1.0)) }
+pub fn part_in(r: ui.Rect, whole: ui.Rect) -> ui.Rect { carry(r, ui.Rect.new(0.0, 0.0, 1.0, 1.0), whole) }
+
+priv fn fill(d: Disk, node: u32, area: ui.Rect, depth: u8, up: u32, matches: bool, mut out: Vec<Cell>) {
+    let ps = parts(d, node, area.w * area.h, matches)
+    let sizes: Vec<f64> = []
+    let plan: Vec<f64> = []
+    for p in ps { sizes.push(p.bytes.to_f64()); plan.push(p.plan.to_f64()) }
+    let gap: f32 = if depth == 0 { 5.0 } else if depth == 1 { 3.0 } else { 2.0 }
+    let rects = arrange(plan.view_of(), sizes.view_of(), area)
+    for i in 0..rects.len() {
+        if ps[i].bytes == 0 { continue }
+        let x = crisp(rects[i].x + gap * 0.5)
+        let y = crisp(rects[i].y + gap * 0.5)
+        let r = ui.Rect.new(x, y, std.num.max(crisp(rects[i].x + rects[i].w - gap * 0.5) - x, 1.0), std.num.max(crisp(rects[i].y + rects[i].h - gap * 0.5) - y, 1.0))
+        let c = Cell { node: ps[i].node, top: ps[i].node, bytes: ps[i].bytes, rect: r, at: r, depth, up }
+        let expand = d.opens(c.node) && r.w > 26.0 && r.h > 26.0
+        if !expand { out.push(c); continue }
+        c.head = r.w > 66.0 && r.h > 48.0
+        let side: f32 = if depth == 0 { 5.0 } else { 3.0 }
+        let head: f32 = if !c.head { side } else if depth == 0 { 26.0 } else { 20.0 }
+        let room = ui.Rect.new(r.x + side - 1.0, r.y + head - 1.0, r.w - 2.0 * side + 2.0, r.h - head - side + 2.0)
+        // A folder with nothing but one folder in it says nothing, so look further down.
+        let inner = parts(d, c.node, room.w * room.h, matches)
+        while inner.len() == 1 && d.opens(inner[0].node) { c.node = inner[0].node; inner = parts(d, c.node, room.w * room.h, matches) }
+        c.group = inner.len() > 1 || inner.len() == 1 && d.item_at(inner[0].node) is .Some(_)
+        out.push(c)
+        if c.group { fill(d, c.node, room, depth + 1, (out.len() - 1).to_u32(), matches, mut out) }
+    }
+}
+
+/// How far the cell is from its place in its frame, as a fraction of the frame.
+pub fn Cell.off(c: Cell) -> f32 {
+    std.num.max(std.num.max((c.rest.x - c.now.x).abs(), (c.rest.y - c.now.y).abs()), std.num.max((c.rest.w - c.now.w).abs(), (c.rest.h - c.now.h).abs()))
+}
+
+/// Maps `r` the way `from` maps onto `to`.
+pub fn carry(r: ui.Rect, from: ui.Rect, to: ui.Rect) -> ui.Rect {
+    let sx = to.w / from.w
+    let sy = to.h / from.h
+    ui.Rect.new(to.x + (r.x - from.x) * sx, to.y + (r.y - from.y) * sy, r.w * sx, r.h * sy)
+}
+
+pub fn between(a: ui.Rect, b: ui.Rect, k: f32) -> ui.Rect {
+    ui.Rect.new(a.x + (b.x - a.x) * k, a.y + (b.y - a.y) * k, a.w + (b.w - a.w) * k, a.h + (b.h - a.h) * k)
+}
+
+/// The front cell under a point.
+pub fn hit(cs: Vec<Cell>, x: f32, y: f32) -> Option<u64> {
+    let found: Option<u64> = .None
+    for i in 0..cs.len() {
+        let r = cs[i].at
+        if x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h { found = .Some(i) }
+    }
+    found
+}
+
+/// A map of one tree: what it shows, how it moves and what the pointer is on.
+pub struct Chart {
+    disk: Disk
+    w: f32 = 0.0
+    h: f32 = 0.0
+    /// The folder on the map, its cells, and the cells of the folder the map is coming from.
+    focus: u32 = 0
+    cells: Vec<Cell> = []
+    past: Vec<Cell> = []
+    matches: bool = false
+    /// Where the inner of the two folders sits on the map of the outer one.
+    gate: ui.Rect = ui.Rect.zero()
+    inward: bool = true
+    /// Goes from 0 to 1 while the map moves between the two.
+    zoom: f32 = 1.0
+    /// The cell a click would act on, and the one that was clicked.
+    hover: Option<u32> = .None
+    picked: Option<u32> = .None
+    /// The plates of the 3D view, from the bottom up, while it is on the screen.
+    solid: bool = false
+    plates: Vec<Plate> = []
+    /// Lists the largest files, for a map that has files. The path goes to `pinned`.
+    files: bool = false
+    traces: Vec<u32> = []
+    pinned: u32 = NONE
+}
+
+pub fn Chart.rect(c: Chart) -> ui.Rect { ui.Rect.new(0.0, 0.0, c.w, c.h) }
+
+pub fn Chart.resize(mut c: Chart, w: f32, h: f32) {
+    if c.w == w && c.h == h { return }
+    c.w = w
+    c.h = h
+    c.settle()
+}
+
+/// Lays the map out with everything in its place.
+pub fn Chart.settle(mut c: Chart) {
+    c.zoom = 1.0
+    c.past.clear()
+    c.lay_out()
+    for k in mut c.cells { k.at = k.rect; k.now = k.rest; k.level = k.goal }
+}
+
+/// Rebuilds the cells. A cell that was there before glides to its new place.
+pub fn Chart.lay_out(mut c: Chart) {
+    let next = cells(c.disk, c.focus, c.w, c.h, c.matches)
+    let before: std.Map<u32, u32> = std.Map.new()
+    for i in 0..c.cells.len() { if c.cells[i].node != REST { before.insert(c.cells[i].top, i.to_u32()) } }
+    for i in 0..next.len() {
+        let k = next[i]
+        let around = frame(next, k.up, c.w, c.h, false)
+        let ix = if k.node == REST { NONE.to_u64() } else { (before.get(k.top) ?? NONE).to_u64() }
+        if ix < c.cells.len() {
+            let old = c.cells[ix]
+            k.now = part_of(old.at, around)
+            k.seen = old.seen
+            k.level = old.level
+        }
+        k.at = part_in(k.now, around)
+        next[i] = k
+    }
+    c.cells = move next
+    c.aim()
+    c.restack()
+}
+
+pub fn Chart.aim(mut c: Chart) {
+    for k in mut c.cells {
+        if k.node == REST { continue }
+        let bytes = if c.matches { k.bytes } else { c.disk.bytes(k.node) }
+        k.goal = if bytes == 0 { 0.0 } else { (c.disk.bloat(k.node).to_f64() / bytes.to_f64()).to_f32() }
+    }
+}
+
+/// Moves the map to `node`, a folder inside or around the current one.
+pub fn Chart.go(mut c: Chart, node: u32) {
+    if node == c.focus { return }
+    let full = c.rect()
+    let old = c.focus
+    c.past = std.mem.replace(mut c.cells, [])
+    let up = node
+    while up != old && up != 0 { up = c.disk.parent(up) }
+    let inward = up == old
+    c.focus = node
+    c.lay_out()
+    for k in mut c.cells { k.at = k.rect; k.now = k.rest; k.seen = 1.0; k.level = k.goal }
+    let outer: Vec<Cell> = if inward { c.past.clone() } else { c.cells.clone() }
+    let at = if inward { node } else { old }
+    c.gate = ui.Rect.new(full.w * 0.35, full.h * 0.35, full.w * 0.3, full.h * 0.3)
+    // The inner folder may be too small for a cell of its own; use the nearest one around it.
+    let seen = false
+    while !seen && at != 0 {
+        for k in outer { if k.node == at || k.top == at { c.gate = k.rect; seen = true } }
+        at = c.disk.parent(at)
+    }
+    c.inward = inward
+    c.zoom = 0.0
+    c.hover = .None
+}
+
+/// Moves everything on by `dt` seconds. False when nothing moves any more.
+pub fn Chart.advance(mut c: Chart, dt: f32, soft: bool) -> bool {
+    let moving = false
+    if c.zoom < 1.0 {
+        c.zoom = std.num.min(1.0, c.zoom + dt / 0.42)
+        if c.zoom >= 1.0 { c.past.clear() }
+        moving = true
+    }
+    let ease = 1.0 - std.f32.exp(-dt * (if soft { 7.0 } else { 13.0 }))
+    for i in 0..c.cells.len() {
+        let k = c.cells[i]
+        if k.seen < 1.0 { k.seen = std.num.min(1.0, k.seen + dt * 5.0); moving = true }
+        if k.off() > 0.0006 { k.now = between(k.now, k.rest, ease); moving = true } else { k.now = k.rest }
+        if (k.goal - k.level).abs() > 0.004 { k.level += (k.goal - k.level) * ease; moving = true } else { k.level = k.goal }
+        k.at = part_in(k.now, frame(c.cells, k.up, c.w, c.h, false))
+        c.cells[i] = k
+    }
+    moving
+}
+
+/// The cell that a click at a point is about: something to clean up or a frame's title directly,
+/// otherwise the outermost folder there, so that a click goes one level down and not to the bottom.
+pub fn Chart.target(c: Chart, x: f32, y: f32) -> Option<u64> {
+    let .Some(i) = hit(c.cells, x, y) else { return .None }
+    aimed(c.disk, c.cells, i)
+}
+
+fn aimed(d: Disk, cs: Vec<Cell>, i: u64) -> Option<u64> {
+    let k = cs[i]
+    if k.node == REST && k.depth == 0 { return .None }
+    if k.group || k.node != REST && d.item_at(k.node) is .Some(_) { return .Some(i) }
+    let at = i
+    while cs[at].depth > 0 { at -= 1 }
+    .Some(at)
+}

@@ -1,0 +1,237 @@
+/// Pools, datasets and snapshots: how to read them, and every change Babesia can make to them.
+namespace babesia
+
+pub struct Pool {
+    name: str, size: u64 = 0, alloc: u64 = 0, free: u64 = 0, frag: u64 = 0, cap: u64 = 0, health: str = ""
+    /// The `scan:` and `errors:` lines of `zpool status`.
+    scan: str = "", errors: str = "", trims: bool = false
+}
+
+pub struct Set {
+    name: str
+    volume: bool = false
+    used: u64 = 0, avail: u64 = 0, refer: u64 = 0
+    /// What `used` is made of, without child datasets.
+    live: u64 = 0, snaps: u64 = 0, reserved: u64 = 0
+    logical: u64 = 0
+    ratio: str = "", at: str = "", mounted: bool = false
+    compression: str = "", recordsize: str = "", atime: str = "", quota: str = "", readonly: str = ""
+}
+
+pub struct Snap { name: str, used: u64 = 0, refer: u64 = 0, written: u64 = 0, created: u64 = 0, holds: u64 = 0 }
+
+/// Snapshots of one dataset, oldest first, or why they could not be read.
+pub struct Snaps { list: Vec<Snap> = [], problem: str = "" }
+
+@derive(Copy) pub struct Arc { size: u64 = 0, most: u64 = 0, hits: u64 = 0, misses: u64 = 0, held: u64 = 0, unpacked: u64 = 0 }
+
+pub struct Zfs { pools: Vec<Pool> = [], sets: Vec<Set> = [], arc: Arc = Arc {} }
+
+priv const SECTION: str = "\n--babesia--\n"
+
+/// Reads everything in one round trip. `zpool status` can fail without the rest being wrong.
+pub const READ_ZFS: str = r#"
+command -v zpool >/dev/null 2>&1 || { echo 'ZFS is not installed here' >&2; exit 1; }
+zpool list -Hp -o name,size,alloc,free,frag,cap,health || exit 1
+printf '\n--babesia--\n'
+zfs list -Hp -t filesystem,volume -o name,type,used,avail,refer,usedbydataset,usedbysnapshots,usedbyrefreservation,logicalused,compressratio,mountpoint,mounted,compression,recordsize,atime,quota,readonly || exit 1
+printf '\n--babesia--\n'
+zpool status 2>/dev/null
+printf '\n--babesia--\n'
+cat /proc/spl/kstat/zfs/arcstats 2>/dev/null
+printf '\n--babesia--\n'
+cat /proc/self/mountinfo
+"#
+
+/// A number as `-p` prints it, or 0 for `-` and `none`.
+pub fn number(s: str) -> u64 { std.num.parse_u64(s) ?? 0 }
+
+pub fn parse_zfs(text: str) -> Zfs {
+    let z = Zfs {}
+    let parts = text.split(SECTION)
+    if parts.len() < 3 { return z }
+    for line in parts[0].lines() {
+        let f = line.split("\t")
+        if f.len() < 7 { continue }
+        z.pools.push(Pool { name: f[0].clone(), size: number(f[1]), alloc: number(f[2]), free: number(f[3]), frag: number(f[4]), cap: number(f[5]), health: f[6].clone() })
+    }
+    let mounts: Vec<Mount> = if parts.len() > 4 { parse_mounts(parts[4]) } else { [] }
+    for line in parts[1].lines() {
+        let f = line.split("\t")
+        if f.len() < 17 { continue }
+        // `legacy` and `none` say nothing about where the dataset is, so the mount table decides.
+        let at = f[10].clone()
+        let mounted = f[11] == "yes"
+        for m in mounts { if m.kind == "zfs" && m.source == f[0] && m.root == "/" { at = m.at.clone(); mounted = true; break } }
+        z.sets.push(Set {
+            name: f[0].clone(), volume: f[1] == "volume", used: number(f[2]), avail: number(f[3]), refer: number(f[4])
+            live: number(f[5]), snaps: number(f[6]), reserved: number(f[7]), logical: number(f[8]), ratio: f[9].clone()
+            at, mounted, compression: f[12].clone(), recordsize: f[13].clone(), atime: f[14].clone(), quota: f[15].clone(), readonly: f[16].clone()
+        })
+    }
+    read_status(parts[2], mut z.pools)
+    if parts.len() > 3 { z.arc = parse_arc(parts[3]) }
+    z
+}
+
+priv fn read_status(text: str, mut pools: Vec<Pool>) {
+    let at: Option<u64> = .None
+    for line in text.lines() {
+        let t = line.trim()
+        if t.starts_with("pool: ") {
+            at = .None
+            for i in 0..pools.len() { if pools[i].name == t[6..t.len()] { at = .Some(i) } }
+        }
+        let .Some(i) = at else { continue }
+        if t.starts_with("scan: ") { pools[i].scan = t[6..t.len()].clone() }
+        else if t.starts_with("errors: ") { pools[i].errors = t[8..t.len()].clone() }
+        else if t.contains("% done") { pools[i].scan = t.clone() }
+    }
+}
+
+priv fn parse_arc(text: str) -> Arc {
+    let a = Arc {}
+    for line in text.lines() {
+        let words: Vec<str> = []
+        for w in line.split(" ") { if w != "" { words.push(w.clone()) } }
+        if words.len() != 3 { continue }
+        let n = number(words[2])
+        match words[0] {
+            "size" => a.size = n
+            "c_max" => a.most = n
+            "hits" => a.hits = n
+            "misses" => a.misses = n
+            "compressed_size" => a.held = n
+            "uncompressed_size" => a.unpacked = n
+            _ => {}
+        }
+    }
+    a
+}
+
+/// `-d 1` reads one dataset. A whole pool takes seconds when it has thousands of snapshots.
+pub fn list_snaps(set: str) -> Vec<str> {
+    ["zfs", "list", "-Hp", "-d", "1", "-t", "snapshot", "-s", "createtxg", "-o", "name,used,refer,written,creation,userrefs", set.clone()]
+}
+
+pub fn parse_snaps(text: str) -> Vec<Snap> {
+    let out: Vec<Snap> = []
+    for line in text.lines() {
+        let f = line.split("\t")
+        if f.len() < 6 { continue }
+        let at = f[0].find("@") ?? continue
+        out.push(Snap { name: f[0][at + 1..f[0].len()].clone(), used: number(f[1]), refer: number(f[2]), written: number(f[3]), created: number(f[4]), holds: number(f[5]) })
+    }
+    out
+}
+
+/// What `zfs destroy` would free. The `used` of snapshots cannot be added up: blocks that several
+/// of them share belong to none, yet go when the last one goes.
+pub fn dry_run(set: str, names: Vec<str>) -> Vec<str> { ["zfs", "destroy", "-nvp", "$set@${std.text.join(names, ",")}"] }
+
+pub fn parse_reclaim(text: str) -> Option<u64> {
+    for line in text.lines() { if line.starts_with("reclaim\t") { return .Some(number(line[8..line.len()])) } }
+    .None
+}
+
+/// The dataset that holds `path`.
+pub fn Zfs.set_of(z: Zfs, path: str) -> Option<u64> {
+    let best: Option<u64> = .None
+    let length: u64 = 0
+    for i in 0..z.sets.len() {
+        let s: view Set = z.sets[i]
+        if s.mounted && s.at.starts_with("/") && below(path, s.at) && s.at.len() >= length { best = .Some(i); length = s.at.len() }
+    }
+    best
+}
+
+pub fn pool_of(set: str) -> str { let cut = set.find("/") ?? set.len(); set[0..cut].clone() }
+
+/// Every change to a pool. The window shows `argv` before it runs anything.
+@derive(Eq) pub enum Action {
+    Snapshot { set: str, name: str, deep: bool }
+    Destroy { set: str, names: Vec<str> }
+    Rollback { set: str, name: str, newer: u64 }
+    Hold { set: str, name: str }
+    Release { set: str, name: str }
+    Change { set: str, key: str, value: str }
+    Create { set: str }
+    Scrub { pool: str, how: str }
+    Trim { pool: str }
+}
+
+/// Holds are named, and only this one is ever released, so holds of other tools stay.
+priv const TAG: str = "babesia"
+
+pub fn Action.argv(a: Action) -> Vec<str> {
+    match a {
+        .Snapshot { set, name, deep } => if deep { ["zfs", "snapshot", "-r", "$set@$name"] } else { ["zfs", "snapshot", "$set@$name"] }
+        .Destroy { set, names } => ["zfs", "destroy", "$set@${std.text.join(names, ",")}"]
+        .Rollback { set, name, newer } => if newer > 0 { ["zfs", "rollback", "-r", "$set@$name"] } else { ["zfs", "rollback", "$set@$name"] }
+        .Hold { set, name } => ["zfs", "hold", TAG, "$set@$name"]
+        .Release { set, name } => ["zfs", "release", TAG, "$set@$name"]
+        .Change { set, key, value } => ["zfs", "set", "$key=$value", set.clone()]
+        .Create { set } => ["zfs", "create", set.clone()]
+        .Scrub { pool, how } => if how == "" { ["zpool", "scrub", pool.clone()] } else { ["zpool", "scrub", how.clone(), pool.clone()] }
+        .Trim { pool } => ["zpool", "trim", pool.clone()]
+    }
+}
+
+/// Whether data can be lost.
+pub fn Action.loses(a: Action) -> bool { a is .Destroy { .. } || a is .Rollback { .. } }
+
+pub fn Action.title(a: Action) -> str {
+    match a {
+        .Snapshot { deep, .. } => if deep { "Take a snapshot of this dataset and all below it" } else { "Take a snapshot" }
+        .Destroy { names, .. } => if names.len() == 1 { "Destroy 1 snapshot" } else { "Destroy ${names.len()} snapshots" }
+        .Rollback { newer, .. } => if newer == 0 { "Roll back to this snapshot" } else if newer == 1 { "Roll back and destroy 1 newer snapshot" } else { "Roll back and destroy $newer newer snapshots" }
+        .Hold { .. } => "Protect this snapshot"
+        .Release { .. } => "Remove the protection"
+        .Change { key, .. } => "Change $key"
+        .Create { .. } => "Create a dataset"
+        .Scrub { how, .. } => if how == "-p" { "Pause the scrub" } else if how == "-s" { "Stop the scrub" } else { "Read and verify every block in the pool" }
+        .Trim { .. } => "Tell the drives which blocks are free"
+    }
+}
+
+pub fn Action.set(a: Action) -> str {
+    match a {
+        .Snapshot { set, .. } | .Destroy { set, .. } | .Rollback { set, .. } | .Hold { set, .. } | .Release { set, .. } | .Change { set, .. } | .Create { set } => set.clone()
+        .Scrub { pool, .. } | .Trim { pool } => pool.clone()
+    }
+}
+
+/// The characters ZFS allows in one part of a name, minus those that have a meaning in `destroy`.
+pub fn name_ok(name: str) -> bool {
+    if name == "" || name.len() > 200 || name.starts_with("-") { return false }
+    for i in 0..name.len() {
+        let b = name.byte(i)
+        if !std.text.is_ascii_alnum(b) && b != '-' && b != '_' && b != '.' && b != ':' { return false }
+    }
+    true
+}
+
+@derive(Copy, Eq) pub enum Part { Host, Set, Live, Snaps, Reserved, Free }
+/// What a node of the pool map stands for.
+pub struct Slot { set: u32, part: Part }
+
+/// Draws pools as a disk: a dataset is a folder with its live data, snapshots and children in it.
+/// ZFS keeps these sums, so the map is there at once and is exact, unlike any scan.
+pub fn pool_disk(z: Zfs, title: str, free: bool) -> (Disk, Vec<Slot>) {
+    let d = Disk.new(title, 0)
+    let slots: Vec<Slot> = [Slot { set: NONE, part: .Host }]
+    let nodes: std.Map<str, u32> = std.Map.new()
+    for i in 0..z.sets.len() {
+        let s: view Set = z.sets[i]
+        let parent = nodes.get(std.path.parent(s.name) ?? "") ?? 0
+        let short = s.name[(if parent == 0 { 0 } else { (std.path.parent(s.name) ?? "").len() + 1 })..s.name.len()].clone()
+        let node = d.add(parent, short, true, 0)
+        slots.push(Slot { set: i.to_u32(), part: .Set })
+        nodes.insert(s.name.clone(), node)
+        if s.live > 0 { let _ = d.add(node, if s.volume { "volume" } else { "live data" }, false, s.live); slots.push(Slot { set: i.to_u32(), part: .Live }) }
+        if s.snaps > 0 { let _ = d.add(node, "snapshots", false, s.snaps); slots.push(Slot { set: i.to_u32(), part: .Snaps }) }
+        if s.reserved > 0 { let _ = d.add(node, "reserved", false, s.reserved); slots.push(Slot { set: i.to_u32(), part: .Reserved }) }
+        if free && parent == 0 && s.avail > 0 { let _ = d.add(node, "free", false, s.avail); slots.push(Slot { set: i.to_u32(), part: .Free }) }
+    }
+    (move d, move slots)
+}

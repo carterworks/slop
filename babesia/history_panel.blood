@@ -1,0 +1,91 @@
+/// The history of a folder: the dates below the map, and what changed in the panel beside it.
+namespace babesia
+
+pub const BARS_H: f32 = 52.0
+
+/// The dates below the map. Their columns come from `flow.blood`.
+priv fn strip(a: App, mut v: ui.View<Msg>, w: f32) {
+    v.stack("strip", ui.Box { w: .Fixed(w), h: .Fixed(STRIP_H) }) { mut v =>
+        let h: view History = a.history
+        rail(mut v, ui.Rect.new(0.0, 8.0, w, BARS_H))
+        let f = ui.Font.sized(11.5, MEDIUM)
+        let first = day_text(h.moments[0].created, a.now)
+        let _ = v.paint_text(first, ui.PaintText { at: ui.Rect.new(2.0, 62.0, 120.0, 16.0), color: ink(PAPER, 0.75), font: f })
+        let end = v.measure_text("now", f)
+        let _ = v.paint_text("now", ui.PaintText { at: ui.Rect.new(w - end - 2.0, 62.0, end + 2.0, 16.0), color: ink(PAPER, 0.75), font: f })
+    }
+    v.on_input() { move e =>
+        match e.kind {
+            .Move => .Send(.Slide { x: e.x, y: e.y })
+            .Leave | .Cancel => .Send(.Drop)
+            .Down { button: .Left, .. } => .Send(.Seek { x: e.x })
+            .Up { button: .Left, .. } => .Send(.Drop)
+            _ => .Pass
+        }
+    }
+}
+
+priv fn history_tools(a: App, mut v: ui.View<Msg>) {
+    let h: view History = a.history
+    let n = h.moments.len() - 1
+    let read = h.read_count()
+    button(mut v, "play", if h.playing { "Stop" } else { "Play" }, 58.0, 27.0, if h.playing { .On } else { .Main }, .Play)
+    let some = if h.total > n { "$n of ${count_text(h.total)} snapshots" } else if n == 1 { "1 snapshot" } else { "$n snapshots" }
+    v.text("count", if read < n + 1 { "$some  ·  reading ${read + 1} of ${n + 1}" } else { some }, font(mut v, 13.0, MEDIUM, 0.75))
+    v.space()
+    views(a, mut v)
+    button(mut v, "leave", "Close history", 110.0, 27.0, .Off, .History(false))
+}
+
+priv fn history_panel(a: App, mut v: ui.View<Msg>, w: f32) {
+    let h: view History = a.history
+    let m: view Moment = h.moments[h.at]
+    let live = h.live(h.at)
+    v.text("lead", if live { "The folder as it is" } else { "${age_text(a.now.to_u64().saturating_sub(m.created) / 86400)}" }, font(mut v, 13.0, MEDIUM, 0.8))
+    v.text("day", if live { "Now" } else { day_text(m.created, a.now) }, font(mut v, 42.0, STRONG, 1.0))
+    v.text("snap", fit(mut v, if live { h.set.clone() } else { m.name.clone() }, w, ui.Font.sized(12.0, PLAIN), .Middle), font(mut v, 12.0, PLAIN, 0.75))
+    gap(mut v, "g0", 14.0)
+    if !h.knows(h.at) { say(mut v, "wait", "Reading this snapshot…", w, 0.9); v.space(); note(a, mut v, w); return }
+    let bytes = h.size(h.at, a.files.focus)
+    v.text("size", if bytes == 0 { if m.partial { "Could not be read" } else { "Not here at that time" } } else { size_text(bytes) }, font(mut v, 21.0, STRONG, 1.0))
+    if m.partial && bytes > 0 { say(mut v, "partial", "Some folders could not be read, so there may be more.", w, 0.85) }
+    shift_list(a, mut v, w)
+    gap(mut v, "g2", 10.0)
+    note(a, mut v, w)
+    if a.files.picked is .Some(node) { card(a, node, mut v, w); return }
+    if live || bytes == 0 { return }
+    v.row("then", ui.Box { w: .Fixed(w), gap: 8.0 }) { mut v =>
+        let top = a.files.disk.path(a.files.focus) == a.zfs_top()
+        button(mut v, "inside", "Look inside", if top { w } else { (w - 8.0) * 0.5 }, 34.0, .Off, .Inside)
+        if !top { button(mut v, "revive", if a.busy { "Restoring…" } else { "Restore a copy" }, (w - 8.0) * 0.5, 34.0, .Main, .Revive) }
+    }
+}
+
+/// What is different between the moment on the map and now.
+priv fn shift_list(a: App, mut v: ui.View<Msg>, w: f32) {
+    let h: view History = a.history
+    let d: view Disk = a.files.disk
+    let .Some(other) = h.other() else { v.space(); return }
+    let from = std.num.min(other, h.shown)
+    let (before, after) = (h.size(from, a.files.focus), h.size(std.num.max(other, h.shown), a.files.focus))
+    let change = if after == before { "The same size" } else if after > before { "${size_text(after - before)} more" } else { "${size_text(before - after)} less" }
+    v.text("change", if h.live(h.shown) { "$change than on ${day_text(h.moments[from].created, a.now)}" } else { "$change now" }, font(mut v, 13.0, MEDIUM, 0.85))
+    gap(mut v, "g1", 14.0)
+    let list = a.shifts()
+    heading(mut v, "since", if list.is_empty() { "Nothing here changed in size since" } else { "Changed since ${day_text(h.moments[from].created, a.now)}" })
+    gap(mut v, "sg", 4.0)
+    v.scroll("shifts", ui.Box { w: .Fixed(w), h: .Fill }) { mut v =>
+        for i in 0..std.num.min(list.len(), 40u64) {
+            let s = list[i]
+            let word = if s.then == 0 { "new" } else if s.now == 0 { "deleted" } else if s.now > s.then { "grew" } else { "shrank" }
+            let open = d.is_dir(s.node) && d.bytes(s.node) > 0
+            v.row_ix(i, ui.Box { w: .Fixed(w), h: .Fixed(30.0), align: .Center, gap: 9.0, pad: ui.Insets.xy(7.0, 0.0), style: v.style(ui.Style { radius: 1.0, bg: .Some(ui.Color.clear()), hover_bg: .Some(if open { ink(RAISED, 1.0) } else { ui.Color.clear() }) }) }) { mut v =>
+                if open { v.on_click(.Go(s.node)) }
+                v.text("name", fit(mut v, d.name(s.node), w - 168.0, ui.Font.sized(12.5, MEDIUM), .Middle), font(mut v, 12.5, MEDIUM, 1.0))
+                v.text("word", word, font(mut v, 11.5, PLAIN, 0.7))
+                v.space()
+                v.text("by", "${if s.now > s.then { "+" } else { "−" }}${size_text(s.size())}", font(mut v, 12.5, MEDIUM, 0.9))
+            }
+        }
+    }
+}

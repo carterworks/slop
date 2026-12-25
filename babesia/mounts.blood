@@ -1,0 +1,86 @@
+/// Which mounted filesystems belong to a scan. ZFS and Btrfs split one disk into many mounts, so
+/// stopping at every mount would miss most of it, and entering every mount would read network
+/// shares and count bind mounts twice.
+namespace babesia
+
+pub struct Mount { dev: str, root: str, at: str, kind: str, source: str }
+
+/// Parses `/proc/self/mountinfo`.
+pub fn parse_mounts(text: str) -> Vec<Mount> {
+    let out: Vec<Mount> = []
+    for line in text.lines() {
+        let f = line.split(" ")
+        let dash: u64 = 6
+        while dash < f.len() && f[dash] != "-" { dash += 1 }
+        if dash + 2 >= f.len() { continue }
+        out.push(Mount { dev: f[2].clone(), root: unescape(f[3]), at: unescape(f[4]), kind: f[dash + 1].clone(), source: unescape(f[dash + 2]) })
+    }
+    out
+}
+
+/// The kernel writes space, tab, newline and backslash as octal escapes.
+priv fn unescape(s: str) -> str {
+    if !s.contains("\\") { return s.clone() }
+    let a = std.text.replace(s, "\\040", " ")
+    let b = std.text.replace(a, "\\011", "\t")
+    let c = std.text.replace(b, "\\012", "\n")
+    std.text.replace(c, "\\134", "\\")
+}
+
+priv const DISKS: [str; 9] = ["zfs", "btrfs", "ext4", "ext3", "ext2", "xfs", "f2fs", "bcachefs", "vfat"]
+
+pub fn below(path: str, dir: str) -> bool { path == dir || dir == "/" || path.starts_with("$dir/") }
+
+/// The device numbers of the ZFS datasets, as `stat` gives them.
+pub fn zfs_devices(ms: Vec<Mount>) -> std.Set<u64> {
+    let out: std.Set<u64> = std.Set.new()
+    for m in ms {
+        if m.kind != "zfs" { continue }
+        let part = m.dev.split(":")
+        if part.len() == 2 { let _ = out.insert(std.os.linux_makedev(number(part[0]).to_u32(), number(part[1]).to_u32())) }
+    }
+    out
+}
+
+priv fn joined(dir: str, rest: str) -> str {
+    if rest == "" || rest == "/" { dir.clone() } else if dir == "/" { rest.clone() } else { "$dir$rest" }
+}
+
+/// The mount that holds `path`: the deepest, and of those the one on top.
+pub fn mount_of(ms: Vec<Mount>, path: str) -> Option<u64> {
+    let best: Option<u64> = .None
+    let length: u64 = 0
+    for i in 0..ms.len() {
+        if below(path, ms[i].at) && ms[i].at.len() >= length { best = .Some(i); length = ms[i].at.len() }
+    }
+    best
+}
+
+/// The mount points below `root` that a scan enters. Snapshots, network and virtual filesystems
+/// stay out. A filesystem that is mounted twice counts once, except where a bind mount only covers
+/// its own files, as `/nix/store` does on NixOS.
+pub fn crossings(ms: Vec<Mount>, root: str) -> std.Set<str> {
+    let out: std.Set<str> = std.Set.new()
+    let seen: std.Set<str> = std.Set.new()
+    if mount_of(ms, root) is .Some(i) { let _ = seen.insert(ms[i].dev.clone()) }
+    for m in ms {
+        if m.at == root || !below(m.at, root) || m.at.contains("/.zfs/") || !one_of(m.kind, DISKS) { continue }
+        if covered(ms, m) || seen.insert(m.dev.clone()) { let _ = out.insert(m.at.clone()) }
+    }
+    out
+}
+
+/// True when `m` shows files of the filesystem around it under the path they have there anyway.
+priv fn covered(ms: Vec<Mount>, m: Mount) -> bool {
+    let .Some(i) = mount_of(ms, std.path.parent(m.at) ?? "/") else { return false }
+    let up: view Mount = ms[i]
+    let from: u64 = if up.at == "/" { 0 } else { up.at.len() }
+    if up.dev != m.dev { return false }
+    let there = joined(up.root, m.at[from..m.at.len()].clone())
+    there == m.root
+}
+
+pub fn one_of(name: str, names: [str]) -> bool {
+    for n in names { if n == name { return true } }
+    false
+}

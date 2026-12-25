@@ -1,0 +1,52 @@
+/// Draws the 3D view: the names on the plates, and the list of files beside them.
+namespace babesia
+
+/// What the plates say. Their dots and lines are in `flow.blood`.
+priv fn plates(a: App, c: Chart, mut v: ui.View<Msg>) {
+    let left = 1.0 - c.zoom
+    let shown = std.num.clamp((a.solid.ease() - 0.8) * 5.0, 0.0, 1.0) * (1.0 - left * left * left)
+    if shown <= 0.0 { return }
+    let room: f32 = if c.w > 720.0 { 118.0 } else { 76.0 }
+    for i in 0..c.plates.len() {
+        let p: view Plate = c.plates[i]
+        let m = a.plane(i)
+        let y = m.at.y + m.at.h * 0.5 - 30.0
+        line(mut v, "Level ${i + 1}", 2.0, y, room, ui.Font.sized(11.0, STRONG), ink(HOT, shown))
+        line(mut v, if p.root == 0 { place(a, c.disk.name(0)) } else { c.disk.name(p.root) }, 2.0, y + 16.0, room, ui.Font.sized(15.0, STRONG), ink(PAPER, shown))
+        line(mut v, size_text(if c.matches { c.disk.bloat(p.root) } else { c.disk.bytes(p.root) }), 2.0, y + 37.0, room, ui.Font.sized(12.0, MEDIUM), ink(PAPER, shown * 0.75))
+    }
+    for s in a.signs(c) {
+        let _ = v.paint_text(s.text, ui.PaintText { at: ui.Rect.new(s.at.x + 8.0, s.at.y + 2.0, s.at.w, 17.0), color: ink(PAPER, shown), font: ui.Font.sized(12.0, STRONG) })
+        if s.tall { let _ = v.paint_text(s.bytes, ui.PaintText { at: ui.Rect.new(s.at.x + 8.0, s.at.y + 18.0, s.at.w, 16.0), color: ink(PAPER, shown * 0.8), font: ui.Font.sized(11.0, MEDIUM) }) }
+    }
+}
+
+priv fn line(mut v: ui.View<Msg>, text: str, x: f32, y: f32, w: f32, f: ui.Font, colour: ui.Color) {
+    let short = fit(mut v, text, w, f, .Middle)
+    if short != "" { let _ = v.paint_text(short, ui.PaintText { at: ui.Rect.new(x, y, w + 3.0, f.size_pt * 1.4), color: colour, font: f }) }
+}
+
+/// The largest files below the folder on the map. A click leads the path to one, a second opens it.
+priv fn trace_list(a: App, mut v: ui.View<Msg>, w: f32) {
+    let d: view Disk = a.files.disk
+    let files: view Vec<u32> = a.files.traces
+    v.row("traceHead", ui.Box { w: .Fixed(w), align: .Center, h: .Fixed(33.0) }) { mut v =>
+        heading(mut v, "title", "Largest files here")
+        v.space()
+        if !a.results.is_empty() { button(mut v, "review", "Folders to review", 122.0, 27.0, .Off, .Review(true)) }
+    }
+    if files.is_empty() { say(mut v, "none", "No files of 1 MB or more here.", w, 0.75) }
+    for i in 0..std.num.min(files.len(), a.page_size()) {
+        let n = files[i]
+        let on = a.files.pinned == n
+        v.stack("trace$i", ui.Box { w: .Fixed(w), h: .Fixed(38.0) }) { mut v =>
+            v.on_click(.Trace(n))
+            let f = ui.Font.sized(12.5, if on { STRONG } else { MEDIUM })
+            let size = size_text(d.bytes(n))
+            let tail = v.measure_text(size, f)
+            let text = fit(mut v, d.name(n), w - tail - 16.0, f, .Middle)
+            let _ = v.paint_text(text, ui.PaintText { at: ui.Rect.new(1.0, 2.0, w - tail - 12.0, 18.0), color: ink(PAPER, if on { 1.0 } else { 0.85 }), font: f })
+            let _ = v.paint_text(size, ui.PaintText { at: ui.Rect.new(w - tail - 1.0, 2.0, tail + 4.0, 18.0), color: ink(PAPER, 1.0), font: f })
+        }
+    }
+}

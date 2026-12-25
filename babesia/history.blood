@@ -1,0 +1,315 @@
+/// One folder through all the snapshots of its dataset. While the history is open, the file map
+/// shows a tree of everything that was ever in the folder, with the sizes of one moment. So the
+/// way in and out, the 3D view and the pointer work as on any other map.
+namespace babesia
+
+pub const STRIP_H: f32 = 78.0
+
+/// More bars than this are too thin to hit, and every one is another scan.
+priv const MOST: u64 = 64
+/// How long a moment stays while the history plays, in seconds.
+priv const BEAT: f32 = 0.45
+
+/// A snapshot, or the live folder, which has no name.
+pub struct Moment {
+    name: str = ""
+    created: u64 = 0
+    /// The folder at that time.
+    path: str
+    /// The first moment with the same files, often the moment itself.
+    twin: u64
+    known: bool = false
+    /// Some folders could not be read.
+    partial: bool = false
+    /// The size of every node of the map. Nodes that came later are not in it.
+    bytes: Vec<u64> = []
+}
+
+pub struct History {
+    open: bool = false
+    /// The snapshots are still being listed.
+    wanted: bool = false
+    set: str = ""
+    root: str = ""
+    /// The live map while the history is open, else the map of the last history.
+    map: Chart
+    moments: Vec<Moment> = []
+    total: u64 = 0
+    /// The moment that was asked for, and the one on the map.
+    at: u64 = 0
+    shown: u64 = 0
+    /// Answers to an older visit come too late.
+    visit: u64 = 0
+    drag: bool = false
+    playing: bool = false
+    clock: f32 = 0.0
+}
+
+/// Where a path is inside a snapshot: the folder with the snapshots, and the rest of the path.
+pub fn split_path(at: str, path: str) -> (str, str) {
+    let top = if at == "/" { "" } else { at.clone() }
+    ("$top/.zfs/snapshot", if path.len() <= top.len() + 1 { "" } else { path[top.len()..path.len()].clone() })
+}
+
+/// The snapshots to show, oldest first, with the live folder as the last. ZFS counts what was
+/// written between two snapshots, and nothing written means the same files.
+pub fn moments_of(list: Vec<Snap>, at: str, path: str, now: u32) -> Vec<Moment> {
+    let out: Vec<Moment> = []
+    let same: Vec<u64> = []
+    for i in 0..list.len() { same.push(if i > 0 && list[i].written == 0 { same[i - 1] } else { i }) }
+    let (dir, rest) = split_path(at, path)
+    let n = std.num.min(list.len(), MOST)
+    let origins: Vec<u64> = []
+    for k in 0..n {
+        let i = if n < 2 { k } else { k * (list.len() - 1) / (n - 1) }
+        let twin = k
+        if !origins.is_empty() && origins[k - 1] == same[i] { twin = out[k - 1].twin }
+        origins.push(same[i])
+        out.push(Moment { name: list[i].name.clone(), created: list[i].created, path: "$dir/${list[i].name}$rest", twin })
+    }
+    out.push(Moment { created: now.to_u64(), path: path.clone(), twin: n })
+    out
+}
+
+pub fn History.knows(h: History, i: u64) -> bool { i < h.moments.len() && h.moments[h.moments[i].twin].known }
+
+/// The size of a node at a moment.
+pub fn History.size(h: History, i: u64, node: u32) -> u64 {
+    let m: view Moment = h.moments[h.moments[i].twin]
+    if node.to_u64() < m.bytes.len() { m.bytes[node.to_u64()] } else { 0 }
+}
+
+pub fn History.live(h: History, i: u64) -> bool { i + 1 == h.moments.len() }
+
+pub fn History.read_count(h: History) -> u64 {
+    let n: u64 = 0
+    for i in 0..h.moments.len() { if h.knows(i) { n += 1 } }
+    n
+}
+
+/// What to read next: what the user looks at, both ends, and then ever smaller gaps, so the
+/// dates say something about the whole time early on.
+pub fn History.next(h: History) -> Option<u64> {
+    let n = h.moments.len()
+    if n == 0 { return .None }
+    for i in [h.at, n - 1, 0] { if !h.knows(i) { return .Some(h.moments[i].twin) } }
+    let step: u64 = 64
+    while step > 0 {
+        let i: u64 = 0
+        while i < n { if !h.knows(i) { return .Some(h.moments[i].twin) }; i += step }
+        step /= 2
+    }
+    .None
+}
+
+/// The folder on the map can have a history: it lies on ZFS and is not a snapshot itself.
+pub fn App.has_history(a: App) -> bool {
+    !a.in_snapshot() && a.zfs.set_of(a.files.disk.root) is .Some(_)
+}
+
+fn App.ask_history(mut a: App) {
+    if a.history.open || a.reading || a.busy || a.in_snapshot() { return }
+    let path = a.files.disk.path(a.files.focus)
+    let .Some(i) = a.zfs.set_of(path) else { a.note = "Only folders on ZFS have a history."; return }
+    let set = a.zfs.sets[i].name.clone()
+    a.note = ""
+    a.history.set = set.clone()
+    a.history.wanted = true
+    if a.snaps.contains(set) { a.enter_history() } else { a.jobs.push(.Snapshots { set }) }
+}
+
+fn App.enter_history(mut a: App) {
+    a.history.wanted = false
+    if a.reading || a.busy || a.in_snapshot() { return }
+    let path = a.files.disk.path(a.files.focus)
+    let .Some(i) = a.zfs.set_of(path) else { return }
+    if a.zfs.sets[i].name != a.history.set { return }
+    let moments: Vec<Moment> = []
+    let total: u64 = 0
+    let problem = ""
+    if a.snaps.get_view(a.history.set) is .Some(s) {
+        problem = s.problem.clone()
+        total = s.list.len()
+        moments = moments_of(s.list, a.zfs.sets[i].at, path, a.now)
+    }
+    if problem != "" { a.note = move problem; return }
+    if total == 0 { a.note = "${a.history.set} has no snapshots yet. Take one in Pools."; return }
+    a.bulk = Bulk {}
+    a.armed = false
+    a.versions = .None
+    a.history.total = total
+    a.history.at = moments.len() - 1
+    a.history.shown = moments.len() - 1
+    a.history.moments = move moments
+    a.history.root = path.clone()
+    a.history.map = Chart { disk: Disk.new(path, a.now), files: true }
+    a.history.open = true
+    let now = a.files.disk.trimmed(a.files.focus)
+    let partial = a.files.disk.denied > 0
+    a.trade_maps()
+    // A snapshot has no child datasets in it, so a folder with some is read again without them.
+    let whole = for s in a.zfs.sets { if s.mounted && s.at != path && below(s.at, path) { break false } } else { true }
+    if whole { a.recalled(a.history.at, a.history.visit, now); a.history.moments[a.history.at].partial = partial }
+    else { a.recall() }
+}
+
+/// Puts the other map on the screen.
+priv fn App.trade_maps(mut a: App) {
+    let other = std.mem.replace(mut a.history.map, Chart { disk: Disk.new("", a.now), files: true })
+    a.history.map = std.mem.replace(mut a.files, move other)
+    a.files.hover = .None
+    a.files.solid = a.solid.open || a.solid.spread > 0.0
+    a.fit_maps()
+    a.files.restack()
+}
+
+fn App.leave_history(mut a: App) {
+    a.history.wanted = false
+    if !a.history.open { return }
+    a.history.open = false
+    a.history.visit += 1
+    a.history.playing = false
+    a.history.drag = false
+    a.trade_maps()
+    a.history.moments.clear()
+    a.history.map = Chart { disk: Disk.new("", a.now), files: true }
+    a.note = ""
+    a.versions = .None
+    a.refilter()
+    a.files.lay_out()
+}
+
+/// One at a time: a scan already uses every core.
+priv fn App.recall(mut a: App) {
+    let .Some(moment) = a.history.next() else { return }
+    a.jobs.push(.Recall { path: a.history.moments[moment].path.clone(), moment, visit: a.history.visit })
+}
+
+fn App.recalled(mut a: App, moment: u64, visit: u64, disk: Disk) {
+    if !a.history.open || visit != a.history.visit || moment >= a.history.moments.len() { return }
+    a.history.moments[moment].bytes = a.files.disk.absorb(disk)
+    a.history.moments[moment].known = true
+    // A folder that did not exist yet cannot be read either, and that is no problem. The top of a
+    // snapshot always exists.
+    a.history.moments[moment].partial = disk.denied > 0 && (disk.bytes(0) > 0 || a.history.root == a.zfs_top())
+    a.even_out()
+    let at = if a.history.knows(a.history.at) { a.history.at } else { a.history.shown }
+    a.show_moment(at)
+    a.recall()
+}
+
+/// The mean size of every node over all moments that are known.
+priv fn App.even_out(mut a: App) {
+    let n = a.files.disk.nodes.len()
+    let sums: Vec<u64> = Vec.filled(n, 0)
+    let count: u64 = 0
+    for i in 0..a.history.moments.len() {
+        if !a.history.knows(i) { continue }
+        count += 1
+        for k in 0..n { sums[k] += a.history.size(i, k.to_u32()) }
+    }
+    for k in 0..n { sums[k] = sums[k] / std.num.max(count, 1u64) }
+    a.files.disk.steady = move sums
+}
+
+fn App.show_moment(mut a: App, i: u64) {
+    if !a.history.knows(i) { return }
+    a.history.shown = i
+    for k in 0..a.files.disk.nodes.len() {
+        let bytes = a.history.size(i, k.to_u32())
+        a.files.disk.nodes[k].bytes = bytes
+        a.files.disk.nodes[k].logical = bytes
+    }
+    if a.files.picked is .Some(node) { if a.files.disk.bytes(node) == 0 { a.files.picked = .None } }
+    a.files.hover = .None
+    a.files.lay_out()
+}
+
+fn App.look_at(mut a: App, i: u64) {
+    if !a.history.open || i >= a.history.moments.len() || i == a.history.at { return }
+    a.history.at = i
+    a.note = ""
+    if a.history.knows(i) { a.show_moment(i) }
+}
+
+fn App.seek(mut a: App, x: f32) {
+    let n = a.history.moments.len()
+    if n == 0 { return }
+    a.look_at(std.num.min((std.num.max(x / a.files.w, 0.0) * n.to_f32()).to_u64(), n - 1))
+}
+
+fn App.step_date(mut a: App, older: bool) {
+    a.history.playing = false
+    if older { if a.history.at > 0 { a.look_at(a.history.at - 1) } } else { a.look_at(a.history.at + 1) }
+}
+
+/// Starts from the oldest when there is nothing left to play.
+fn App.play(mut a: App) {
+    if !a.history.open { return }
+    a.history.playing = !a.history.playing
+    a.history.clock = 0.0
+    if a.history.playing && a.history.live(a.history.at) { a.look_at(0) }
+}
+
+/// Skips the moments that are not read yet.
+fn App.play_on(mut a: App, dt: f32) -> bool {
+    if !a.history.playing { return false }
+    a.history.clock += dt
+    if a.history.clock < BEAT { return true }
+    a.history.clock = 0.0
+    for i in a.history.at + 1..a.history.moments.len() { if a.history.knows(i) { a.look_at(i); return true } }
+    a.history.playing = false
+    false
+}
+
+/// Where a node of the map is in the snapshot on the map. Nothing while the live folder is on it.
+fn App.then_path(a: App, node: u32) -> str {
+    if !a.history.open || a.history.live(a.history.shown) { return "" }
+    "${a.history.moments[a.history.shown].path}${a.files.disk.below(node)}"
+}
+
+/// Copies the picked file, or the folder on the map, out of the snapshot. Never over anything.
+fn App.revive(mut a: App) {
+    let node = a.files.picked ?? a.files.focus
+    let from = a.then_path(node)
+    if from == "" || a.busy || a.files.disk.bytes(node) == 0 || a.files.disk.path(node) == a.zfs_top() { return }
+    a.busy = true
+    a.note = "Restoring…"
+    a.jobs.push(.Restore { from, to: "${a.files.disk.path(node)}.from-${a.history.moments[a.history.shown].name}" })
+}
+
+/// The mountpoint of the dataset. A copy beside it would land in another dataset.
+fn App.zfs_top(a: App) -> str {
+    for s in a.zfs.sets { if s.name == a.history.set { return s.at.clone() } }
+    ""
+}
+
+/// How one thing in the folder differs between two moments.
+@derive(Copy) pub struct Shift { node: u32, then: u64, now: u64 }
+
+pub fn Shift.size(s: Shift) -> u64 { if s.then > s.now { s.then - s.now } else { s.now - s.then } }
+
+/// The moment to compare with: now, and for now itself the oldest.
+pub fn History.other(h: History) -> Option<u64> {
+    if h.moments.is_empty() { return .None }
+    if !h.live(h.shown) { return if h.knows(h.moments.len() - 1) { .Some(h.moments.len() - 1) } else { .None } }
+    for i in 0..h.shown { if h.knows(i) { return .Some(i) } }
+    .None
+}
+
+/// What changed most in the folder on the map, from the earlier moment to the later one.
+pub fn App.shifts(a: App) -> Vec<Shift> {
+    let out: Vec<Shift> = []
+    let .Some(other) = a.history.other() else { return out }
+    let (from, to) = (std.num.min(other, a.history.shown), std.num.max(other, a.history.shown))
+    let focus = a.files.focus
+    let least = std.num.max(std.num.max(a.history.size(from, focus), a.history.size(to, focus)) / 10_000, 1u64)
+    let c = a.files.disk.nodes[focus.to_u64()].first
+    while c != NONE {
+        let s = Shift { node: c, then: a.history.size(from, c), now: a.history.size(to, c) }
+        if s.size() >= least { out.push(s) }
+        c = a.files.disk.nodes[c.to_u64()].next
+    }
+    out.sort_by { (x: Shift, y: Shift) -> Ordering => y.size().cmp(x.size()) }
+    out
+}

@@ -1,0 +1,207 @@
+/// The 3D view, after Leech's: up to three plates above each other, each the inside of one
+/// cell on the plate below. A plate keeps the layout of the flat map, so the picking, the
+/// projection and the way back to the flat map share it.
+namespace babesia
+
+/// How long the plates take to rise or fold, in seconds.
+priv const RISE: f32 = 0.82
+/// How long the lights run along the path after it changed. Then the window can rest.
+priv const RUN: f32 = 4.0
+priv const TURN_MOST: f32 = 0.5
+
+pub struct Plate {
+    /// The folder that lies on the plate.
+    root: u32
+    cells: Vec<Cell>
+    /// The cell that the next plate shows from inside, and where it is.
+    branch: u32
+    anchor: ui.Rect
+}
+
+pub struct Solid {
+    open: bool = false
+    /// From 0, flat, to 1.
+    spread: f32 = 0.0
+    turn: f32 = 0.37
+    /// Where the pointer went down, and the turn at that moment.
+    drag: Option<(f32, f32)> = .None
+    dragged: bool = false
+    /// Seconds since the path last changed.
+    clock: f32 = 0.0
+}
+
+/// The five largest files below `root`. Only files with a node of their own count. Whole folders
+/// are skipped once they cannot beat the fifth.
+fn largest_files(d: Disk, root: u32, matches: bool) -> Vec<u32> {
+    let best: Vec<u32> = []
+    let open: Vec<u32> = []
+    if matches { for it in d.items { if it.matched && d.under(it.node, root) { open.push(it.node) } } } else { open.push(root) }
+    while !open.is_empty() {
+        let n = open.pop() ?? NONE
+        let bytes = d.bytes(n)
+        if bytes == 0 || best.len() == 5 && bytes <= d.bytes(best[4]) { continue }
+        if d.is_dir(n) {
+            let c = d.nodes[n.to_u64()].first
+            while c != NONE { if d.bytes(c) >= BIG_FILE { open.push(c) }; c = d.nodes[c.to_u64()].next }
+            continue
+        }
+        if best.contains(n) { continue }
+        best.push(n)
+        best.sort_by { (x: u32, y: u32) -> Ordering => d.bytes(y).cmp(d.bytes(x)) }
+        best.truncate(5)
+    }
+    best
+}
+
+/// Lays the plates again.
+pub fn Chart.restack(mut c: Chart) {
+    c.plates.clear()
+    if !c.solid { return }
+    if c.files {
+        c.traces = largest_files(c.disk, c.focus, c.matches)
+        if !c.traces.contains(c.pinned) { c.pinned = c.traces.get(0) ?? NONE }
+    }
+    let node = c.focus
+    for _ in 0..3u64 {
+        let cs = cells(c.disk, node, c.w, c.h, c.matches)
+        if cs.is_empty() { break }
+        let at = cs.len()
+        for i in 0..cs.len() {
+            if cs[i].depth != 0 || cs[i].node == REST { continue }
+            if c.pinned != NONE && c.disk.under(c.pinned, cs[i].top) { at = i; break }
+            if at == cs.len() && c.disk.opens(cs[i].node) { at = i }
+        }
+        if at == cs.len() { c.plates.push(Plate { root: node, cells: move cs, branch: NONE, anchor: ui.Rect.zero() }); break }
+        let k = cs[at]
+        c.plates.push(Plate { root: node, cells: move cs, branch: k.top, anchor: k.rect })
+        if k.node == node || !c.disk.opens(k.node) { break }
+        node = k.node
+    }
+}
+
+/// Where the path crosses a plate: the smallest cell there that holds the pinned file.
+fn Chart.crossing(c: Chart, p: Plate) -> Option<Cell> {
+    let found: Option<Cell> = .None
+    for k in p.cells {
+        if k.node == REST { continue }
+        if if c.pinned != NONE && c.disk.under(c.pinned, p.root) && c.pinned != p.root { c.disk.under(c.pinned, k.top) } else { k.top == p.branch } { found = .Some(k) }
+    }
+    found
+}
+
+/// A tilted plate on the map: the box it fills before the tilt, the tilt, and the height of a step.
+@derive(Copy) pub struct Plane { at: ui.Rect, skew: f32, slope: f32, step: f32 }
+
+pub fn Solid.ease(s: Solid) -> f32 { s.spread * s.spread * (3.0 - 2.0 * s.spread) }
+
+
+/// How large a plate is once it lies tilted.
+pub fn plate_size(c: Chart) -> (f32, f32) { ((c.w - gutter(c)) * 0.81, (c.h - 34.0) / c.plates.len().to_f32() * 0.49) }
+
+/// The room for the names of the plates.
+priv fn gutter(c: Chart) -> f32 { if c.w > 720.0 { 125.0 } else { 82.0 } }
+
+pub fn App.plane(a: App, i: u64) -> Plane {
+    let c: view Chart = if a.tab == .Files { a.files } else { a.pools }
+    let k = a.solid.ease()
+    let slot = (c.h - 34.0) / c.plates.len().to_f32()
+    let (w, h) = plate_size(c)
+    let x = gutter(c) + (c.w - gutter(c) - w) * 0.5
+    let y = c.h - 16.0 - slot * (i.to_f32() + 0.5) - h * 0.5
+    let flat = c.rect()
+    for j in 0..i { flat = carry(c.plates[j].anchor, c.rect(), flat) }
+    // The tilt follows from the size of the box on its way. Turning by an angle instead would swing
+    // a tall map out of the window halfway.
+    let at = between(flat, ui.Rect.new(x, y, w, h), k)
+    Plane { at, skew: k * a.solid.turn * w * 0.43 / at.h, slope: k * a.solid.turn * h * 1.48 / at.w, step: k * std.num.min(5.0, slot * 0.03) }
+}
+
+/// How high the face of a cell is above its plate. A cell stands on the frame around it.
+pub fn Plane.height(m: Plane, k: Cell) -> f32 { m.step * (k.depth.to_f32() + if k.group { 1.0 } else { 2.5 }) }
+
+/// The centre of a cell's face in points of the map.
+pub fn Plane.point(m: Plane, k: Cell, full: ui.Rect) -> (f32, f32) { m.place(k.rect.x + k.rect.w * 0.5, k.rect.y + k.rect.h * 0.5, m.height(k), full) }
+
+/// From the layout of the plate to points of the map.
+pub fn Plane.place(m: Plane, x: f32, y: f32, height: f32, full: ui.Rect) -> (f32, f32) {
+    let dx = (x / full.w - 0.5) * m.at.w
+    let dy = (y / full.h - 0.5) * m.at.h
+    (m.at.x + m.at.w * 0.5 + dx + dy * m.skew, m.at.y + m.at.h * 0.5 + dy - dx * m.slope - height)
+}
+
+/// The other way: from the map to the layout of the plate, at a height above it.
+pub fn Plane.local(m: Plane, x: f32, y: f32, height: f32, full: ui.Rect) -> (f32, f32) {
+    let dx = x - m.at.x - m.at.w * 0.5
+    let dy = y - m.at.y - m.at.h * 0.5 + height
+    let det = 1.0 + m.skew * m.slope
+    ((0.5 + (dx - m.skew * dy) / det / m.at.w) * full.w, (0.5 + (dy + m.slope * dx) / det / m.at.h) * full.h)
+}
+
+/// The front cell of a plate under a point.
+fn Plate.hit(p: Plate, m: Plane, x: f32, y: f32, full: ui.Rect) -> Option<u64> {
+    let found: Option<u64> = .None
+    let depth: u8 = 0
+    for j in 0..p.cells.len() {
+        let k = p.cells[j]
+        let (u, v) = m.local(x, y, m.height(k), full)
+        // A deeper cell stands higher and hides what is behind it.
+        if k.depth >= depth && u >= k.rect.x && u < k.rect.x + k.rect.w && v >= k.rect.y && v < k.rect.y + k.rect.h { found = .Some(j); depth = k.depth }
+    }
+    found
+}
+
+/// The cell that a click at a point is about.
+pub fn App.solid_hit(a: App, x: f32, y: f32) -> Option<Cell> { if a.tab == .Files { a.solid_in(a.files, x, y) } else { a.solid_in(a.pools, x, y) } }
+
+fn App.solid_in(a: App, c: Chart, x: f32, y: f32) -> Option<Cell> {
+    let i = c.plates.len()
+    while i > 0 {
+        i -= 1
+        let .Some(j) = c.plates[i].hit(a.plane(i), x, y, c.rect()) else { continue }
+        let t = if a.tab == .Pools { j } else { aimed(c.disk, c.plates[i].cells, j) ?? j }
+        let k = c.plates[i].cells[t]
+        return if k.node == REST { .None } else { .Some(k) }
+    }
+    .None
+}
+
+fn App.hover_solid(mut a: App, x: f32, y: f32) {
+    let over: Option<u32> = .None
+    if a.solid.drag is .Some(from) && ((x - from.0).abs() > 4.0 || a.solid.dragged) {
+        a.solid.dragged = true
+        a.solid.turn = std.num.clamp(from.1 + (x - from.0) * 0.003, -TURN_MOST, TURN_MOST)
+    } else if a.solid_hit(x, y) is .Some(k) { over = .Some(k.top) }
+    if a.tab == .Files { a.files.hover = over } else { a.pools.hover = over }
+}
+
+fn App.unfold(mut a: App, on: bool) {
+    if on == a.solid.open { return }
+    a.solid.open = on
+    a.solid.drag = .None
+    a.solid.clock = 0.0
+    a.armed = false
+    a.files.hover = .None
+    a.pools.hover = .None
+    if !on || a.files.solid { return }
+    a.files.solid = true
+    a.pools.solid = true
+    a.files.restack()
+    a.pools.restack()
+}
+
+fn App.step_solid(mut a: App, dt: f32) -> bool {
+    let goal: f32 = if a.solid.open { 1.0 } else { 0.0 }
+    if a.solid.spread != goal {
+        a.solid.spread = std.num.clamp(a.solid.spread + (if a.solid.open { dt } else { -dt }) / RISE, 0.0, 1.0)
+        if a.solid.spread == 0.0 {
+            a.files.solid = false
+            a.pools.solid = false
+            a.files.restack()
+            a.pools.restack()
+        }
+        return true
+    }
+    if !a.solid.open || a.solid.clock >= RUN { return false }
+    a.solid.clock += dt
+    true
+}
