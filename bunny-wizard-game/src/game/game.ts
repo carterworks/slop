@@ -107,6 +107,8 @@ export class Game {
   events: GameEvent[] = [];
   prompt: Prompt | null = null;
   ascent = 0;
+  /** Seconds since the glider opened. */
+  private aloft = 0;
 
   day = 1;
   hour = WAKE_HOUR;
@@ -615,6 +617,7 @@ export class Game {
   }
 
   private unfurl(): boolean {
+    this.aloft = 0;
     const { pos, vel } = this;
     if (pos.y - this.floorAt(pos.x, pos.z, pos.y) < 1.6) return false;
     this.mode = 'glide';
@@ -632,6 +635,7 @@ export class Game {
 
   private glideStep(dt: number, input: Input) {
     const { pos, vel } = this;
+    this.aloft += dt;
     this.yaw += -input.x * 1.25 * dt;
     const heading = Math.atan2(-vel.x, -vel.z);
     const turn = wrapAngle(this.yaw - heading);
@@ -662,7 +666,8 @@ export class Game {
       this.events.push({ kind: 'bonk' });
       return;
     }
-    if (input.jump) {
+    // Many people press jump twice to be sure. The second press must not fold the glider again.
+    if (input.jump && this.aloft > 0.8) {
       this.mode = 'walk';
       this.grounded = false;
       this.launchedAt = null;

@@ -88,6 +88,15 @@ describe('gliding', () => {
     expect(flatDist(start, g.pos)).toBeGreaterThan(80);
   });
 
+  test('a nervous second press does not fold the glider, and a later one does', () => {
+    launch();
+    tap({ jump: true });
+    expect(g.mode).toBe('glide');
+    run(1);
+    tap({ jump: true });
+    expect(g.mode).toBe('walk');
+  });
+
   test('a better glider and a taller tower go farther', () => {
     const fly = () => {
       const from = { x: 0, z: 0 };
