@@ -1,5 +1,5 @@
 {
-  description = "Babesia, a storage analyzer and ZFS manager with candy tiles, written in Blood";
+  description = "Babesia, a storage analyzer and ZFS manager drawn in blue dots, written in Blood";
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
 
