@@ -679,14 +679,15 @@ export class Game {
     }
   }
 
-  /** The one flight that goes up. */
+  /** The one flight that goes up: straight at the moon, which hangs in the north. */
   private ascendStep(dt: number) {
     this.ascent += dt;
     const k = smooth(1.2, 9, this.ascent);
     this.speed = mix(this.speed, 15 + k * 22, ease(0.8, dt));
     this.path = mix(-0.14, 0.62, k);
+    this.pitch += (this.path * 0.85 - this.pitch) * ease(0.8, dt);
     this.bank = mix(this.bank, Math.sin(this.ascent * 0.4) * 0.16, ease(2, dt));
-    this.yaw += wrapAngle(0.4 - this.yaw) * ease(0.5, dt);
+    this.yaw += wrapAngle(-0.405 - this.yaw) * ease(0.5, dt);
     const f = ahead(this.yaw);
     this.vel = v3(f.x * Math.cos(this.path) * this.speed, Math.sin(this.path) * this.speed, f.z * Math.cos(this.path) * this.speed);
     this.pos.x += this.vel.x * dt;
