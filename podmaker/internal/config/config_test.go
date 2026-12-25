@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func clearEnv(t *testing.T) {
@@ -12,7 +13,7 @@ func clearEnv(t *testing.T) {
 	for _, key := range []string{
 		"PORT", "DATA_DIR", "PUBLIC_BASE_URL", "FEED_TOKEN",
 		"PODCAST_TITLE", "PODCAST_DESCRIPTION", "PODCAST_AUTHOR",
-		"PODCAST_EMAIL", "PODCAST_LANGUAGE", "PODCAST_CATEGORY", "YTDLP_PATH",
+		"PODCAST_EMAIL", "PODCAST_LANGUAGE", "PODCAST_CATEGORY", "YTDLP_PATH", "CHANNEL_POLL_INTERVAL",
 	} {
 		t.Setenv(key, "")
 	}
@@ -97,5 +98,16 @@ func TestInvalidTokenAndBaseURL(t *testing.T) {
 	t.Setenv("PUBLIC_BASE_URL", "https://example.com/?a=1")
 	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "query") {
 		t.Fatalf("expected query error, got %v", err)
+	}
+}
+
+func TestLoadPollInterval(t *testing.T) {
+	t.Setenv("DATA_DIR", t.TempDir())
+	for value, want := range map[string]time.Duration{"": time.Hour, "15m": 15 * time.Minute, "14m": 0, "soon": 0} {
+		t.Setenv("CHANNEL_POLL_INTERVAL", value)
+		cfg, err := Load()
+		if (err != nil) != (want == 0) || cfg.PollInterval != want {
+			t.Errorf("CHANNEL_POLL_INTERVAL=%q: got %v, %v", value, cfg.PollInterval, err)
+		}
 	}
 }

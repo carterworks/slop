@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/carterworks/podmaker/internal/channel"
 	"github.com/carterworks/podmaker/internal/download"
 	"github.com/carterworks/podmaker/internal/store"
 )
@@ -44,13 +45,14 @@ func newTestServer(t *testing.T) (*Server, *store.Store, store.Feed) {
 	}
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	worker := download.New(st, "/nonexistent/yt-dlp", logger)
+	youtube := channel.NewClient("test")
 	s, err := New(Config{
 		Author:        "Carter",
 		Email:         "carter@example.com",
 		Language:      "en-us",
 		Category:      "Technology",
 		PublicBaseURL: "https://pod.example.com",
-	}, st, worker, logger)
+	}, st, worker, youtube, channel.NewPoller(st, youtube, func(string) {}, time.Hour, logger), logger)
 	if err != nil {
 		t.Fatal(err)
 	}

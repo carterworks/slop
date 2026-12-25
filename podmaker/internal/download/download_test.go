@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/carterworks/podmaker/internal/store"
 )
@@ -628,4 +629,41 @@ func writeFailingYTDLP(t *testing.T) string {
 		t.Fatal(err)
 	}
 	return path
+}
+
+func TestUnfinishedStreamsWait(t *testing.T) {
+	tests := []struct {
+		name      string
+		script    string
+		published time.Time
+		want      store.Status
+	}{
+		{"premiere", "echo 'ERROR: [youtube] x: Premieres in 5 hours' >&2; exit 1", time.Now(), store.StatusWaiting},
+		{"live now", `echo '{"id":"x","title":"Live","live_status":"is_live"}'`, time.Now(), store.StatusWaiting},
+		{"never finishes", `echo '{"id":"x","title":"Live","live_status":"is_live"}'`, time.Now().Add(-8 * 24 * time.Hour), store.StatusFailed},
+		{"unavailable", "echo 'ERROR: Video unavailable' >&2; exit 1", time.Now(), store.StatusFailed},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			st, err := store.Open(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ytdlp := filepath.Join(dir, "yt-dlp")
+			if err := os.WriteFile(ytdlp, []byte("#!/bin/sh\n"+tt.script+"\n"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := st.Add(store.Episode{ID: "ep", SourceURL: "https://www.youtube.com/watch?v=dQw4w9WgXcQ", Published: tt.published}); err != nil {
+				t.Fatal(err)
+			}
+			New(st, ytdlp, slog.New(slog.NewTextHandler(io.Discard, nil))).Process(context.Background(), "ep")
+			if ep, _ := st.Get("ep"); ep.Status != tt.want {
+				t.Fatalf("status %q (%s), want %q", ep.Status, ep.Error, tt.want)
+			}
+			if ids, err := st.RequeueInterrupted(); err != nil || (len(ids) == 1) != (tt.want == store.StatusWaiting) {
+				t.Fatalf("requeued %v, %v", ids, err)
+			}
+		})
+	}
 }

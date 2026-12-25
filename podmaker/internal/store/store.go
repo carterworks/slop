@@ -23,6 +23,8 @@ const (
 	StatusWorking Status = "working"
 	StatusReady   Status = "ready"
 	StatusFailed  Status = "failed"
+	// StatusWaiting marks a premiere or live stream that has no finished video yet.
+	StatusWaiting Status = "waiting"
 )
 
 // ErrNotFound is returned when an episode ID does not exist.
@@ -77,8 +79,10 @@ type Store struct {
 	dir          string
 	episodesPath string
 	feedsPath    string
+	channelsPath string
 	episodes     map[string]Episode
 	feeds        map[string]Feed
+	channels     map[string]Channel
 }
 
 func Open(dir string) (*Store, error) {
@@ -92,14 +96,19 @@ func Open(dir string) (*Store, error) {
 		dir:          dir,
 		episodesPath: filepath.Join(dir, "episodes.json"),
 		feedsPath:    filepath.Join(dir, "feeds.json"),
+		channelsPath: filepath.Join(dir, "channels.json"),
 		episodes:     make(map[string]Episode),
 		feeds:        make(map[string]Feed),
+		channels:     make(map[string]Channel),
 	}
 
 	if err := s.loadEpisodes(); err != nil {
 		return nil, err
 	}
 	if err := s.loadFeeds(); err != nil {
+		return nil, err
+	}
+	if err := s.loadChannels(); err != nil {
 		return nil, err
 	}
 	return s, nil
@@ -406,8 +415,8 @@ func (s *Store) defaultFeedLocked() (Feed, bool) {
 	return feeds[0], true
 }
 
-// RequeueInterrupted marks jobs left mid-flight by a previous process as
-// queued again and returns every episode that now needs processing.
+// RequeueInterrupted marks jobs left mid-flight or waiting by a previous
+// process as queued again and returns every episode that now needs processing.
 func (s *Store) RequeueInterrupted() ([]string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -416,7 +425,7 @@ func (s *Store) RequeueInterrupted() ([]string, error) {
 	var ids []string
 	changed := false
 	for id, ep := range next {
-		if ep.Status == StatusWorking {
+		if ep.Status == StatusWorking || ep.Status == StatusWaiting {
 			ep.Status = StatusQueued
 			ep.Error = ""
 			next[id] = ep

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/carterworks/podmaker/internal/buildinfo"
+	"github.com/carterworks/podmaker/internal/channel"
 	"github.com/carterworks/podmaker/internal/config"
 	"github.com/carterworks/podmaker/internal/download"
 	"github.com/carterworks/podmaker/internal/server"
@@ -62,6 +63,9 @@ func run(logger *slog.Logger) error {
 		logger.Info("using yt-dlp", "path", path)
 	}
 
+	youtube := channel.NewClient(buildinfo.VersionString())
+	poller := channel.NewPoller(st, youtube, worker.Enqueue, cfg.PollInterval, logger)
+
 	srv, err := server.New(server.Config{
 		Author:        cfg.Author,
 		Email:         cfg.Email,
@@ -71,7 +75,7 @@ func run(logger *slog.Logger) error {
 		Version:       buildinfo.VersionString(),
 		Commit:        buildinfo.Commit,
 		BuildDate:     buildinfo.BuildDate,
-	}, st, worker, logger)
+	}, st, worker, youtube, poller, logger)
 	if err != nil {
 		return err
 	}
@@ -90,6 +94,8 @@ func run(logger *slog.Logger) error {
 	if len(queued) > 0 {
 		logger.Info("requeued unfinished episodes", "count", len(queued))
 	}
+
+	poller.Start(ctx)
 
 	httpServer := &http.Server{
 		Addr:              ":" + cfg.Port,

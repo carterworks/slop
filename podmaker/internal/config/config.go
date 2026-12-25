@@ -12,7 +12,11 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 )
+
+// minPollInterval matches how long YouTube marks its channel feeds as fresh.
+const minPollInterval = 15 * time.Minute
 
 type Config struct {
 	Port          string
@@ -26,6 +30,7 @@ type Config struct {
 	Language      string
 	Category      string
 	YTDLP         string
+	PollInterval  time.Duration
 }
 
 func Load() (Config, error) {
@@ -61,6 +66,11 @@ func Load() (Config, error) {
 		return Config{}, errors.New("PORT must be a number between 1 and 65535")
 	}
 
+	pollInterval, err := time.ParseDuration(env("CHANNEL_POLL_INTERVAL", "1h"))
+	if err != nil || pollInterval < minPollInterval {
+		return Config{}, errors.New("CHANNEL_POLL_INTERVAL must be a duration of at least 15m, such as 1h or 90m")
+	}
+
 	return Config{
 		Port:          port,
 		DataDir:       dir,
@@ -73,6 +83,7 @@ func Load() (Config, error) {
 		Language:      env("PODCAST_LANGUAGE", "en-us"),
 		Category:      env("PODCAST_CATEGORY", "Technology"),
 		YTDLP:         env("YTDLP_PATH", "yt-dlp"),
+		PollInterval:  pollInterval,
 	}, nil
 }
 

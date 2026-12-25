@@ -10,6 +10,8 @@ custom feed.
 
 - **Multiple private feeds.** Each feed has its own URL, title, description,
   artwork, and episode list. Start with one, add more whenever you want.
+- **Channel subscriptions.** Subscribe a feed to a YouTube channel and its new
+  videos become episodes on their own.
 - **Ready-made artwork.** Every feed gets a bundled 1400 × 1400 default cover,
   and you can replace it with your own upload at any time.
 - **Private by link.** Feeds and audio live behind unguessable token paths.
@@ -98,6 +100,7 @@ is pure Go.
 | `PODCAST_LANGUAGE` | `en-us` | RSS language code for the initial and new feeds. |
 | `PODCAST_CATEGORY` | `Technology` | Apple Podcasts category for the initial and new feeds. |
 | `YTDLP_PATH` | `yt-dlp` | Path to the yt-dlp binary. |
+| `CHANNEL_POLL_INTERVAL` | `1h` | Shortest time between checks of a subscribed channel, such as `90m`. At least `15m`. |
 
 ### Health checks
 
@@ -133,17 +136,47 @@ Each feed is independent: switching feeds changes the feed card, the add-video
 target, and the episode library below. Most podcast apps require an HTTPS feed.
 Put PodMaker behind Caddy, nginx, or another reverse proxy with a certificate.
 
+### Subscribing to channels
+
+Paste a channel link (`/@handle`, `/channel/…`, `/c/…`, or `/user/…`) and choose
+**Subscribe to channel**. A video link offers the same button next to **Add to
+feed**, and subscribes to the channel that posted it. Subscriptions belong to the
+selected feed and appear in a grid above its episodes.
+
+- Only videos published after you subscribe are added. Add older ones by link.
+- Shorts are skipped.
+- Premieres and live streams wait as **Upcoming**. PodMaker tries them again every
+  hour and gives up a week after they were published or added.
+- Unsubscribing keeps the episodes you already have.
+
+PodMaker finds the RSS feed through the link on the channel's page, then polls only
+that feed:
+
+- Each channel is requested once per check, even when several feeds follow it.
+  Requests run one at a time, a few seconds apart, with some random delay added to
+  each interval.
+- A channel is never checked before the response's `Cache-Control` or `Expires`
+  lifetime ends. `ETag` and `Last-Modified` are sent back when the server provides
+  them; YouTube currently doesn't.
+- Failed checks back off, up to a day. A 403, a 429, or any `Retry-After` pauses
+  every channel.
+- Check times are saved, so restarting doesn't trigger a round of requests.
+
+YouTube's `robots.txt` disallows `/feeds/videos.xml` for crawlers, although its
+channel pages advertise that address as their RSS feed. PodMaker requests it only
+for channels you subscribe to.
+
 ### Sharing from an iOS share sheet
 
 PodMaker accepts two optional query parameters:
 
-- `url` — the video URL to stage in the add form.
+- `url` — the video or channel URL to stage in the add form.
 - `feed` — the title (or id) of the feed to select. Matching is
   case-insensitive; if nothing matches, PodMaker keeps your current feed and
   says so.
 
 Both parameters only prefill the page. Nothing is added until you tap **Add
-episode**, so a shared link can't queue downloads by itself. After staging,
+to feed**, so a shared link can't queue downloads by itself. After staging,
 PodMaker removes the parameters from the address bar.
 
 The iOS share sheet can't target a web page directly, so use a Shortcut:
@@ -155,7 +188,7 @@ The iOS share sheet can't target a web page directly, so use a Shortcut:
    encoded text, then add **Open URLs** with that text.
 
 Running the shortcut from YouTube's share sheet opens PodMaker with the video
-ready; tap **Add episode**.
+ready; tap **Add to feed**.
 
 ## How it works
 
@@ -216,10 +249,12 @@ Data layout:
 ```text
 data/
 ├── feeds.json                 # feed titles, descriptions, URLs, artwork
+├── channels.json              # channel subscriptions and polling state
 ├── episodes.json              # episode metadata and feed assignments
 ├── feed-token                 # seed token for the original default feed
 ├── images/
 │   ├── <episode-id>.jpg       # episode cover from YouTube
+│   ├── channel-<id>.jpg       # channel avatar
 │   └── feed-<feed-id>-<id>.jpg|png
 ├── media/
 │   ├── <episode-id>.mp3
@@ -244,8 +279,9 @@ transcripts, and chapters. Treat every feed URL like a password: do not submit
 it to public directories or hosted validators, because those services receive
 the token.
 
-Only single-video URLs are accepted for YouTube; playlists, channels, and URLs
-with embedded credentials are rejected. Artwork uploads are limited to JPEG/PNG
+Episodes accept only single-video URLs for YouTube, and subscriptions accept only
+YouTube channel and video URLs; playlists and URLs with embedded credentials are
+rejected. Artwork uploads are limited to JPEG/PNG
 files up to 5 MB. yt-dlp and ffmpeg run as child processes without a shell. The
 container runs as a non-root user.
 
@@ -262,7 +298,8 @@ CGO_ENABLED=0 go build -o /tmp/podmaker ./cmd/podmaker
 
 Tests cover the multi-feed store and migration, feed generation, artwork
 uploads, URL normalization, transcript/chapter extraction and conversion, the
-download pipeline (using a fake yt-dlp), token-scoped media serving, and the
+download pipeline (using a fake yt-dlp), channel discovery and polling (using a
+fake YouTube), token-scoped media serving, and the
 HTTP API. The audio download path was previously verified against a real yt-dlp
 download of a short YouTube video, including inside the Docker image; transcript
 and chapter handling is covered with fake yt-dlp fixtures.

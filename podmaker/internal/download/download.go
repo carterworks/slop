@@ -24,7 +24,18 @@ import (
 	"github.com/carterworks/podmaker/internal/store"
 )
 
-const defaultJobTimeout = 2 * time.Hour
+const (
+	defaultJobTimeout = 2 * time.Hour
+	waitingRetryDelay = time.Hour
+	maxWaitingTime    = 7 * 24 * time.Hour
+)
+
+// errNotFinished means the video is a premiere or live stream still to come
+// or still running.
+var errNotFinished = errors.New("the premiere or live stream hasn't finished")
+
+// yt-dlp exits with YouTube's own wording for videos that have not started.
+var upcomingPattern = regexp.MustCompile(`(?i)live event will begin|premieres in|premiere will begin`)
 
 type Metadata struct {
 	ID                string                      `json:"id"`
@@ -33,6 +44,7 @@ type Metadata struct {
 	Uploader          string                      `json:"uploader"`
 	Channel           string                      `json:"channel"`
 	Duration          float64                     `json:"duration"`
+	LiveStatus        string                      `json:"live_status"`
 	WebpageURL        string                      `json:"webpage_url"`
 	Thumbnail         string                      `json:"thumbnail"`
 	Chapters          []MetadataChapter           `json:"chapters"`
@@ -142,6 +154,10 @@ func (w *Worker) Process(ctx context.Context, id string) {
 	if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, store.ErrNotFound) {
 		return
 	}
+	if errors.Is(err, errNotFinished) && time.Since(ep.Published) < maxWaitingTime {
+		w.waitForVideo(id)
+		return
+	}
 	if errors.Is(err, context.DeadlineExceeded) {
 		err = errors.New("download timed out")
 	}
@@ -153,6 +169,19 @@ func (w *Worker) Process(ctx context.Context, id string) {
 	}); updateErr != nil && !errors.Is(updateErr, store.ErrNotFound) {
 		w.logger.Error("mark episode failed", "id", id, "error", updateErr)
 	}
+}
+
+func (w *Worker) waitForVideo(id string) {
+	if _, err := w.store.Update(id, func(ep *store.Episode) {
+		ep.Status = store.StatusWaiting
+	}); err != nil {
+		if !errors.Is(err, store.ErrNotFound) {
+			w.logger.Error("mark episode waiting", "id", id, "error", err)
+		}
+		return
+	}
+	w.logger.Info("video not finished; will retry", "id", id, "delay", waitingRetryDelay)
+	time.AfterFunc(waitingRetryDelay, func() { w.Enqueue(id) })
 }
 
 func (w *Worker) run(ctx context.Context, id string) error {
@@ -297,9 +326,16 @@ func (w *Worker) fetchMetadata(ctx context.Context, sourceURL string) (Metadata,
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
 	if err != nil {
+		if upcomingPattern.MatchString(stderr.String()) {
+			return Metadata{}, errNotFinished
+		}
 		return Metadata{}, fmt.Errorf("fetch metadata: %w%s", err, suffix(stderr.String()))
 	}
-	return parseMetadata(out)
+	meta, err := parseMetadata(out)
+	if err == nil && (meta.LiveStatus == "is_live" || meta.LiveStatus == "is_upcoming") {
+		return Metadata{}, errNotFinished
+	}
+	return meta, err
 }
 
 func (w *Worker) fetchAudio(ctx context.Context, sourceURL, id, tmpDir string) error {
@@ -803,28 +839,28 @@ func CanonicalURL(raw string) (string, error) {
 	switch host {
 	case "youtu.be", "www.youtu.be":
 		id := strings.Trim(u.Path, "/")
-		if isYouTubeID(id) {
-			return youtubeWatchURL(id), nil
+		if IsYouTubeID(id) {
+			return YouTubeWatchURL(id), nil
 		}
 		return "", errors.New("not a single YouTube video URL")
 	case "youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com":
-		if id := u.Query().Get("v"); isYouTubeID(id) {
-			return youtubeWatchURL(id), nil
+		if id := u.Query().Get("v"); IsYouTubeID(id) {
+			return YouTubeWatchURL(id), nil
 		}
 		parts := strings.Split(strings.Trim(u.Path, "/"), "/")
-		if len(parts) == 2 && (parts[0] == "shorts" || parts[0] == "live" || parts[0] == "embed") && isYouTubeID(parts[1]) {
-			return youtubeWatchURL(parts[1]), nil
+		if len(parts) == 2 && (parts[0] == "shorts" || parts[0] == "live" || parts[0] == "embed") && IsYouTubeID(parts[1]) {
+			return YouTubeWatchURL(parts[1]), nil
 		}
 		return "", errors.New("not a single YouTube video URL")
 	}
 	return u.String(), nil
 }
 
-func youtubeWatchURL(id string) string {
+func YouTubeWatchURL(id string) string {
 	return "https://www.youtube.com/watch?v=" + id
 }
 
-func isYouTubeID(s string) bool {
+func IsYouTubeID(s string) bool {
 	if len(s) != 11 {
 		return false
 	}

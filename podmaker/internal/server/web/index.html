@@ -51,23 +51,26 @@
       <div class="hero__copy">
         <p class="eyebrow"><span class="eyebrow__dot" aria-hidden="true"></span>Your own podcast station</p>
         <h1 id="hero-title">Your YouTube,<br>as a <em>podcast.</em></h1>
-        <p class="lede">Paste a video link. PodMaker pulls the audio, turns it into a tidy MP3, and adds it to the feed you choose.</p>
+        <p class="lede">Paste a video link to add its audio to your feed, or a channel link to get every new video automatically.</p>
 
         <form id="add-form" class="add-form">
-          <label class="sr-only" for="video-url">YouTube video URL</label>
+          <label class="sr-only" for="video-url">YouTube video or channel URL</label>
           <div class="input-wrap">
             <svg class="input-wrap__icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
               <path d="M8.2 11.8a3.2 3.2 0 0 0 4.5 0l2.6-2.6a3.2 3.2 0 0 0-4.5-4.5L9.5 5.9"/>
               <path d="M11.8 8.2a3.2 3.2 0 0 0-4.5 0l-2.6 2.6a3.2 3.2 0 0 0 4.5 4.5l1.3-1.2"/>
             </svg>
             <input id="video-url" name="url" type="text" inputmode="url" autocomplete="off" spellcheck="false"
-              placeholder="https://youtube.com/watch?v=…" aria-describedby="add-hint">
+              placeholder="Paste a video or channel link" aria-describedby="add-hint">
           </div>
           <button id="add-button" class="btn-primary" type="submit">
-            <span id="add-button-label">Add episode</span>
+            <span id="add-button-label">Add to feed</span>
             <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
               <path d="M8 3v10M3 8h10"/>
             </svg>
+          </button>
+          <button id="subscribe-button" class="btn-primary" type="submit" hidden>
+            <span id="subscribe-button-label">Subscribe to channel</span>
           </button>
         </form>
         <p id="add-hint" class="form-hint">
@@ -126,6 +129,17 @@
       </aside>
     </section>
 
+    <section id="channels" class="channels" aria-labelledby="channels-heading" hidden>
+      <div class="library__header">
+        <div>
+          <p class="eyebrow">Subscriptions</p>
+          <h2 id="channels-heading">Channels <span id="channel-count" class="count">0</span></h2>
+        </div>
+        <p class="library__meta">New videos are added automatically. Shorts are skipped.</p>
+      </div>
+      <ul id="channel-list" class="channel-grid" role="list"></ul>
+    </section>
+
     <section id="library" class="library" aria-labelledby="library-heading">
       <div class="library__header">
         <div>
@@ -169,6 +183,24 @@
       <span class="feed-tab__title"></span>
       <span class="feed-tab__count"></span>
     </button>
+  </template>
+
+  <template id="channel-template">
+    <li class="channel">
+      <div class="channel__art" aria-hidden="true">
+        <span class="channel__initial"></span>
+        <img class="channel__image" alt="" decoding="async">
+      </div>
+      <div class="channel__body">
+        <h3 class="channel__title"><a class="channel__link" target="_blank" rel="noopener noreferrer"></a></h3>
+        <p class="channel__meta"></p>
+      </div>
+      <button class="btn-delete" type="button">
+        <svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
+          <path d="m5 5 8 8M13 5l-8 8"/>
+        </svg>
+      </button>
+    </li>
   </template>
 
   <template id="episode-template">

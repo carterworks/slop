@@ -6,6 +6,12 @@
     input: document.getElementById("video-url"),
     addButton: document.getElementById("add-button"),
     addLabel: document.getElementById("add-button-label"),
+    subscribeButton: document.getElementById("subscribe-button"),
+    subscribeLabel: document.getElementById("subscribe-button-label"),
+    channels: document.getElementById("channels"),
+    channelList: document.getElementById("channel-list"),
+    channelCount: document.getElementById("channel-count"),
+    channelTemplate: document.getElementById("channel-template"),
     addTarget: document.getElementById("add-target"),
     feedTabs: document.getElementById("feed-tabs"),
     feedTabTemplate: document.getElementById("feed-tab-template"),
@@ -48,13 +54,17 @@
     working: "Processing",
     ready: "Ready",
     failed: "Failed",
+    waiting: "Upcoming",
   };
 
   const defaultArtworkHint = "JPG or PNG up to 5 MB. Square, 1400 × 1400 works best.";
   const dateThisYear = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
   const dateWithYear = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" });
 
-  let state = { feeds: [], episodes: [] };
+  const youtubeHosts = new Set(["youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com"]);
+  const relativeTime = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
+
+  let state = { feeds: [], episodes: [], channels: [] };
   let activeFeedID = readActiveFeed();
   let pendingShare = readShareParams();
   let pollTimer = null;
@@ -109,6 +119,28 @@
     }
   }
 
+  function linkKind(value) {
+    let url;
+    try {
+      url = new URL(value.trim());
+    } catch {
+      return "other";
+    }
+    const host = url.hostname.toLowerCase();
+    if (host === "youtu.be" || host === "www.youtu.be") return "video";
+    if (!youtubeHosts.has(host)) return "other";
+    if (url.searchParams.has("v") || /^\/(shorts|live|embed)\/./.test(url.pathname)) return "video";
+    if (/^\/(@|(channel|c|user)\/)./.test(url.pathname)) return "channel";
+    return "other";
+  }
+
+  function renderAddActions() {
+    const kind = linkKind(ui.input.value);
+    ui.addButton.hidden = kind === "channel";
+    ui.subscribeButton.hidden = kind === "other";
+    ui.subscribeButton.classList.toggle("btn-primary--quiet", kind === "video");
+  }
+
   function applyShareParams() {
     if (!pendingShare) return;
     const share = pendingShare;
@@ -124,6 +156,7 @@
         return;
       }
       ui.input.value = share.url;
+      renderAddActions();
     }
 
     if (share.feedName && !feed) {
@@ -132,7 +165,7 @@
     }
     if (share.url) {
       const target = activeFeed();
-      toast(target ? `Ready to add to ${target.title}. Press Add episode.` : "Link ready. Create a feed first.");
+      toast(target ? `Link ready for ${target.title}.` : "Link ready. Create a feed first.");
     }
   }
 
@@ -171,6 +204,7 @@
       state = {
         feeds: Array.isArray(data.feeds) ? data.feeds : [],
         episodes: Array.isArray(data.episodes) ? data.episodes : [],
+        channels: Array.isArray(data.channels) ? data.channels : [],
       };
       ensureActiveFeed();
       render();
@@ -205,6 +239,7 @@
     ensureActiveFeed();
     renderFeedTabs();
     renderFeedCard();
+    renderChannels();
     renderLibrary();
   }
 
@@ -278,6 +313,84 @@
     applyImage(ui.feedArt, ui.feedArtImage, feed.imageUrl);
   }
 
+  function renderChannels() {
+    const channels = state.channels.filter((channel) => channel.feedId === activeFeedID);
+    ui.channels.hidden = channels.length === 0;
+    ui.channelCount.textContent = String(channels.length);
+
+    const existing = new Map(
+      Array.from(ui.channelList.children).map((node) => [node.dataset.key, node])
+    );
+    channels.forEach((channel, index) => {
+      const key = `${channel.feedId}/${channel.id}`;
+      const node = existing.get(key) || createChannel(channel, key);
+      existing.delete(key);
+      updateChannel(node, channel);
+      // Moving a node drops keyboard focus, so leave it alone when it's in place.
+      if (ui.channelList.children[index] !== node) {
+        ui.channelList.insertBefore(node, ui.channelList.children[index] || null);
+      }
+    });
+    for (const node of existing.values()) node.remove();
+  }
+
+  function createChannel(channel, key) {
+    const node = ui.channelTemplate.content.firstElementChild.cloneNode(true);
+    node.dataset.key = key;
+    node.querySelector(".btn-delete").addEventListener("click", () => unsubscribe(channel));
+    node.querySelector(".channel__image").addEventListener("error", (event) => {
+      node.dataset.imageFailed = event.currentTarget.src;
+      node.classList.remove("has-image");
+    });
+    return node;
+  }
+
+  function updateChannel(node, channel) {
+    const link = node.querySelector(".channel__link");
+    link.textContent = channel.title;
+    link.href = channel.url;
+    node.querySelector(".channel__initial").textContent = Array.from(channel.title)[0] || "";
+    applyImage(node, node.querySelector(".channel__image"), channel.imageUrl);
+
+    const meta = node.querySelector(".channel__meta");
+    meta.textContent = channel.error
+      ? `${channel.error}. Next try ${formatRelative(channel.nextCheck)}.`
+      : channel.lastChecked
+        ? `Checked ${formatRelative(channel.lastChecked)}`
+        : "Waiting for first check";
+    node.classList.toggle("has-error", Boolean(channel.error));
+
+    const label = `Unsubscribe from ${channel.title}`;
+    const button = node.querySelector(".btn-delete");
+    button.setAttribute("aria-label", label);
+    button.title = label;
+  }
+
+  function formatRelative(value) {
+    const minutes = Math.round((new Date(value).getTime() - Date.now()) / 60000);
+    if (Math.abs(minutes) < 1) return "just now";
+    if (Math.abs(minutes) < 60) return relativeTime.format(minutes, "minute");
+    if (Math.abs(minutes) < 1440) return relativeTime.format(Math.round(minutes / 60), "hour");
+    return relativeTime.format(Math.round(minutes / 1440), "day");
+  }
+
+  async function unsubscribe(channel) {
+    try {
+      await request(
+        `/api/feeds/${encodeURIComponent(channel.feedId)}/channels/${encodeURIComponent(channel.id)}`,
+        { method: "DELETE" }
+      );
+      state.channels = state.channels.filter(
+        (item) => item.id !== channel.id || item.feedId !== channel.feedId
+      );
+      render();
+      ui.input.focus({ preventScroll: true });
+      toast(`Unsubscribed from ${channel.title}. Its episodes stay in your feed.`);
+    } catch (error) {
+      toast(error.message || "Couldn't unsubscribe from that channel.", "error");
+    }
+  }
+
   function renderLibrary() {
     const feed = activeFeed();
     const episodes = feed ? state.episodes.filter((episode) => episode.feedId === feed.id) : [];
@@ -307,6 +420,8 @@
       if (bytes > 0) parts.push(formatBytes(bytes));
     }
     if (active > 0) parts.push(`${active} in progress`);
+    const waiting = episodes.filter((episode) => episode.status === "waiting").length;
+    if (waiting > 0) parts.push(`${waiting} upcoming`);
     if (failed > 0) parts.push(`${failed} failed`);
 
     return parts.join(" · ");
@@ -482,10 +597,36 @@
     }, 4200);
   }
 
-  function setAdding(value) {
+  function setAdding(value, subscribing = false) {
     adding = value;
     ui.addButton.disabled = value;
-    ui.addLabel.textContent = value ? "Adding…" : "Add episode";
+    ui.subscribeButton.disabled = value;
+    ui.addLabel.textContent = value && !subscribing ? "Adding…" : "Add to feed";
+    ui.subscribeLabel.textContent = value && subscribing ? "Subscribing…" : "Subscribe to channel";
+  }
+
+  async function addEpisode(url, feed) {
+    const episode = await request("/api/episodes", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url, feedId: feed.id }),
+    });
+    state.episodes = [episode, ...state.episodes.filter((item) => item.id !== episode.id)];
+    adjustFeedCount(feed.id, 1);
+    toast(`Episode added to ${feed.title}.`);
+  }
+
+  async function subscribe(url, feed) {
+    const channel = await request(`/api/feeds/${encodeURIComponent(feed.id)}/channels`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url }),
+    });
+    state.channels = [
+      ...state.channels.filter((item) => item.id !== channel.id || item.feedId !== channel.feedId),
+      channel,
+    ];
+    toast(`Subscribed. New ${channel.title} videos will go to ${feed.title}.`);
   }
 
   async function copyText(text) {
@@ -577,28 +718,26 @@
       return;
     }
 
-    const targetFeedID = feed.id;
-    const targetFeedTitle = feed.title;
-    setAdding(true);
+    const subscribing = linkKind(url) === "channel" || event.submitter === ui.subscribeButton;
+    setAdding(true, subscribing);
     try {
-      const episode = await request("/api/episodes", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url, feedId: targetFeedID }),
-      });
-      state.episodes = [episode, ...state.episodes.filter((item) => item.id !== episode.id)];
-      adjustFeedCount(targetFeedID, 1);
+      await (subscribing ? subscribe(url, feed) : addEpisode(url, feed));
       render();
       schedulePoll(1000);
-      ui.input.value = "";
-      toast(`Episode added to ${targetFeedTitle}.`);
+      // Subscribing can take a few seconds; keep a link pasted meanwhile.
+      if (ui.input.value.trim() === url) ui.input.value = "";
+      renderAddActions();
       ui.input.focus();
     } catch (error) {
-      toast(error.message || "Couldn't add that video.", "error");
+      toast(error.message || "Couldn't add that link.", "error");
     } finally {
       setAdding(false);
     }
   });
+
+  ui.input.addEventListener("input", renderAddActions);
+  // Browsers can restore the field's text on reload without an input event.
+  window.addEventListener("pageshow", renderAddActions);
 
   ui.copyFeed.addEventListener("click", async () => {
     const feed = activeFeed();

@@ -23,6 +23,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/carterworks/podmaker/internal/channel"
 	"github.com/carterworks/podmaker/internal/download"
 	"github.com/carterworks/podmaker/internal/feed"
 	"github.com/carterworks/podmaker/internal/store"
@@ -56,6 +57,8 @@ type Server struct {
 	cfg            Config
 	store          *store.Store
 	worker         *download.Worker
+	youtube        *channel.Client
+	poller         *channel.Poller
 	logger         *slog.Logger
 	web            fs.FS
 	defaultArtwork []byte
@@ -90,6 +93,7 @@ type episodeView struct {
 type stateResponse struct {
 	Feeds    []feedView    `json:"feeds"`
 	Episodes []episodeView `json:"episodes"`
+	Channels []channelView `json:"channels"`
 }
 
 type healthResponse struct {
@@ -115,7 +119,7 @@ type feedForm struct {
 	removeArtwork bool
 }
 
-func New(cfg Config, st *store.Store, worker *download.Worker, logger *slog.Logger) (*Server, error) {
+func New(cfg Config, st *store.Store, worker *download.Worker, youtube *channel.Client, poller *channel.Poller, logger *slog.Logger) (*Server, error) {
 	if cfg.Version == "" {
 		cfg.Version = "dev"
 	}
@@ -131,6 +135,8 @@ func New(cfg Config, st *store.Store, worker *download.Worker, logger *slog.Logg
 		cfg:            cfg,
 		store:          st,
 		worker:         worker,
+		youtube:        youtube,
+		poller:         poller,
 		logger:         logger,
 		web:            sub,
 		defaultArtwork: defaultArtwork,
@@ -147,6 +153,8 @@ func New(cfg Config, st *store.Store, worker *download.Worker, logger *slog.Logg
 	s.mux.HandleFunc("GET /api/state", s.handleState)
 	s.mux.HandleFunc("POST /api/feeds", s.handleCreateFeed)
 	s.mux.HandleFunc("PUT /api/feeds/{id}", s.handleUpdateFeed)
+	s.mux.HandleFunc("POST /api/feeds/{id}/channels", s.handleSubscribe)
+	s.mux.HandleFunc("DELETE /api/feeds/{id}/channels/{channel}", s.handleUnsubscribe)
 	s.mux.HandleFunc("POST /api/episodes", s.handleAddEpisode)
 	s.mux.HandleFunc("DELETE /api/episodes/{id}", s.handleDeleteEpisode)
 	s.mux.HandleFunc("POST /api/episodes/{id}/retry", s.handleRetryEpisode)
@@ -212,6 +220,7 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 	s.writeJSON(w, http.StatusOK, stateResponse{
 		Feeds:    feedViews,
 		Episodes: episodeViews,
+		Channels: s.channelViews(feeds),
 	})
 }
 
@@ -423,17 +432,11 @@ func (s *Server) removeImageFile(name string) {
 }
 
 func (s *Server) handleAddEpisode(w http.ResponseWriter, r *http.Request) {
-	if !strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
-		http.Error(w, "content type must be application/json", http.StatusUnsupportedMediaType)
-		return
-	}
-	r.Body = http.MaxBytesReader(w, r.Body, 4096)
 	var req struct {
 		URL    string `json:"url"`
 		FeedID string `json:"feedId"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "invalid JSON body", http.StatusBadRequest)
+	if !readJSON(w, r, &req) {
 		return
 	}
 
@@ -711,7 +714,8 @@ func (s *Server) handleImage(w http.ResponseWriter, r *http.Request) {
 
 	ep, isEpisode := s.store.Get(strings.TrimSuffix(name, filepath.Ext(name)))
 	allowed := (feed.ImageFile != "" && feed.ImageFile == name) ||
-		(isEpisode && ep.FeedID == feed.ID && ep.ImageFile == name)
+		(isEpisode && ep.FeedID == feed.ID && ep.ImageFile == name) ||
+		s.isChannelImage(feed.ID, name)
 	if !allowed {
 		http.NotFound(w, r)
 		return
@@ -798,6 +802,18 @@ func (s *Server) baseURL(r *http.Request) string {
 		}
 	}
 	return scheme + "://" + r.Host
+}
+
+func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
+	if !strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
+		http.Error(w, "content type must be application/json", http.StatusUnsupportedMediaType)
+		return false
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(v); err != nil {
+		http.Error(w, "invalid JSON body", http.StatusBadRequest)
+		return false
+	}
+	return true
 }
 
 func (s *Server) writeJSON(w http.ResponseWriter, status int, v any) {
