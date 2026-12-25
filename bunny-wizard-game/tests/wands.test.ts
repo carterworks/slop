@@ -192,6 +192,16 @@ describe('plants', () => {
     expect(p.nodes[5].r).toBeGreaterThan(0.9);
   });
 
+  test('a trunk can be climbed even when he meets it off its middle', () => {
+    const p = sown();
+    aimed('other', UP, 0, 'speed', 'heavy', 'heavy');
+    run(1.5);
+    put(FLAT.x + 0.45, FLAT.z);
+    g.yaw = 0;
+    run(5, { y: 1 }, () => { if (g.grounded && g.pos.y > tip(p).y) g.yaw += 0.3; });
+    expect(g.pos.y).toBeGreaterThan(tip(p).y);
+  });
+
   test('heat burns it from where it was lit, back to the seed, and with speed in a moment', () => {
     const last = (...slots: ('heat' | 'speed')[]) => {
       const p = sown();

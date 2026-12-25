@@ -34,6 +34,7 @@ export interface Hit {
 export const RANGE = 38;
 /** Where the fog he takes hold of is, when he points at nothing else. */
 const FOG = 7;
+const STAIR = 3.6;
 /** Beyond this it is the fog in between that he takes hold of, unless he means to be pulled there. */
 const PLAIN = 15;
 const FASTEST = 36;
@@ -348,7 +349,8 @@ function onWater(g: Game, at: V3, s: Dials, dir: V3, chosen: boolean): boolean {
   if (s.weight > 0) {
     // Only one at a time, since the picture can only part the water once.
     g.effects = g.effects.filter((e) => e.kind !== 'trench');
-    make(g, 'trench', 'heavy', plus(at, along, -4), 16 + 6 * s.weight, { r: 1.5 + 0.4 * s.weight, h: 12 + 10 * s.weight, dir: along });
+    // It reaches back to the bank, or he could not get in.
+    make(g, 'trench', 'heavy', plus(at, along, -10), 16 + 6 * s.weight, { r: 1.5 + 0.4 * s.weight, h: 18 + 10 * s.weight, dir: along });
     return true;
   }
   if (s.tempo > 0 || s.force > 0) {
@@ -362,7 +364,10 @@ function onWater(g: Game, at: V3, s: Dials, dir: V3, chosen: boolean): boolean {
 function onFog(g: Game, at: V3, s: Dials, dir: V3, chosen: boolean): boolean {
   if (s.warmth < -1) {
     const n = -s.warmth - 1;
-    const b = makeBody(g.newId(), 'ice', v3(at.x, at.y - 0.25, at.z), 0.85 + 0.35 * (n - 1), 0.4);
+    // Near and low enough to be the next step of a stair for somebody who looks straight ahead.
+    const eye = eyeOf(g);
+    const p = plus(eye, unit(v3(at.x - eye.x, at.y - eye.y, at.z - eye.z)), STAIR);
+    const b = makeBody(g.newId(), 'ice', v3(p.x, p.y - 0.65, p.z), 1 + 0.35 * (n - 1), 0.4);
     b.tempLeft = 70;
     b.temp = -1;
     g.swapBodies([], [b]);

@@ -154,8 +154,8 @@ export class Game {
 
   private nextId = 1;
   private stride = 0;
-  /** He is up against something he can climb. */
-  private holds = false;
+  /** Which way out from the thing he is climbing. */
+  private holds: { x: number; z: number } | null = null;
   /** How much higher he can step for the water bearing him up. */
   private buoy = 0;
   private tower: Solid[] = [];
@@ -402,7 +402,7 @@ export class Game {
   /** Pushes the bunny out of anything it is inside. Returns how squarely it was running into it. */
   private shove(): number {
     let square = 0;
-    this.holds = false;
+    this.holds = null;
     const p = this.pos;
     this.solids.near(p.x, p.z, (s) => {
       if (p.y + this.buoy + STEP_UP >= s.y1 || p.y + TALL <= s.y0) return;
@@ -417,7 +417,7 @@ export class Game {
       p.z += nz * gap;
       const into = -(this.vel.x * nx + this.vel.z * nz);
       if (into > 0) {
-        this.holds ||= !!s.climb;
+        if (s.climb) this.holds = { x: nx, z: nz };
         square = Math.max(square, into / Math.max(0.5, Math.hypot(this.vel.x, this.vel.z)));
         this.vel.x += nx * into;
         this.vel.z += nz * into;
@@ -615,9 +615,18 @@ export class Game {
     pos.x += vel.x * dt;
     pos.z += vel.z * dt;
     const square = this.shove();
-    if ((this.cling > 0 || this.holds) && square > 0.35 && push > 0) {
+    // What he presses toward counts here, since the trunk itself has already stopped him.
+    const climbs = this.holds && -(wx * this.holds.x + wz * this.holds.z) > top * 0.3;
+    if (push > 0 && (climbs || (this.cling > 0 && square > 0.35))) {
       vel.y = 4;
       this.grounded = false;
+      if (this.holds && !input.x) {
+        // Otherwise a round trunk turns him aside before he is up.
+        const { x, z } = this.holds;
+        const slid = (pos.z - from.z) * x - (pos.x - from.x) * z;
+        pos.x += z * slid;
+        pos.z -= x * slid;
+      }
     }
     // Too steep to climb, or too deep to wade: slide along it, or stay put.
     if (this.grounded && !this.passable(from, pos)) {

@@ -150,7 +150,7 @@ export class Greybox {
       this.line(p.nodes[i - 1].at, n.at, c, n.r, 0.03);
       const a = i * 2.4;
       if (!n.burn && !p.brittle) this.put('ball', n.at.x + Math.sin(a) * n.r * 1.3, n.at.y + n.r * 0.3, n.at.z + Math.cos(a) * n.r * 1.3, 0.2 + n.r * 0.25, 0.03, 0.12 + n.r * 0.2, LEAF, 0.05, 0.4, a);
-      if (n.burn > 0.05 && i % 2) this.flame(n.at.x, n.at.y + n.r, n.at.z, 0.2 + n.r * 0.5, time + i);
+      if (n.burn > 0.05 && i % 2) this.flame(n.at.x, n.at.y + 0.2, n.at.z, 0.12 + n.r * 1.15, time + i);
     }
   }
 
