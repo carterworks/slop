@@ -31,9 +31,6 @@ priv const SLOW: f32 = 3.0
 /// The size of the filesystem and what is free on it, in bytes. Zero when unknown.
 @derive(Copy) pub struct Space { total: u64 = 0, free: u64 = 0 }
 
-/// The pointer as a light. It follows with a little weight and fades when the pointer leaves.
-@derive(Copy) pub struct Lamp { x: f32 = 400.0, y: f32 = 200.0, to_x: f32 = 400.0, to_y: f32 = 200.0, on: f32 = 0.0, lit: bool = false }
-
 pub enum Want { Act(Action), Compare { set: str, name: str }, Helper(Way) }
 @derive(Copy, Eq) pub enum Phase { Ready, Running, Password, Failed }
 /// A change that waits for the user, or has failed.
@@ -50,7 +47,10 @@ pub struct App {
     /// What to scan again after a visit to a snapshot.
     live_root: str = "/"
     tab: Tab = .Files
-    lamp: Lamp = Lamp {}
+    pointer: Pointer = Pointer {}
+    dots: Field = Field {}
+    /// Counts what the map of the files stood for, because folders get new numbers with each scan.
+    era: u64 = 0
     solid: Solid = Solid {}
     /// Lists the folders to clean up beside the 3D view, not its largest files.
     review: bool = false
@@ -304,6 +304,7 @@ fn App.go_files(mut a: App, node: u32) {
 /// Reads `root` instead of what is on the map now.
 pub fn App.read(mut a: App, root: str) {
     a.leave_history()
+    a.era += 1
     a.files.disk = Disk.new(root, a.now)
     a.files.focus = 0
     a.files.matches = false
@@ -538,12 +539,12 @@ pub fn App.act(mut a: App, msg: Msg) {
     }
     match msg {
         .Point { x, y } => {
-            if !a.lamp.lit && a.lamp.on < 0.05 { a.lamp.x = x; a.lamp.y = y }
-            a.lamp.to_x = x
-            a.lamp.to_y = y
-            a.lamp.lit = true
+            if !a.pointer.near && a.pointer.on < 0.05 { a.pointer.x = x; a.pointer.y = y }
+            a.pointer.to_x = x
+            a.pointer.to_y = y
+            a.pointer.near = true
         }
-        .Away => a.lamp.lit = false
+        .Away => a.pointer.near = false
         .Show(tab) => { a.tab = tab; a.note = "" }
         .Hover { x, y } => {
             a.act(.Point { x: x + PAD, y: y + TOP_H })
@@ -553,6 +554,7 @@ pub fn App.act(mut a: App, msg: Msg) {
         }
         .Leave => { a.solid.drag = .None; a.files.hover = .None; a.pools.hover = .None }
         .Press { x, y } => {
+            a.dots.click = .Some((x + PAD, y + TOP_H))
             if a.solid.spread > 0.0 { a.solid.drag = .Some((x, a.solid.turn)); a.solid.dragged = false; return }
             if a.tab == .Pools {
                 if a.pools.zoom >= 0.55 && hit(a.pools.cells, x, y) is .Some(i) { a.press_pool(a.pools.cells[i].node, a.pools.cells[i].group) }
@@ -564,6 +566,7 @@ pub fn App.act(mut a: App, msg: Msg) {
             if a.solid.drag.is_none() { return }
             a.solid.drag = .None
             if a.solid.dragged { return }
+            a.dots.click = .Some((x + PAD, y + TOP_H))
             let .Some(k) = a.solid_hit(x, y) else { return }
             if a.tab == .Pools { a.press_pool(k.node, k.group) } else { a.press_file(k.node) }
         }
@@ -756,7 +759,8 @@ pub fn App.act(mut a: App, msg: Msg) {
 
 /// Moves everything on by `dt` seconds. False when nothing moves any more.
 pub fn App.advance(mut a: App, dt: f32) -> bool {
-    let moving = a.reading
+    let moving = a.reading || a.dots.moving
+    if a.dots.calm { a.files.zoom = 1.0; a.pools.zoom = 1.0 }
     if a.stale > 0.0 && a.reading {
         a.stale += dt
         if a.stale > REFRESH && a.files.zoom >= 1.0 { a.stale = 0.0; a.files.disk.sort(); a.files.lay_out() }
@@ -770,13 +774,13 @@ pub fn App.advance(mut a: App, dt: f32) -> bool {
         a.shown += (goal - a.shown) * (1.0 - std.f64.exp(-dt.to_f64() * 8.0))
         moving = true
     } else { a.shown = goal }
-    if a.lamp.step(dt) { moving = true }
+    if a.pointer.step(dt) { moving = true }
     moving
 }
 
-priv fn Lamp.step(mut l: Lamp, dt: f32) -> bool {
+priv fn Pointer.step(mut l: Pointer, dt: f32) -> bool {
     let k = 1.0 - std.f32.exp(-dt * 26.0)
-    let want: f32 = if l.lit { 1.0 } else { 0.0 }
+    let want: f32 = if l.near { 1.0 } else { 0.0 }
     let (dx, dy, fade) = (l.to_x - l.x, l.to_y - l.y, want - l.on)
     if dx.abs() < 0.25 && dy.abs() < 0.25 && fade.abs() < 0.01 { l.x = l.to_x; l.y = l.to_y; l.on = want; return false }
     l.x += dx * k

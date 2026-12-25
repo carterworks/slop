@@ -1,0 +1,580 @@
+/// The dots. Everything that has a size is a shape filled with them, and they never appear or
+/// vanish at will: when the picture changes, the same dots fly from the old shapes to the new ones.
+namespace babesia
+
+/// Marks for the graphics card. `Spark` in `native/dots.c` is the same.
+@repr(C) @derive(Copy) pub struct Spark { x0: f32, y0: f32, x1: f32, y1: f32, wide: f32, halo: f32, soft: f32, tint: u32 }
+
+extern service Light {
+    fn ready() -> u32 = "babesia_dots_ready"
+    fn show(sparks: [Spark], w: f32, h: f32, sweep: f32) = "babesia_dots_show"
+}
+
+/// Between two dots of a map, and across one, in points.
+priv const PITCH: f32 = 4.0
+priv const DOT: f32 = 2.0
+/// A map with more places than this spreads its dots further apart.
+priv const MOST_PLACES: f32 = 120000.0
+priv const BAR_PITCH: f32 = 3.5
+pub const FIGURE_PITCH: f32 = 2.4
+/// How strongly a dot is drawn home. It arrives after about half a second.
+priv const PULL: f32 = 70.0
+/// How far the pointer pushes a dot away, and from how far.
+priv const PUSH: f32 = 14.0
+priv const REACH: f32 = 120.0
+/// The wave that a click sends out, in points per second.
+priv const WAVE: f32 = 2600.0
+/// The longest a dot drifts on its way, in seconds.
+priv const LONGEST: f32 = 1.2
+priv const GONE: u32 = 0xFFFF_FFFF
+
+/// An ordered dither: a place holds a dot when the tone there is above its threshold.
+priv const BAYER: [u8; 64] = [
+    0, 32, 8, 40, 2, 34, 10, 42, 48, 16, 56, 24, 50, 18, 58, 26, 12, 44, 4, 36, 14, 46, 6, 38, 60, 28, 52, 20, 62, 30, 54, 22
+    3, 35, 11, 43, 1, 33, 9, 41, 51, 19, 59, 27, 49, 17, 57, 25, 15, 47, 7, 39, 13, 45, 5, 37, 63, 31, 55, 23, 61, 29, 53, 21
+]
+
+fn dithered(i: u64, j: u64, tone: f32) -> bool { tone > (BAYER[j % 8 * 8 + i % 8].to_f32() + 0.5) / 64.0 }
+
+/// The place of one dot in its shape.
+@derive(Copy) pub struct Spot { x: f32, y: f32, size: f32, light: f32, white: f32 }
+
+/// The dots of one thing: a cell of the map, a bar, a number.
+@derive(Copy) pub struct Shape {
+    key: u64
+    /// Two shapes with the same sum hold the same spots.
+    sum: u64
+    /// 0 is the window. 1 and up are the plates of the map.
+    layer: u64
+    x: f32
+    y: f32
+    lift: f32 = 0.0
+    /// Only visible between these, for shapes in a list that scrolls.
+    top: f32 = -1.0e6
+    end: f32 = 1.0e6
+    from: u64 = 0
+    count: u64 = 0
+    lit: bool = false
+}
+
+pub struct Picture { shapes: Vec<Shape> = [], spots: Vec<Spot> = [] }
+
+priv fn stir(h: u64, v: u64) -> u64 { let x = (h ^ v).wrapping_mul(0x9E37_79B9_7F4A_7C15); x ^ (x >> 29) }
+priv fn stir_f(h: u64, v: f32) -> u64 { stir(h, ((v + 20000.0) * 16.0).to_u64()) }
+/// Between 0 and 1, the same for the same number.
+priv fn chance(v: u64) -> f32 { (stir(77, v) % 4096).to_f32() / 4096.0 }
+
+/// How far apart the dots of a map of this size are.
+pub fn pitch_for(w: f32, h: f32) -> f32 { std.num.max(PITCH, std.f32.sqrt(w * h / MOST_PLACES)) }
+
+/// Fills `at` with a tone that rises to the lower right. All cells of a plate share one grid.
+/// Nothing goes into the corner that `hole` leaves for a name.
+pub fn Picture.cell(mut p: Picture, move s: Shape, at: ui.Rect, tone: f32, hole: (f32, f32), px: f32, py: f32) {
+    let from = p.spots.len()
+    let inset = std.num.min(5.2, std.num.min(at.w, at.h) * 0.3)
+    let (ix, iy) = (inset * px / PITCH, inset * py / PITCH)
+    let j = std.f32.ceil((at.y + iy) / py).to_u64()
+    while j.to_f32() * py < at.y + at.h - iy {
+        let y = j.to_f32() * py
+        let i = std.f32.ceil((at.x + ix) / px).to_u64()
+        while i.to_f32() * px < at.x + at.w - ix {
+            let x = i.to_f32() * px
+            let slant = 0.3 + 1.15 * ((x - at.x) / at.w * 0.35 + (y - at.y) / at.h * 0.65)
+            if !(x < at.x + hole.0 && y < at.y + hole.1) && dithered(i, j, tone * slant) { p.spots.push(Spot { x, y, size: 1.0, light: 0.95, white: 0.0 }) }
+            i += 1
+        }
+        j += 1
+    }
+    s.sum = stir_f(stir_f(stir_f(stir_f(stir_f(stir_f(stir_f(stir_f(11, at.x), at.y), at.w), at.h), tone), hole.0 + hole.1 * 3.0), px), py)
+    p.close(move s, from)
+}
+
+/// A bar across `w` by `h` points, filled up to `part` of its width. The rest keeps a faint dust.
+pub fn Picture.bar(mut p: Picture, move s: Shape, w: f32, h: f32, part: f32, low: f32, high: f32, white: f32) {
+    let from = p.spots.len()
+    let rows = ((h - 1.0) / BAR_PITCH).to_u64() + 1
+    let columns = ((w - 1.0) / BAR_PITCH).to_u64() + 1
+    for j in 0..rows {
+        for i in 0..columns {
+            let u = i.to_f32() * BAR_PITCH / w
+            let on = u < part
+            if dithered(i, j, if on { low + (high - low) * u / std.num.max(part, 0.01) } else { 0.09 }) {
+                p.spots.push(Spot { x: i.to_f32() * BAR_PITCH + 1.5, y: j.to_f32() * BAR_PITCH + 1.5, size: 0.85, light: if on { 1.0 } else { 0.5 }, white: if on { white } else { 0.0 } })
+            }
+        }
+    }
+    s.sum = stir_f(stir_f(stir_f(stir_f(stir_f(stir_f(23, w), h), part * 400.0), low * 9.0), high * 9.0), white)
+    p.close(move s, from)
+}
+
+/// A bar that stands on `h`, for a row of dates.
+pub fn Picture.column(mut p: Picture, move s: Shape, w: f32, h: f32, tall: f32, tone: f32, white: f32) {
+    let from = p.spots.len()
+    let rows = (tall / 3.0).to_u64() + 1
+    let columns = std.num.max((w / 3.0).to_u64(), 1u64)
+    let left = (w - (columns - 1).to_f32() * 3.0) * 0.5
+    for j in 0..rows {
+        for i in 0..columns {
+            if dithered(i, j, tone) || columns < 3 && tone > 0.3 { p.spots.push(Spot { x: left + i.to_f32() * 3.0, y: h - 1.5 - j.to_f32() * 3.0, size: 0.85, light: 0.35 + 0.65 * tone, white }) }
+        }
+    }
+    s.sum = stir_f(stir_f(stir_f(stir_f(stir_f(31, w), h), rows.to_f32()), tone * 99.0), white)
+    p.close(move s, from)
+}
+
+/// The figures of a size, in columns of twelve bits, from the top down. Drawn from Chakra Petch.
+priv const FIGURES: str = "0123456789.KMGTB"
+priv const STARTS: [u8; 17] = [0, 9, 13, 21, 29, 39, 47, 56, 64, 73, 82, 84, 93, 104, 114, 124, 134]
+priv const COLUMNS: [u16; 134] = [
+    2046, 4095, 3075, 3075, 3075, 3075, 3075, 4095, 2046, 6, 2, 4095, 4095, 3590, 3847, 3459, 3267, 3171, 3187, 3135, 3102
+    1542, 3591, 3171, 3171, 3171, 3171, 4095, 2046, 896, 960, 880, 824, 782, 775, 4095, 4095, 768, 256
+    1599, 3647, 3123, 3123, 3123, 3123, 4083, 2019, 2046, 4095, 3171, 3107, 3107, 3107, 3171, 2022, 964
+    3, 3, 3075, 3843, 963, 243, 63, 15, 2014, 4095, 3171, 3171, 3171, 3171, 3171, 4094, 1948
+    1598, 3711, 3267, 3267, 3267, 3139, 3171, 2046, 1020, 3072, 3072
+    4095, 4095, 96, 96, 96, 504, 926, 3847, 3075, 4095, 4095, 30, 120, 480, 768, 896, 240, 60, 4095, 4095
+    2046, 4095, 3075, 3075, 3075, 3139, 3139, 3655, 1990, 964, 1, 3, 3, 3, 4095, 4095, 3, 3, 3, 1
+    4095, 4095, 3171, 3171, 3171, 3171, 3171, 3199, 2046, 896
+]
+
+/// A size such as "12.4 GB", written in dots.
+pub fn Picture.figure(mut p: Picture, move s: Shape, text: str) {
+    let from = p.spots.len()
+    let at: u64 = 0
+    s.sum = 47
+    for n in 0..text.len() {
+        s.sum = stir(s.sum, text.byte(n).to_u64())
+        let found = FIGURES.len()
+        for i in 0..FIGURES.len() { if FIGURES.byte(i) == text.byte(n) { found = i } }
+        if found == FIGURES.len() { at += 6; continue }
+        for c in STARTS[found].to_u64()..STARTS[found + 1].to_u64() {
+            for row in 0..12u64 {
+                if (COLUMNS[c] >> row.to_u16()) & 1 == 1 { p.spots.push(Spot { x: at.to_f32() * FIGURE_PITCH, y: row.to_f32() * FIGURE_PITCH, size: 0.9, light: 1.0, white: 0.5 }) }
+            }
+            at += 1
+        }
+        at += 2
+    }
+    p.close(move s, from)
+}
+
+/// The host of the parasite: `#` is a dot, `o` a bright one.
+priv const PENGUIN: [str; 14] = [
+    "....######....", "...########...", "..###oo#oo##..", "..##oo##oo##..", "..###oooo###..", "..####oo####..", ".###......###."
+    "###...oo...###", "###..oooo..###", "###..oooo..###", ".##..oooo..##.", "..#...oo...#..", "...##....##...", "..ooo....ooo.."
+]
+
+pub fn Picture.penguin(mut p: Picture, move s: Shape) {
+    let from = p.spots.len()
+    for y in 0..PENGUIN.len {
+        for x in 0..PENGUIN[y].len() {
+            let c = PENGUIN[y].byte(x)
+            if c != 46 { p.spots.push(Spot { x: x.to_f32() * 2.3, y: y.to_f32() * 2.5, size: 0.95, light: 1.0, white: if c == 111 { 0.9 } else { 0.0 } }) }
+        }
+    }
+    s.sum = 59
+    p.close(move s, from)
+}
+
+priv fn Picture.close(mut p: Picture, move s: Shape, from: u64) {
+    s.from = from
+    s.count = p.spots.len() - from
+    if s.count > 0 { p.shapes.push(s) }
+}
+
+@derive(Copy) pub struct Dot {
+    x: f32
+    y: f32
+    vx: f32 = 0.0
+    vy: f32 = 0.0
+    /// The shape and the spot in it. A dot without a shape fades on its way to `x1`, `y1`.
+    shape: u32
+    spot: u32
+    x1: f32 = 0.0
+    y1: f32 = 0.0
+    wait: f32 = 0.0
+    /// Flies until it has reached its place once. Only then does it drift and swirl.
+    flies: bool = true
+    pull: f32
+    light: f32 = 0.0
+    size: f32 = 0.5
+    white: f32 = 0.0
+}
+
+/// The pointer as a small force. It follows with a little weight and fades when the pointer leaves.
+@derive(Copy) pub struct Pointer { x: f32 = 400.0, y: f32 = 200.0, to_x: f32 = 400.0, to_y: f32 = 200.0, on: f32 = 0.0, near: bool = false }
+
+pub struct Field {
+    dots: Vec<Dot> = []
+    now: Picture = Picture {}
+    /// Where the plates are, and the size of the map they show.
+    planes: Vec<Plane> = []
+    full: ui.Rect = ui.Rect.zero()
+    sparks: Vec<Spark> = []
+    /// Places that stay clear, for names that move.
+    clear: Vec<ui.Rect> = []
+    /// The last click. The dots near it leave first.
+    click: Option<(f32, f32)> = .None
+    /// Someone who switched animations off gets dots that fade in place and ignore the pointer.
+    calm: bool = false
+    moving: bool = false
+    clock: f32 = 0.0
+    /// Where the pointer was, and the seconds since it or the picture last changed.
+    at: Pointer = Pointer {}
+    still: f32 = 0.0
+}
+
+/// Where a spot is in the window now.
+priv fn Field.home(f: Field, s: Shape, x: f32, y: f32) -> (f32, f32) {
+    if s.layer == 0 || s.layer > f.planes.len() { return (s.x + x, s.y + y) }
+    let (px, py) = f.planes[s.layer - 1].place(x, y, s.lift, f.full)
+    (px + PAD, py + TOP_H)
+}
+
+/// A dot or a spot while they are matched.
+@derive(Copy) priv struct Seat { pool: u64, x: f32, y: f32, id: u32, shape: u32 = 0 }
+
+/// The indices of `v[from..to]` so that equal shares of two such lists lie in the same part of
+/// their shapes: slices from left to right, and in each from top to bottom.
+priv fn sliced(v: Vec<Seat>, from: u64, to: u64, slices: u64) -> Vec<u64> {
+    let n = to - from
+    let across: Vec<u64> = Vec.with_capacity(n)
+    for i in from..to { across.push(rank(v[i].x) << 32 | i) }
+    across.sort()
+    let out: Vec<u64> = Vec.with_capacity(n)
+    let down: Vec<u64> = []
+    for s in 0..slices {
+        down.clear()
+        for k in s * n / slices..(s + 1) * n / slices { let i = across[k] & 0xFFFF_FFFF; down.push(rank(v[i].y) << 32 | i) }
+        down.sort()
+        for k in down { out.push(k & 0xFFFF_FFFF) }
+    }
+    out
+}
+
+priv fn rank(v: f32) -> u64 { ((std.num.clamp(v, -8000.0, 24000.0) + 8000.0) * 16.0).to_u64() }
+
+/// Sorts by pool and returns where each begins.
+priv fn by_pool(mut v: Vec<Seat>, pools: u64) -> Vec<u64> {
+    let starts: Vec<u64> = std.Vec.filled(pools + 1, 0u64)
+    for s in v { starts[s.pool + 1] += 1 }
+    for i in 0..pools { starts[i + 1] += starts[i] }
+    let at = starts.clone()
+    let out = v.clone()
+    for s in v { out[at[s.pool]] = s; at[s.pool] += 1 }
+    v = move out
+    starts
+}
+
+/// The folder around the one that a key stands for, as a key.
+priv fn outer(d: Disk, home: u64, key: u64) -> Option<u64> {
+    let node = key & 0xFFFF_FFFF
+    if key >> 36 != home || node == 0 || node >= d.nodes.len() { return .None }
+    if (key >> 32) & 1 == 1 { return .Some(key ^ (1u64 << 32)) }
+    .Some(key >> 32 << 32 | d.nodes[node].parent.to_u64())
+}
+
+/// Sends the dots to a new picture. A shape that stays the same keeps its dots, one that changed
+/// moves its own along, and a new one takes those of the folder around it or of the folders that
+/// were in it. The rest goes where dots are missing. `d` knows the folders whose keys start with `home`.
+pub fn Field.pour(mut f: Field, move next: Picture, d: Disk, home: u64) {
+    let old = std.mem.replace(mut f.now, next)
+    let (was, count) = (old.shapes.len(), f.now.shapes.len())
+    let old_at: std.Map<u64, u64> = std.Map.new()
+    let new_at: std.Map<u64, u64> = std.Map.new()
+    for i in 0..was { old_at.insert(old.shapes[i].key, i) }
+    for i in 0..count { new_at.insert(f.now.shapes[i].key, i) }
+    // The shape that an old one goes on as, when nothing changed in it.
+    let same: Vec<u64> = Vec.with_capacity(was)
+    let stays: Vec<bool> = std.Vec.filled(count, false)
+    let changed = false
+    for o in old.shapes {
+        let n = new_at.get(o.key) ?? count
+        if n < count && f.now.shapes[n].sum == o.sum && f.now.shapes[n].count == o.count { same.push(n); stays[n] = true } else { same.push(count); changed = true }
+    }
+    for n in 0..count { if !stays[n] { changed = true } }
+    let rest = count + was
+    let pool_of: Vec<u64> = Vec.with_capacity(was)
+    for i in 0..was {
+        let pool = count + i
+        let key: Option<u64> = .Some(old.shapes[i].key)
+        while key is .Some(k) {
+            let n = new_at.get(k) ?? count
+            if n < count && !stays[n] { pool = n; break }
+            key = outer(d, home, k)
+        }
+        pool_of.push(pool)
+    }
+    let filled: Vec<bool> = std.Vec.filled(rest + 1, false)
+    let have: Vec<Seat> = []
+    for i in 0..f.dots.len() {
+        let k = f.dots[i]
+        let pool = rest
+        if k.shape != GONE {
+            let o = k.shape.to_u64()
+            let n = same[o]
+            if n < count {
+                k.shape = n.to_u32()
+                // A list that scrolls takes its bars along at once.
+                if !k.flies { k.x += f.now.shapes[n].x - old.shapes[o].x; k.y += f.now.shapes[n].y - old.shapes[o].y }
+                f.dots[i] = k
+                continue
+            }
+            pool = pool_of[o]
+        } else if !changed { continue }
+        filled[pool] = true
+        have.push(Seat { pool, x: k.x, y: k.y, id: i.to_u32() })
+    }
+    if !changed { return }
+    let want: Vec<Seat> = []
+    for i in 0..count {
+        if stays[i] { continue }
+        let s = f.now.shapes[i]
+        let pool = i
+        if !filled[i] {
+            let key = outer(d, home, s.key)
+            while key is .Some(k) {
+                let o = old_at.get(k) ?? was
+                if o < was && filled[count + o] { pool = count + o; break }
+                key = outer(d, home, k)
+            }
+        }
+        for j in 0..s.count {
+            let spot = f.now.spots[s.from + j]
+            let (x, y) = f.home(s, spot.x, spot.y)
+            want.push(Seat { pool, x, y, id: j.to_u32(), shape: i.to_u32() })
+        }
+    }
+    let click = std.mem.replace(mut f.click, .None)
+    let have_at = by_pool(mut have, rest + 1)
+    let want_at = by_pool(mut want, rest + 1)
+    let spare: Vec<Seat> = []
+    let empty: Vec<Seat> = []
+    for p in 0..rest + 1 { f.pair(have, have_at[p], have_at[p + 1], want, want_at[p], want_at[p + 1], click, mut spare, mut empty) }
+    let left: Vec<Seat> = []
+    let open: Vec<Seat> = []
+    f.pair(spare, 0, spare.len(), empty, 0, empty.len(), click, mut left, mut open)
+    f.divide(open)
+    // Too many: a dot lands on another one and fades.
+    let n = f.dots.len()
+    for one in left { let k = f.dots[one.id.to_u64()]; f.dots[one.id.to_u64()] = Dot { shape: GONE, x1: k.x, y1: k.y, flies: true, ..k } }
+    for one in left {
+        let k = f.dots[one.id.to_u64()]
+        let to = f.dots[(chance(one.id.to_u64() + 11) * n.to_f32()).to_u64() % n]
+        let (x, y) = f.goal(to)
+        f.dots[one.id.to_u64()] = Dot { x1: x, y1: y, ..k }
+    }
+    f.moving = true
+    f.still = 0.0
+}
+
+/// Matches the dots of one pool with the places in it. What finds no partner goes on in `spare` and `empty`.
+priv fn Field.pair(mut f: Field, have: Vec<Seat>, a0: u64, a1: u64, want: Vec<Seat>, b0: u64, b1: u64, click: Option<(f32, f32)>, mut spare: Vec<Seat>, mut empty: Vec<Seat>) {
+    let (na, nb) = (a1 - a0, b1 - b0)
+    let c = std.num.min(na, nb)
+    if c == 0 {
+        for i in a0..a1 { spare.push(have[i]) }
+        for i in b0..b1 { empty.push(want[i]) }
+        return
+    }
+    let slices = std.num.max(1u64, (std.f32.sqrt(c.to_f32()) / 1.4 + 0.5).to_u64())
+    let a = sliced(have, a0, a1, slices)
+    let b = sliced(want, b0, b1, slices)
+    let (ta, tb): (u64, u64) = (0, 0)
+    for k in 0..c {
+        let i = k * na / c
+        let j = k * nb / c
+        while ta < i { spare.push(have[a[ta]]); ta += 1 }
+        while tb < j { empty.push(want[b[tb]]); tb += 1 }
+        ta += 1
+        tb += 1
+        let to = want[b[j]]
+        let id = have[a[i]].id.to_u64()
+        let dot = f.dots[id]
+        let wait = chance(id + 7) * 0.05
+        if click is .Some(at) { wait += std.f32.hypot(dot.x - at.0, dot.y - at.1) / WAVE }
+        f.dots[id] = Dot { shape: to.shape, spot: to.id, wait, flies: true, ..dot }
+    }
+    while ta < na { spare.push(have[a[ta]]); ta += 1 }
+    while tb < nb { empty.push(want[b[tb]]); tb += 1 }
+}
+
+/// Too few: the dots of a shape divide until every place in it has one.
+priv fn Field.divide(mut f: Field, open: Vec<Seat>) {
+    if open.is_empty() { return }
+    let count = f.now.shapes.len()
+    let starts: Vec<u64> = std.Vec.filled(count + 1, 0u64)
+    for k in f.dots { if k.shape.to_u64() < count { starts[k.shape.to_u64() + 1] += 1 } }
+    for i in 0..count { starts[i + 1] += starts[i] }
+    let at = starts.clone()
+    let of: Vec<u32> = std.Vec.filled(starts[count], 0u32)
+    for i in 0..f.dots.len() {
+        let s = f.dots[i].shape.to_u64()
+        if s < count { of[at[s]] = i.to_u32(); at[s] += 1 }
+    }
+    let first = f.dots.len()
+    for one in open {
+        let s = one.shape.to_u64()
+        let id = f.dots.len()
+        let luck = chance(id * 3 + 5)
+        let near = starts[s + 1] - starts[s]
+        let from: Option<u64> = if near > 0 { .Some(of[starts[s] + (luck * near.to_f32()).to_u64() % near].to_u64()) } else if first > 0 { .Some((luck * first.to_f32()).to_u64() % first) } else { .None }
+        let k = Dot { x: one.x, y: one.y, shape: one.shape, spot: one.id, wait: chance(id + 7) * 0.05, pull: 0.75 + 0.5 * chance(id + 3) }
+        if from is .Some(m) { let parent = f.dots[m]; k.x = parent.x; k.y = parent.y; k.vx = parent.vx; k.vy = parent.vy }
+        f.dots.push(k)
+    }
+}
+
+/// Where a dot belongs.
+fn Field.goal(f: Field, k: Dot) -> (f32, f32) {
+    if k.shape == GONE { return (k.x1, k.y1) }
+    let s = f.now.shapes[k.shape.to_u64()]
+    let spot = f.now.spots[s.from + k.spot.to_u64()]
+    f.home(s, spot.x, spot.y)
+}
+
+/// Moves every dot on by `dt` seconds.
+pub fn Field.step(mut f: Field, dt: f32, p: Pointer) {
+    f.clock += dt
+    let dots = std.mem.replace(mut f.dots, [])
+    let busy = false
+    let fade = std.num.min(1.0, dt * 7.0)
+    let quick = std.num.min(1.0, dt * 14.0)
+    let push = if f.calm { 0.0 } else { PUSH * p.on }
+    let drift = f.clock * 1.8
+    f.still = if p.x == f.at.x && p.y == f.at.y && p.on == f.at.on { f.still + dt } else { 0.0 }
+    f.at = p
+    // A few dots slide along the edge of the push for long. They must not keep the window awake.
+    let patient = f.still < LONGEST + 0.5
+    let kept: u64 = 0
+    for i in 0..dots.len() {
+        let k = dots[i]
+        let (light, size, white): (f32, f32, f32) = (0.0, k.size, 0.0)
+        let shown = true
+        if k.shape != GONE {
+            let s = f.now.shapes[k.shape.to_u64()]
+            let spot = f.now.spots[s.from + k.spot.to_u64()]
+            light = spot.light
+            size = spot.size
+            white = if s.lit { std.num.max(spot.white, 0.5) } else { spot.white }
+        }
+        let (gx, gy) = f.goal(k)
+        if f.calm && k.flies { k = Dot { x: gx, y: gy, vx: 0.0, vy: 0.0, wait: 0.0, light: 0.0, flies: false, ..k } }
+        k.wait -= dt
+        if k.wait > 0.0 { busy = true }
+        else {
+            let pull = PULL * k.pull
+            let (dx, dy) = (gx - k.x, gy - k.y)
+            let far = dx.abs() + dy.abs()
+            let (ax, ay) = (pull * dx, pull * dy)
+            // A dot that lands beside the pointer never gets close, so its flight also ends with time.
+            if far <= 3.0 || k.wait < -LONGEST { k.flies = false }
+            if k.flies {
+                let s = pull * std.num.min(far, 220.0) * (far - 3.0) / (far + 20.0)
+                let n = (std.f32.sin(k.x * 0.012 + drift) + std.f32.cos(k.y * 0.015 - drift * 0.67)) * 2.4
+                ax += s * (0.27 * std.f32.cos(n) - 0.21 * dy / far)
+                ay += s * (0.27 * std.f32.sin(n) + 0.21 * dx / far)
+            }
+            let pushed = false
+            if push > 0.01 {
+                let (mx, my) = (k.x - p.x, k.y - p.y)
+                let q = mx * mx + my * my
+                if q < REACH * REACH {
+                    let l = std.f32.sqrt(q) + 0.01
+                    let near = 1.0 - l / REACH
+                    let g = pull * push * near * near * 1.4 / l
+                    ax += mx * g
+                    ay += my * g
+                    pushed = true
+                }
+            }
+            // The brake is implicit, so a slow frame cannot make a dot overshoot.
+            let brake = 1.0 + 1.84 * std.f32.sqrt(pull) * dt
+            k.vx = (k.vx + ax * dt) / brake
+            k.vy = (k.vy + ay * dt) / brake
+            k.x += k.vx * dt
+            k.y += k.vy * dt
+            let speed = k.vx * k.vx + k.vy * k.vy
+            if far < 0.06 && speed < 0.5 { k.x = gx; k.y = gy; k.vx = 0.0; k.vy = 0.0 } else if speed > 2.0 && (patient || !pushed) { busy = true }
+        }
+        if (light - k.light).abs() > 0.01 { busy = true }
+        k.light += (light - k.light) * fade
+        k.size += (size - k.size) * fade
+        k.white += (white - k.white) * quick
+        if (white - k.white).abs() > 0.02 { busy = true }
+        if k.shape == GONE && k.light < 0.02 { continue }
+        dots[kept] = k
+        kept += 1
+    }
+    dots.truncate(kept)
+    f.dots = move dots
+    f.moving = busy
+}
+
+/// Adds the dots to the marks of the next frame.
+pub fn Field.draw(mut f: Field, dot: f32) {
+    let sparks = std.mem.replace(mut f.sparks, [])
+    for k in f.dots {
+        if k.light < 0.02 { continue }
+        if k.shape != GONE { let s = f.now.shapes[k.shape.to_u64()]; if k.y < s.top || k.y > s.end { continue } }
+        let hidden = false
+        for r in f.clear { if k.x > r.x && k.x < r.x + r.w && k.y > r.y && k.y < r.y + r.h { hidden = true } }
+        if hidden { continue }
+        let speed = std.num.min(1.0, (k.vx.abs() + k.vy.abs()) / 900.0)
+        let wide = k.size * dot
+        sparks.push(Spark { x0: k.x, y0: k.y, x1: k.x, y1: k.y, wide, halo: wide * 1.5, soft: 0.11, tint: tint(std.num.max(k.white, speed * 0.7), k.light) })
+    }
+    f.sparks = move sparks
+}
+
+/// The blue of the dots, `white` of the way to white, packed for the shader.
+pub fn tint(white: f32, light: f32) -> u32 { pack(0.12 + 0.81 * white, 0.765 + 0.225 * white, 1.0, light) }
+
+fn pack(r: f32, g: f32, b: f32, a: f32) -> u32 {
+    to_byte(r) | to_byte(g) << 8 | to_byte(b) << 16 | to_byte(a) << 24
+}
+
+priv fn to_byte(v: f32) -> u32 { (std.num.clamp(v, 0.0, 1.0) * 255.0 + 0.5).to_u32() }
+
+/// A glowing line.
+pub fn Field.line(mut f: Field, x0: f32, y0: f32, x1: f32, y1: f32, wide: f32, glow: f32, tint: u32) {
+    f.sparks.push(Spark { x0, y0, x1, y1, wide, halo: if glow > 0.0 { 6.0 } else { 0.0 }, soft: glow, tint })
+}
+
+/// The same, with gaps where names lie over it.
+pub fn Field.line_around(mut f: Field, x0: f32, y0: f32, x1: f32, y1: f32, wide: f32, glow: f32, tint: u32) {
+    let gaps: Vec<(f32, f32)> = []
+    for r in f.clear {
+        // Liang and Barsky: the part of the line inside a rectangle.
+        let (from, to): (f32, f32) = (0.0, 1.0)
+        for side in [(x0 - x1, x0 - r.x), (x1 - x0, r.x + r.w - x0), (y0 - y1, y0 - r.y), (y1 - y0, r.y + r.h - y0)] {
+            let (run, room) = side
+            if run < 0.0 { from = std.num.max(from, room / run) } else if run > 0.0 { to = std.num.min(to, room / run) } else if room < 0.0 { to = -1.0 }
+        }
+        if from < to { gaps.push((from, to)) }
+    }
+    gaps.sort_by { (a: (f32, f32), b: (f32, f32)) -> Ordering => if a.0 < b.0 { .Less } else if a.0 > b.0 { .Greater } else { .Equal } }
+    let at: f32 = 0.0
+    let (dx, dy) = (x1 - x0, y1 - y0)
+    for g in gaps {
+        if g.0 > at { f.line(x0 + dx * at, y0 + dy * at, x0 + dx * g.0, y0 + dy * g.0, wide, glow, tint) }
+        at = std.num.max(at, g.1)
+    }
+    if at < 1.0 { f.line(x0 + dx * at, y0 + dy * at, x1, y1, wide, glow, tint) }
+}
+
+/// The outline of `r`, as far as it lies in `clip`.
+pub fn Field.frame(mut f: Field, r: ui.Rect, clip: ui.Rect, wide: f32, glow: f32, tint: u32) {
+    let (x0, x1) = (std.num.max(r.x, clip.x), std.num.min(r.x + r.w, clip.x + clip.w))
+    let (y0, y1) = (std.num.max(r.y, clip.y), std.num.min(r.y + r.h, clip.y + clip.h))
+    if x0 >= x1 || y0 >= y1 { return }
+    if r.y >= clip.y { f.line(x0, r.y, x1, r.y, wide, glow, tint) }
+    if r.y + r.h <= clip.y + clip.h { f.line(x0, r.y + r.h, x1, r.y + r.h, wide, glow, tint) }
+    if r.x >= clip.x { f.line(r.x, y0, r.x, y1, wide, glow, tint) }
+    if r.x + r.w <= clip.x + clip.w { f.line(r.x + r.w, y0, r.x + r.w, y1, wide, glow, tint) }
+}
+
+/// Hands the marks to the graphics card. `sweep` moves a band of light across them, from 0 to 1.
+pub fn Field.show(mut f: Field, w: f32, h: f32, sweep: f32) needs { Light } {
+    Light.show(f.sparks.view_of(), w, h, sweep)
+    f.sparks.clear()
+}

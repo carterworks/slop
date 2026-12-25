@@ -1,11 +1,28 @@
 /// Draws the window.
 namespace babesia
 
-priv const TABLE: u32 = 0x120d20
-priv const PAPER: u32 = 0xf6f1ff
-priv const INK: u32 = 0x1a0f30
-priv const PANEL: u32 = 0x1d1633
-priv const RAISED: u32 = 0x2c2349
+pub const TABLE: u32 = 0x000306
+priv const INK: u32 = 0x01141d
+priv const PANEL: u32 = 0x020c13
+priv const RAISED: u32 = 0x07222f
+
+/// Chakra Petch in three weights.
+pub const PLAIN: u8 = 16
+pub const MEDIUM: u8 = 17
+pub const STRONG: u8 = 18
+
+/// Loads the fonts. They lie beside the program, or in `share` of a checkout. False when the dots
+/// found no place in the UI library.
+pub fn dress(mut sh: ui.Window) -> bool needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Process, Light } {
+    let exe = std.sys.Process.self_path() ?? ""
+    let prefix = std.path.parent(std.path.parent(exe) ?? "") ?? ""
+    for dir in ["$prefix/share/babesia", "${std.path.parent(exe) ?? ""}/share", "${std.sys.Env.var("PWD") ?? ""}/share"] {
+        if !(std.sys.Fs.exists("$dir/ChakraPetch-Regular.ttf") ?? false) { continue }
+        for f in [(PLAIN, "Regular"), (MEDIUM, "Medium"), (STRONG, "SemiBold")] { let _ = sh.font(f.0, "$dir/ChakraPetch-${f.1}.ttf", 0) }
+        break
+    }
+    Light.ready() == 1
+}
 
 priv fn ink(rgb: u32, alpha: f32) -> ui.Color { ui.Color.from_rgb(rgb, alpha) }
 
@@ -41,25 +58,32 @@ priv fn fit<M>(mut v: ui.View<M>, s: str, w: f32, f: ui.Font, cut: Cut) -> str {
     ""
 }
 
-/// A button made of candy: liquorice while off, a flavour while on.
-priv fn candy_button(a: App, mut v: ui.View<Msg>, key: str, label: str, w: f32, h: f32, colour: u32, move msg: Msg) {
-    let dark = colour == DARK
-    v.stack(key, ui.Box { w: .Fixed(w), h: .Fixed(h) }) { mut v =>
+/// `Main` starts something, `Warn` leads to a loss and `Armed` is the last step before it.
+@derive(Copy, Eq) priv enum Look { Off, On, Main, Warn, Armed }
+
+priv fn button(mut v: ui.View<Msg>, key: str, label: str, w: f32, h: f32, look: Look, move msg: Msg) {
+    let (text, edge, fill, over) = match look {
+        .Off => (ink(PAPER, 0.85), ink(LINE, 0.9), ui.Color.clear(), ink(RAISED, 1.0))
+        .On => (ink(INK, 1.0), ink(HOT, 1.0), ink(HOT, 1.0), ink(0x9be8ff, 1.0))
+        .Main => (ink(HOT, 1.0), ink(HOT, 0.9), ui.Color.clear(), ink(0x0b3346, 1.0))
+        .Warn => (ink(AMBER, 1.0), ink(AMBER, 0.8), ui.Color.clear(), ink(0x2e2408, 1.0))
+        .Armed => (ink(0x1b1200, 1.0), ink(AMBER, 1.0), ink(AMBER, 1.0), ink(0xffd86f, 1.0))
+    }
+    v.stack(key, ui.Box { w: .Fixed(w), h: .Fixed(h), style: v.style(ui.Style { bg: .Some(fill), hover_bg: .Some(over), border_w: 1.0, border: .Some(edge), radius: 1.0 }) }) { mut v =>
         v.on_click(move msg)
-        let _ = v.paint_rect(sweet(ui.Rect.new(0.0, 0.0, w, h), ink(colour, 1.0), 1.0, std.num.min(h * 0.42, 11.0), FLAT, a.lamp))
-        let f = ui.Font.sized(12.5, ui.FACE_SEMIBOLD)
+        let f = ui.Font.sized(12.5, STRONG)
         let wide = v.measure_text(label, f)
-        let _ = v.paint_text(label, ui.PaintText { at: ui.Rect.new((w - wide) * 0.5, (h - 17.0) * 0.5, wide + 2.0, 17.0), color: ink(if dark { PAPER } else { INK }, 1.0), font: f })
+        let _ = v.paint_text(label, ui.PaintText { at: ui.Rect.new((w - wide) * 0.5, (h - 17.0) * 0.5, wide + 2.0, 17.0), color: text, font: f })
     }
 }
 
-priv fn choice(a: App, mut v: ui.View<Msg>, key: str, label: str, w: f32, on: bool, move msg: Msg) {
-    candy_button(a, mut v, key, label, w, 27.0, if on { MINT } else { DARK }, move msg)
+priv fn choice(mut v: ui.View<Msg>, key: str, label: str, w: f32, on: bool, move msg: Msg) {
+    button(mut v, key, label, w, 27.0, if on { .On } else { .Off }, move msg)
 }
 
 pub fn draw(a: App, mut v: ui.View<Msg>) {
     let (mw, mh) = a.map_size()
-    // At rest nothing leaves the map but the glow of the outer sweets, which a clip would cut off.
+    // Only while the map moves do its names leave it.
     let zooming = (if a.tab == .Files { a.files.zoom } else { a.pools.zoom }) < 1.0
     v.key(ui.KeyIn.Escape, ui.Mods {}, .Up)
     if a.tab == .Files && a.history.open {
@@ -108,62 +132,52 @@ pub fn draw(a: App, mut v: ui.View<Msg>) {
 priv fn top(a: App, mut v: ui.View<Msg>, w: f32) {
     v.row("top", ui.Box { h: .Fixed(TOP_H - 48.0), align: .Center, gap: 8.0, pad: ui.Insets { top: 4.0 } }) { mut v =>
         v.stack("name", ui.Box { w: .Fixed(148.0), h: .Fixed(44.0) }) { mut v =>
-            penguin(a, mut v)
-            let _ = v.paint_text("Babesia", ui.PaintText { at: ui.Rect.new(38.0, 6.0, 112.0, 34.0), color: ink(PAPER, 1.0), font: ui.Font.sized(27.0, ROUND) })
+            let _ = v.paint_text("Babesia", ui.PaintText { at: ui.Rect.new(40.0, 6.0, 112.0, 34.0), color: ink(PAPER, 1.0), font: ui.Font.sized(25.0, STRONG) })
         }
-        choice(a, mut v, "files", "Files", 58.0, a.tab == .Files, .Show(.Files))
-        choice(a, mut v, "pools", "Pools", 58.0, a.tab == .Pools, .Show(.Pools))
+        choice(mut v, "files", "Files", 58.0, a.tab == .Files, .Show(.Files))
+        choice(mut v, "pools", "Pools", 58.0, a.tab == .Pools, .Show(.Pools))
         let room = w - 148.0 - 116.0 - 72.0 - 40.0
         if a.host.remote() {
-            let f = ui.Font.sized(12.0, ui.FACE_SEMIBOLD)
+            let f = ui.Font.sized(12.0, STRONG)
             let host = fit(mut v, a.host.dest, 130.0, f, .Middle)
             let wide = v.measure_text(host, f) + 18.0
             room -= wide + 8.0
-            v.text("host", host, v.style(ui.Style { font: f, color: .Some(ink(LEMON, 1.0)), radius: 8.0, pad: ui.Insets.xy(9.0, 5.0), bg: .Some(ink(RAISED, 1.0)) }))
+            v.text("host", host, v.style(ui.Style { font: f, color: .Some(ink(HOT, 1.0)), radius: 1.0, pad: ui.Insets.xy(9.0, 5.0), bg: .Some(ink(RAISED, 1.0)) }))
         }
         v.row("trail", ui.Box { w: .Fixed(room), align: .Center, gap: 2.0, style: v.style(ui.Style { clip_children: true }) }) { mut v => trail(a, mut v, room) }
-        candy_button(a, mut v, "scan", if a.tab == .Pools { "Refresh" } else { "Rescan" }, 72.0, 27.0, DARK, .Rescan)
+        button(mut v, "scan", if a.tab == .Pools { "Refresh" } else { "Rescan" }, 72.0, 27.0, .Off, .Rescan)
     }
     v.row("tools", ui.Box { w: .Fixed(w), h: .Fixed(48.0), align: .Center, gap: 8.0, pad: ui.Insets { bottom: 8.0 } }) { mut v =>
         if a.tab == .Pools { pool_tools(a, mut v); return }
         if a.reading {
-            v.text("progress", "Reading folders   ${fixed(a.took.to_f64(), 1)} s", font(mut v, 13.0, ui.FACE_MEDIUM, 0.75))
+            v.text("progress", "Reading folders   ${fixed(a.took.to_f64(), 1)} s", font(mut v, 13.0, MEDIUM, 0.75))
             return
         }
         if a.history.open { history_tools(a, mut v); return }
         let past = a.has_history()
         let hint = if a.filters.trees { "Search worktree paths" } else { "Search cleanup paths or categories" }
         v.field("query", hint, a.filters.query, ui.FieldSpec { w: .Fixed(std.num.min(w - if past { 490.0 } else { 410.0 }, 360.0)), h: .Fixed(32.0), style: field_style(mut v) }) { move text => .Search(move text) }
-        if a.filters.active() { candy_button(a, mut v, "reset", "Reset", 60.0, 27.0, DARK, .ResetFilters) }
-        if a.in_snapshot() { candy_button(a, mut v, "live", "Leave snapshot", 116.0, 27.0, GRAPE, .Live) }
+        if a.filters.active() { button(mut v, "reset", "Reset", 60.0, 27.0, .Off, .ResetFilters) }
+        if a.in_snapshot() { button(mut v, "live", "Leave snapshot", 116.0, 27.0, .Main, .Live) }
         v.space()
-        if past { candy_button(a, mut v, "history", "History", 70.0, 27.0, GRAPE, .History(true)) }
+        if past { button(mut v, "history", "History", 70.0, 27.0, .Main, .History(true)) }
         views(a, mut v)
-        choice(a, mut v, "all", "All files", 78.0, !a.files.matches, .Layout(false))
-        choice(a, mut v, "matches", "Matches only", 104.0, a.files.matches, .Layout(true))
+        choice(mut v, "all", "All files", 78.0, !a.files.matches, .Layout(false))
+        choice(mut v, "matches", "Matches only", 104.0, a.files.matches, .Layout(true))
     }
 }
 
 priv fn views(a: App, mut v: ui.View<Msg>) {
-    choice(a, mut v, "flat", "Flat", 46.0, !a.solid.open, .Solid(false))
-    choice(a, mut v, "solid", "3D", 40.0, a.solid.open, .Solid(true))
+    choice(mut v, "flat", "Flat", 46.0, !a.solid.open, .Solid(false))
+    choice(mut v, "solid", "3D", 40.0, a.solid.open, .Solid(true))
     v.spacer("viewsGap", .Fixed(4.0), .Fixed(1.0))
 }
 
 priv fn field_style(mut v: ui.View<Msg>) -> ui.StyleId {
     v.style(ui.Style {
-        font: ui.Font.sized(13.0, ui.FACE_REGULAR), color: .Some(ink(PAPER, 0.95)), bg: .Some(ink(PANEL, 1.0))
-        border_w: 1.0, border: .Some(ink(0x51437c, 1.0)), radius: 9.0, pad: ui.Insets.xy(11.0, 6.0), caret_ink: .Some(ink(MINT, 1.0))
+        font: ui.Font.sized(13.0, PLAIN), color: .Some(ink(PAPER, 0.95)), bg: .Some(ink(PANEL, 1.0))
+        border_w: 1.0, border: .Some(ink(LINE, 1.0)), radius: 1.0, pad: ui.Insets.xy(11.0, 6.0), caret_ink: .Some(ink(HOT, 1.0))
     })
-}
-
-/// The host of the parasite, in liquorice, mint and tangerine.
-priv fn penguin(a: App, mut v: ui.View<Msg>) {
-    for part in [
-        (ui.Rect.new(2.0, 5.0, 28.0, 34.0), 0x5a4a92u32, 14.0f32), (ui.Rect.new(7.0, 15.0, 18.0, 22.0), 0xeef6ffu32, 9.0f32)
-        (ui.Rect.new(11.5, 15.0, 9.0, 6.0), TANGERINE, 3.0f32), (ui.Rect.new(5.0, 36.0, 10.0, 5.0), TANGERINE, 2.5f32), (ui.Rect.new(17.0, 36.0, 10.0, 5.0), TANGERINE, 2.5f32)
-    ] { let _ = v.paint_rect(sweet(part.0, ink(part.1, 1.0), 1.0, part.2, 0, a.lamp)) }
-    for x in [9.5f32, 19.5f32] { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x, 11.0, 3.0, 4.0), radius: 1.5, fill: ink(PAPER, 1.0) }) }
 }
 
 priv fn trail(a: App, mut v: ui.View<Msg>, w: f32) {
@@ -171,8 +185,8 @@ priv fn trail(a: App, mut v: ui.View<Msg>, w: f32) {
     let chain: Vec<u32> = [c.focus]
     while chain[chain.len() - 1] != 0 { chain.push(c.disk.parent(chain[chain.len() - 1])) }
     chain.reverse()
-    let f = ui.Font.sized(14.0, ui.FACE_MEDIUM)
-    let link = v.style(ui.Style { font: f, color: .Some(ink(PAPER, 0.75)), hover_color: .Some(ink(PAPER, 1.0)), radius: 7.0, pad: ui.Insets.xy(6.0, 4.0), bg: .Some(ui.Color.clear()), hover_bg: .Some(ink(RAISED, 1.0)) })
+    let f = ui.Font.sized(14.0, MEDIUM)
+    let link = v.style(ui.Style { font: f, color: .Some(ink(PAPER, 0.75)), hover_color: .Some(ink(PAPER, 1.0)), radius: 1.0, pad: ui.Insets.xy(6.0, 4.0), bg: .Some(ui.Color.clear()), hover_bg: .Some(ink(RAISED, 1.0)) })
     let here = v.style(ui.Style { font: f, color: .Some(ink(PAPER, 1.0)), pad: ui.Insets.xy(6.0, 4.0) })
     let shown = std.num.min(chain.len(), std.num.max(2u64, (w / 120.0).to_u64()))
     let each = w / shown.to_f32() - 26.0
@@ -180,7 +194,7 @@ priv fn trail(a: App, mut v: ui.View<Msg>, w: f32) {
     v.button_styled("root", fit(mut v, root, if chain.len() == 1 { w - 20.0 } else { each }, f, .Front), link, .Go(0))
     let first = chain.len() - shown + 1
     for i in first..chain.len() {
-        v.text("sep$i", if i > 1 && i == first { "… ›" } else { "›" }, font(mut v, 14.0, ui.FACE_REGULAR, 0.35))
+        v.text("sep$i", if i > 1 && i == first { "… ›" } else { "›" }, font(mut v, 14.0, PLAIN, 0.35))
         let name = fit(mut v, c.disk.name(chain[i]), each, f, .Middle)
         if i + 1 == chain.len() { v.text("here", name, here) } else { v.button_styled("c$i", name, link, .Go(chain[i])) }
     }
@@ -195,19 +209,19 @@ priv fn pool_tools(a: App, mut v: ui.View<Msg>) {
     let text = if !a.zfs_known { "Asking ZFS…" } else if a.zfs_problem != "" { a.zfs_problem.clone() } else {
         "${a.zfs.pools.len()} ${if a.zfs.pools.len() == 1 { "pool" } else { "pools" }}  ·  ${count_text(a.zfs.sets.len())} datasets  ·  click twice to go in"
     }
-    v.text("about", text, font(mut v, 13.0, ui.FACE_MEDIUM, 0.72))
+    v.text("about", text, font(mut v, 13.0, MEDIUM, 0.72))
     v.space()
     views(a, mut v)
-    choice(a, mut v, "free", "Free space", 92.0, a.free, .Free)
+    choice(mut v, "free", "Free space", 92.0, a.free, .Free)
 }
 
 priv fn foot(a: App, mut v: ui.View<Msg>, w: f32) {
     let (left, right) = if a.tab == .Pools { pools_foot(a) } else { files_foot(a) }
     v.row("foot", ui.Box { h: .Fixed(FOOT_H), align: .Center, gap: 10.0 }) { mut v =>
-        let f = ui.Font.sized(12.0, ui.FACE_REGULAR)
-        v.text("path", fit(mut v, left, w - v.measure_text(right, ui.Font.sized(12.0, ui.FACE_MEDIUM)) - 25.0, f, .Front), font(mut v, 12.0, ui.FACE_REGULAR, 0.7))
+        let f = ui.Font.sized(12.0, PLAIN)
+        v.text("path", fit(mut v, left, w - v.measure_text(right, ui.Font.sized(12.0, MEDIUM)) - 25.0, f, .Front), font(mut v, 12.0, PLAIN, 0.7))
         v.space()
-        v.text("what", right, font(mut v, 12.0, ui.FACE_MEDIUM, 0.92))
+        v.text("what", right, font(mut v, 12.0, MEDIUM, 0.92))
     }
 }
 
@@ -223,7 +237,7 @@ priv fn files_foot(a: App) -> (str, str) {
         }
     }
     if a.history.open { return (if a.solid.open { "Drag the dates, or drag the map to turn it." } else { "Drag the dates, or use the left and right keys." }, "") }
-    let left = if d.denied > 0 && !a.reading { "Could not read ${count_text(d.denied)} folders." } else if a.in_snapshot() { "Looking into a snapshot. Nothing here can change." } else if a.solid.open { "Drag to turn, click to go in." } else { "A pearl marks what can be built or downloaded again." }
+    let left = if d.denied > 0 && !a.reading { "Could not read ${count_text(d.denied)} folders." } else if a.in_snapshot() { "Looking into a snapshot. Nothing here can change." } else if a.solid.open { "Drag to turn, click to go in." } else { "Denser dots changed more recently. Amber can be built or downloaded again." }
     (left, if a.reading { "" } else { "${count_text(d.files)} files in ${fixed(a.took.to_f64(), 1)} s" })
 }
 
@@ -241,7 +255,7 @@ priv fn pools_foot(a: App) -> (str, str) {
     let arc = a.zfs.arc
     if arc.size == 0 { return ("", "") }
     let rate = arc.hits.to_f64() * 100.0 / std.num.max(arc.hits + arc.misses, 1u64).to_f64()
-    (if a.solid.open { "Drag to turn, click twice to go in." } else { "A pearl marks what only snapshots hold." }, "ARC ${size_text(arc.size)} of ${size_text(arc.most)}  ·  ${fixed(rate, 1)}% hits")
+    (if a.solid.open { "Drag to turn, click twice to go in." } else { "Dense dots are live data. Amber is held only by snapshots." }, "ARC ${size_text(arc.size)} of ${size_text(arc.most)}  ·  ${fixed(rate, 1)}% hits")
 }
 
 // ---- Map
@@ -262,158 +276,64 @@ priv fn map(a: App, mut v: ui.View<Msg>, w: f32, h: f32) {
     let full = ui.Rect.new(0.0, 0.0, w, h)
     if c.cells.is_empty() && c.zoom >= 1.0 {
         let text = nothing_text(a, c)
-        let f = ui.Font.sized(15.0, ui.FACE_MEDIUM)
+        let f = ui.Font.sized(15.0, MEDIUM)
         let _ = v.paint_text(text, ui.PaintText { at: ui.Rect.new((w - v.measure_text(text, f)) * 0.5, h * 0.5, w, 24.0), color: ink(PAPER, 0.8), font: f })
         return
     }
     if a.solid.spread > 0.0 && !c.plates.is_empty() { v.stack("plates", ui.Box { h: .Fill }) { mut v => plates(a, c, mut v) }; return }
-    if c.zoom >= 1.0 { v.stack("now", ui.Box { h: .Fill }) { mut v => sweets(a, c, mut v, c.cells.view_of(), full, full, full, 1.0) }; return }
-    // Fast at first, then a long soft landing.
-    let left = 1.0 - c.zoom
-    let e = 1.0 - left * left * left * left
-    let depth = if c.inward { e } else { 1.0 - e }
-    let frame = between(c.gate, full, depth)
-    let (inner, outer) = if c.inward { (c.cells.view_of(), c.past.view_of()) } else { (c.past.view_of(), c.cells.view_of()) }
-    v.stack("outer", ui.Box { h: .Fill }) { mut v => sweets(a, c, mut v, outer, c.gate, frame, full, (1.0 - depth) * (1.0 - depth)) }
-    v.stack("inner", ui.Box { h: .Fill }) { mut v => sweets(a, c, mut v, inner, full, frame, full, std.num.min(1.0, depth * 1.6)) }
+    for way in c.passages() { v.stack(if way.past { "past" } else { "now" }, ui.Box { h: .Fill }) { mut v => labels(a, c, mut v, if way.past { c.past.view_of() } else { c.cells.view_of() }, way, full) } }
 }
 
-/// `pearl` marks what can go: files that can be made again, and space that only snapshots hold.
-@derive(Copy) priv struct Look { colour: ui.Color, bits: u32, pearl: bool = false }
-
-priv fn look_of(a: App, c: Chart, cs: [Cell], i: u64, sections: std.Map<u32, u64>, floor: u32) -> Look {
-    let k = cs[i]
-    let bits = (if c.hover == Option.Some(k.top) && k.node != REST { HOT } else { 0 }) | (if c.picked == Option.Some(k.node) { PICKED } else { 0 }) | (if k.group { TRAY } else { 0 })
-    if k.node == REST { return Look { colour: ink(DARK, 1.0), bits } }
-    let outer = i
-    while cs[outer].up != NONE && cs[outer].up != floor { outer = cs[outer].up.to_u64() }
-    let own = sections.get(cs[outer].top) ?? 0
-    let base = taste(own)
-    // Each dataset has a "live data", so there the dataset gives the taste.
-    let named = if a.tab == .Pools && a.slots[k.top.to_u64()].part != .Set { c.disk.parent(k.top) } else { k.top }
-    let colour = if i == outer { base } else { mixed(own, c.disk.name(named)) }
-    if a.tab == .Pools {
-        match a.slots[k.node.to_u64()].part {
-            .Snaps => { return Look { colour: blend(base, ink(GRAPE, 1.0), 0.55), bits, pearl: true } }
-            .Reserved => { return Look { colour: ink(DARK, 1.0), bits } }
-            .Free => { return Look { colour: ink(DARK, 1.0), bits: bits | FREE } }
-            _ => { return Look { colour, bits } }
-        }
-    }
-    if !k.group && c.disk.item_at(k.node) is .Some(ix) { return Look { colour: ink(c.disk.items[ix].kind.flavour(), 1.0), bits, pearl: true } }
-    Look { colour, bits, pearl: !k.group && k.level > 0.5 }
-}
-
-priv fn looks_for(a: App, c: Chart, cs: [Cell]) -> Vec<Look> {
-    let looks: Vec<Look> = Vec.with_capacity(cs.len)
-    // With a single section, as on a machine with one pool, the ones inside it stand out instead.
-    let outer: u64 = 0
-    let floor = NONE
-    for i in 0..cs.len { if cs[i].up == NONE && cs[i].node != REST { outer += 1; if cs[i].group { floor = i.to_u32() } } }
-    if outer != 1 { floor = NONE }
-    let sections = sections_of(a, c, cs, floor)
-    for i in 0..cs.len { looks.push(look_of(a, c, cs, i, sections, floor)) }
-    looks
-}
-
-/// The flavour of every section.
-priv fn sections_of(a: App, c: Chart, cs: [Cell], floor: u32) -> std.Map<u32, u64> {
-    let sections: std.Map<u32, u64> = std.Map.new()
-    let taken: u32 = 0
-    if !c.disk.steady.is_empty() {
-        for k in cs { if k.up == floor && k.node != REST { return a.tastes(c.disk, c.disk.parent(k.top)) } }
-        return sections
-    }
-    // The layout puts the largest first, so those get to choose. Flavours start again after eight.
+/// All names are paint on one node: thousands of cells cost no layout.
+priv fn labels(a: App, c: Chart, mut v: ui.View<Msg>, cs: [Cell], way: Passage, full: ui.Rect) {
     for k in cs {
-        if k.up != floor || k.node == REST { continue }
-        let f = flavour(c.disk.name(k.top), taken)
-        taken = taken | (1u32 << f.to_u32())
-        if taken == 0xFF { taken = 0 }
-        let _ = sections.insert(k.top, f)
-    }
-    sections
-}
-
-/// The flavours in a folder that shows several times. They come from the sizes of today, as on the
-/// live map, and what is gone chooses last. So none changes from one date to the next.
-priv fn App.tastes(a: App, d: Disk, folder: u32) -> std.Map<u32, u64> {
-    let kids: Vec<u32> = []
-    let c = d.nodes[folder.to_u64()].first
-    while c != NONE { kids.push(c); c = d.nodes[c.to_u64()].next }
-    let today = a.history.moments.len() - 1
-    kids.sort_by { (x: u32, y: u32) -> Ordering =>
-        let by_size = a.history.size(today, y).cmp(a.history.size(today, x))
-        if by_size == .Equal { d.steady[y.to_u64()].cmp(d.steady[x.to_u64()]) } else { by_size }
-    }
-    let out: std.Map<u32, u64> = std.Map.new()
-    let taken: u32 = 0
-    for k in kids {
-        let f = flavour(d.name(k), taken)
-        taken = taken | (1u32 << f.to_u32())
-        if taken == 0xFF { taken = 0 }
-        let _ = out.insert(k, f)
-    }
-    out
-}
-
-/// Everything on the map is paint on one node: thousands of cells cost no layout.
-priv fn sweets(a: App, c: Chart, mut v: ui.View<Msg>, cs: [Cell], from: ui.Rect, to: ui.Rect, full: ui.Rect, alpha: f32) {
-    let looks = looks_for(a, c, cs)
-    for i in 0..cs.len {
-        if !cs[i].group { continue }
-        let r = carry(cs[i].at, from, to)
-        if on_map(r, full) { let _ = v.paint_rect(sweet(r, looks[i].colour, alpha * cs[i].seen, if cs[i].depth == 0 { 9.0 } else { 6.0 }, looks[i].bits, a.lamp)) }
-    }
-    for i in 0..cs.len {
-        let r = carry(cs[i].at, from, to)
-        if cs[i].group || cs[i].node == REST || (looks[i].bits & FREE) != 0 || r.w < 18.0 || r.h < 18.0 || !on_map(r, full) { continue }
-        let _ = v.paint_rect(spill(r, looks[i].colour, alpha * cs[i].seen, a.lamp))
-    }
-    for i in 0..cs.len {
-        if cs[i].group { continue }
-        let r = carry(cs[i].at, from, to)
-        if !on_map(r, full) { continue }
-        let radius = std.num.min(std.num.min(r.w, r.h) * 0.17, if cs[i].depth == 0 { 8.0 } else { 6.0 })
-        let _ = v.paint_rect(sweet(r, looks[i].colour, alpha * cs[i].seen, radius, looks[i].bits, a.lamp))
-        if looks[i].pearl && r.w > 30.0 && r.h > 30.0 { let _ = v.paint_rect(sweet(ui.Rect.new(r.x + r.w - 17.0, r.y + 9.0, 8.0, 8.0), ink(PAPER, 1.0), alpha * cs[i].seen, 4.0, 0, a.lamp)) }
-    }
-    for i in 0..cs.len {
-        let k = cs[i]
-        if k.group && !k.head || !k.group && (k.at.w < 46.0 || k.at.h < 24.0) { continue }
-        let r = carry(k.at, from, to)
-        // A label on a moving cell cannot be read and only covers the others.
+        if k.group && !k.head || !k.group && (k.at.w < 46.0 || k.at.h < 25.0) { continue }
+        let r = carry(k.at, way.from, way.to)
+        // A name on a moving cell cannot be read and only covers the others.
         let still = std.num.clamp(1.3 - k.off() * 14.0, 0.0, 1.0)
-        if on_map(r, full) && r.w > 40.0 && still > 0.02 { label(a, c, mut v, k, r, alpha * k.seen * still, looks[i].bits) }
+        let alpha = way.alpha * k.seen * still
+        if !on_map(r, full) || r.w <= 40.0 || still <= 0.02 { continue }
+        if k.group { heading_of(c, mut v, k, r, alpha) } else { label(a, c, mut v, k, r, alpha) }
     }
 }
 
 priv fn on_map(r: ui.Rect, full: ui.Rect) -> bool { r.w >= 0.5 && r.h >= 0.5 && r.x < full.w && r.y < full.h && r.x + r.w > 0.0 && r.y + r.h > 0.0 }
 
-priv fn label(a: App, c: Chart, mut v: ui.View<Msg>, k: Cell, r: ui.Rect, alpha: f32, bits: u32) {
-    let light = (bits & (TRAY | FREE)) != 0 || k.node == REST || a.tab == .Pools && a.slots[k.node.to_u64()].part is .Reserved
-    let colour = if light { PAPER } else { INK }
+/// The name of a folder above its cells, and its size on the right.
+priv fn heading_of(c: Chart, mut v: ui.View<Msg>, k: Cell, r: ui.Rect, alpha: f32) {
     let outer = k.depth == 0
-    let big = !k.group && r.w > 150.0 && r.h > 96.0
-    let size: f32 = if big { 15.0 } else if outer { 13.0 } else { 11.5 }
-    let f = ui.Font.sized(size, if big { ROUND } else { ui.FACE_SEMIBOLD })
-    let left = r.x + if k.group { if outer { 10.0 } else { 7.0 } } else if big { 15.0 } else { 9.0 }
-    let line = size * 1.32
+    let f = ui.Font.sized(if outer { 13.0 } else { 11.5 }, STRONG)
+    let small = ui.Font.sized(if outer { 12.0 } else { 10.5 }, MEDIUM)
     let bytes = size_text(k.bytes)
-    let small = if big { ui.Font.sized(if r.w > 240.0 && r.h > 150.0 { 34.0 } else { 23.0 }, ROUND) } else { ui.Font.sized(if size > 12.0 { 12.0 } else { 10.5 }, ui.FACE_MEDIUM) }
     let wide = v.measure_text(bytes, small)
-    let room = r.x + r.w - left - (if big { 13.0 } else { 7.0 })
-    let side = k.group && room > wide + 60.0
-    let name = if k.node == REST { if c.matches { "other matches" } else { "small files" } } else if a.tab == .Files && c.disk.item_at(k.node) is .Some(ix) { title(c.disk, c.disk.items[ix]) } else { chain_name(c.disk, k) }
-    let text = fit(mut v, name, if side { room - wide - 10.0 } else { room }, f, .Middle)
-    if text == "" || k.node == REST && text != name { return }
-    let stands = !k.group && !side && room > wide && 2.0 * line + 8.0 < r.h
-    let under = if big { small.size_pt * 1.2 } else { line }
-    let y = if k.group { r.y + if outer { 6.5 } else { 4.0 } } else if big { r.y + r.h - under - line - 13.0 } else if stands { r.y + (r.h - 2.0 * line) * 0.5 } else { r.y + (r.h - line) * 0.5 }
-    let strength: f32 = if light { if k.group && !outer { 0.80 } else { 0.95 } } else { 1.0 }
-    let _ = v.paint_text(text, ui.PaintText { at: ui.Rect.new(left, y, room + 6.0, line), color: ink(colour, alpha * strength), font: f })
-    if side { let _ = v.paint_text(bytes, ui.PaintText { at: ui.Rect.new(r.x + r.w - 9.0 - wide, y + 0.5, wide + 2.0, line), color: ink(colour, alpha * strength * 0.8), font: small }) }
-    else if stands { let _ = v.paint_text(bytes, ui.PaintText { at: ui.Rect.new(left, y + line, room + 6.0, under), color: ink(colour, alpha * strength * 0.9), font: small }) }
+    let left = r.x + if outer { 8.0 } else { 6.0 }
+    let room = r.x + r.w - left - 7.0
+    let side = room > wide + 60.0
+    let text = fit(mut v, chain_name(c.disk, k), if side { room - wide - 10.0 } else { room }, f, .Middle)
+    if text == "" { return }
+    let y = r.y + if outer { 5.0 } else { 3.0 }
+    let _ = v.paint_text(text, ui.PaintText { at: ui.Rect.new(left, y, room + 6.0, f.size_pt * 1.32), color: ink(PAPER, alpha * if outer { 1.0 } else { 0.8 }), font: f })
+    if side { let _ = v.paint_text(bytes, ui.PaintText { at: ui.Rect.new(r.x + r.w - 7.0 - wide, y + 0.5, wide + 2.0, f.size_pt * 1.32), color: ink(0x7fb6cc, alpha), font: small }) }
+}
+
+/// The name of a cell, in the corner that its dots leave free.
+priv fn label(a: App, c: Chart, mut v: ui.View<Msg>, k: Cell, r: ui.Rect, alpha: f32) {
+    let name = cell_name(a, c, k)
+    let .Some(t) = tag_of(a, c, k, name) else { return }
+    let f = ui.Font.sized(t.size, STRONG)
+    let line = t.size * 1.32
+    let (x, y) = (r.x + 8.0, r.y + 6.0)
+    let text = fit(mut v, name, r.w - 15.0, f, .Middle)
+    let _ = v.paint_text(text, ui.PaintText { at: ui.Rect.new(x, y, r.w, line), color: ink(PAPER, alpha), font: f })
+    if t.two { let _ = v.paint_text(size_text(k.bytes), ui.PaintText { at: ui.Rect.new(x, y + line, r.w, t.small * 1.25), color: ink(if t.big { PAPER } else { 0x7fb6cc }, alpha), font: ui.Font.sized(t.small, MEDIUM) }) }
+    if t.amber {
+        let word = amber_word(a)
+        let small = ui.Font.sized(11.0, STRONG)
+        let wide = v.measure_text(word, small)
+        let at = ui.Rect.new(x, y + line + (if t.two { t.small * 1.25 } else { 0.0 }) + 4.0, wide + 12.0, 17.0)
+        let _ = v.paint_rect(ui.PaintRect { at, radius: 1.0, fill: ink(AMBER, alpha) })
+        let _ = v.paint_text(word, ui.PaintText { at: ui.Rect.new(at.x + 6.0, at.y + 1.0, wide + 2.0, 15.0), color: ink(0x1b1200, alpha), font: small })
+    } else if can_go(a, c, k) && r.w > 60.0 { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(r.x + r.w - 12.0, r.y + 6.0, 6.0, 6.0), fill: ink(AMBER, alpha) }) }
 }
 
 /// The names of the folders a cell stands for, joined.
@@ -443,31 +363,28 @@ pub fn title(d: Disk, it: Item) -> str {
 
 // ---- Parts of both panels
 
-priv fn heading(mut v: ui.View<Msg>, key: str, text: str) { v.text(key, text, font(mut v, 12.5, ui.FACE_SEMIBOLD, 0.92)) }
+priv fn heading(mut v: ui.View<Msg>, key: str, text: str) { v.text(key, text, font(mut v, 12.5, STRONG, 0.92)) }
 priv fn gap(mut v: ui.View<Msg>, key: str, h: f32) { v.spacer(key, .Fill, .Fixed(h)) }
-priv fn say(mut v: ui.View<Msg>, key: str, text: str, w: f32, alpha: f32) { v.text_box(key, text, .Fixed(w), .Hug, font(mut v, 12.0, ui.FACE_REGULAR, alpha)) }
-priv fn card_style(mut v: ui.View<Msg>) -> ui.StyleId { v.style(ui.Style { radius: 14.0, bg: .Some(ink(PANEL, 1.0)), pad: ui.Insets.all(14.0), border_w: 1.0, border: .Some(ink(0x382c5c, 1.0)) }) }
+priv fn say(mut v: ui.View<Msg>, key: str, text: str, w: f32, alpha: f32) { v.text_box(key, text, .Fixed(w), .Hug, font(mut v, 12.0, PLAIN, alpha)) }
+priv fn card_style(mut v: ui.View<Msg>) -> ui.StyleId { v.style(ui.Style { radius: 1.0, bg: .Some(ink(PANEL, 1.0)), pad: ui.Insets.all(14.0), border_w: 1.0, border: .Some(ink(LINE, 0.8)) }) }
 
-/// A tube of sweets, one per share of `total`.
-priv fn tube(a: App, mut v: ui.View<Msg>, w: f32, total: u64, parts: Vec<(u64, u32, u32)>) {
-    v.stack("tube", ui.Box { w: .Fixed(w), h: .Fixed(20.0) }) { mut v =>
-        let _ = v.paint_rect(sweet(ui.Rect.new(0.0, 0.0, w, 20.0), ink(DARK, 1.0), 1.0, 10.0, TRAY, a.lamp))
-        let x: f32 = 3.0
-        for p in parts {
-            let wide = ((w - 6.0).to_f64() * p.0.to_f64() / std.num.max(total, 1u64).to_f64()).to_f32()
-            if wide < 1.5 { continue }
-            let _ = v.paint_rect(sweet(ui.Rect.new(x, 3.0, std.num.max(wide - 1.0, 1.0), 14.0), ink(p.1, 1.0), 1.0, std.num.min(7.0, wide * 0.4), p.2, a.lamp))
-            x += wide
-        }
-    }
+/// The outline of a bar. Its dots come from `flow.blood`.
+priv fn tube(mut v: ui.View<Msg>, w: f32) {
+    v.stack("tube", ui.Box { w: .Fixed(w), h: .Fixed(20.0), style: v.style(ui.Style { border_w: 1.0, border: .Some(ink(LINE, 1.0)) }) }) { mut _v => {} }
 }
+
+/// Holds the place of a number that is written in dots.
+priv fn figure(mut v: ui.View<Msg>, key: str, text: str) { v.text(key, text, v.style(ui.Style { font: ui.Font.sized(42.0, STRONG), color: .Some(ui.Color.clear()) })) }
+
+/// A frame around a row of dates.
+priv fn rail(mut v: ui.View<Msg>, at: ui.Rect) { let _ = v.paint_rect(ui.PaintRect { at, border_w: 1.0, border_color: ink(LINE, 1.0), fill: ui.Color.clear() }) }
 
 priv fn fact(mut v: ui.View<Msg>, key: str, value: str, w: f32) {
     if value == "" || value == "-" { return }
     v.row("fact-$key", ui.Box { w: .Fixed(w), h: .Fixed(21.0), align: .Center }) { mut v =>
-        v.text("key", key, font(mut v, 12.0, ui.FACE_REGULAR, 0.68))
+        v.text("key", key, font(mut v, 12.0, PLAIN, 0.68))
         v.space()
-        v.text("value", fit(mut v, value, w - 118.0, ui.Font.sized(12.0, ui.FACE_MEDIUM), .Middle), font(mut v, 12.0, ui.FACE_MEDIUM, 0.96))
+        v.text("value", fit(mut v, value, w - 118.0, ui.Font.sized(12.0, MEDIUM), .Middle), font(mut v, 12.0, MEDIUM, 0.96))
     }
 }
 
@@ -480,23 +397,23 @@ priv fn ask_sheet(a: App, ask: Ask, mut v: ui.View<Msg>, w: f32) {
     }
     v.col("ask", ui.Box { w: .Fixed(w), style: card_style(mut v), gap: 10.0 }) { mut v =>
         let inner = w - 28.0
-        v.text_box("title", title, .Fixed(inner), .Hug, font(mut v, 18.0, ROUND, 1.0))
-        v.text_box("command", if command.len() > 600 { "${command[0..command.floor_char_boundary(600)]}…" } else { command }, .Fixed(inner), .Hug, v.style(ui.Style { font: ui.Font.sized(11.5, ui.FACE_MONO), color: .Some(ink(MINT, 1.0)), bg: .Some(ink(TABLE, 1.0)), radius: 8.0, pad: ui.Insets.all(10.0) }))
+        v.text_box("title", title, .Fixed(inner), .Hug, font(mut v, 18.0, STRONG, 1.0))
+        v.text_box("command", if command.len() > 600 { "${command[0..command.floor_char_boundary(600)]}…" } else { command }, .Fixed(inner), .Hug, v.style(ui.Style { font: ui.Font.sized(11.5, ui.FACE_MONO), color: .Some(ink(HOT, 1.0)), bg: .Some(ink(TABLE, 1.0)), radius: 1.0, pad: ui.Insets.all(10.0) }))
         if ask.want is .Act(.Destroy { .. }) && a.weight is .Some(bytes) { say(mut v, "weight", "Frees ${size_text(bytes)}. ZFS worked this out with a dry run.", inner, 0.9) }
         if loses { say(mut v, "loses", if ask.want is .Act(.Rollback { .. }) { "Every change since this snapshot is lost. This cannot be undone." } else { "Destroyed snapshots cannot be brought back." }, inner, 0.9) }
         if ask.want is .Helper(way) {
             say(mut v, "what", "Babesia can copy a helper of about 1 MB there, one file that needs nothing else. It lists folders and changes nothing. To remove it, delete the file.", inner, 0.9)
             if way == .Auto { say(mut v, "how", "The next scan compares it with find on different folders and keeps the faster one.", inner, 0.75) }
         } else if a.host.remote() { say(mut v, "where", "Runs on ${a.host.dest}.", inner, 0.75) }
-        if ask.said != "" { v.text_box("said", ask.said, .Fixed(inner), .Hug, v.style(ui.Style { font: ui.Font.sized(12.5, ui.FACE_MEDIUM), color: .Some(ink(TANGERINE, 1.0)) })) }
+        if ask.said != "" { v.text_box("said", ask.said, .Fixed(inner), .Hug, v.style(ui.Style { font: ui.Font.sized(12.5, MEDIUM), color: .Some(ink(AMBER, 1.0)) })) }
         if ask.phase == .Password {
             say(mut v, "why", "This needs root. Type the sudo password${if a.host.remote() { " for ${a.host.dest}" } else { "" }}. Babesia keeps it in memory until you close the window.", inner, 0.85)
             password(a, mut v, inner)
         }
-        if ask.phase == .Running { v.text("running", "Running…", font(mut v, 13.0, ui.FACE_MEDIUM, 0.9)); return }
+        if ask.phase == .Running { v.text("running", "Running…", font(mut v, 13.0, MEDIUM, 0.9)); return }
         v.row("buttons", ui.Box { w: .Fixed(inner), gap: 8.0 }) { mut v =>
-            candy_button(a, mut v, "no", if ask.phase == .Failed { "Close" } else if ask.want is .Helper(_) { "Not now" } else { "Cancel" }, 84.0, 34.0, DARK, .Dismiss)
-            if ask.phase != .Failed { candy_button(a, mut v, "yes", if ask.want is .Act(.Rollback { .. }) { "Roll back" } else if loses { "Destroy for good" } else if ask.want is .Helper(_) { "Copy and read again" } else { "Run" }, inner - 92.0, 34.0, if loses { TANGERINE } else { MINT }, .Confirm) }
+            button(mut v, "no", if ask.phase == .Failed { "Close" } else if ask.want is .Helper(_) { "Not now" } else { "Cancel" }, 84.0, 34.0, .Off, .Dismiss)
+            if ask.phase != .Failed { button(mut v, "yes", if ask.want is .Act(.Rollback { .. }) { "Roll back" } else if loses { "Destroy for good" } else if ask.want is .Helper(_) { "Copy and read again" } else { "Run" }, inner - 92.0, 34.0, if loses { .Armed } else { .On }, .Confirm) }
         }
     }
 }
@@ -511,8 +428,8 @@ pub fn focus_password(mut a: App, mut scene: ui.Scene<Msg>) {
 priv fn password(a: App, mut v: ui.View<Msg>, w: f32) {
     let dots = ""
     for _ in a.typed.chars() { dots.push("●") }
-    v.stack("password", ui.Box { w: .Fixed(w), h: .Fixed(36.0), style: v.style(ui.Style { bg: .Some(ink(TABLE, 1.0)), border_w: 1.5, border: .Some(ink(0x51437c, 1.0)), radius: 9.0, pad: ui.Insets.xy(11.0, 9.0), clip_children: true }) }) { mut v =>
-        v.text("dots", if dots == "" { "Password" } else { dots }, font(mut v, 13.0, ui.FACE_MEDIUM, if dots == "" { 0.55 } else { 1.0 }))
+    v.stack("password", ui.Box { w: .Fixed(w), h: .Fixed(36.0), style: v.style(ui.Style { bg: .Some(ink(TABLE, 1.0)), border_w: 1.5, border: .Some(ink(LINE, 1.0)), radius: 1.0, pad: ui.Insets.xy(11.0, 9.0), clip_children: true }) }) { mut v =>
+        v.text("dots", if dots == "" { "Password" } else { dots }, font(mut v, 13.0, MEDIUM, if dots == "" { 0.55 } else { 1.0 }))
     }
     v.on_input() { move e =>
         match move e.kind {
@@ -529,6 +446,6 @@ priv fn password(a: App, mut v: ui.View<Msg>, w: f32) {
 
 priv fn note(a: App, mut v: ui.View<Msg>, w: f32) {
     if a.note == "" { return }
-    v.text_box("note", a.note, .Fixed(w), .Hug, v.style(ui.Style { font: ui.Font.sized(12.0, ui.FACE_MEDIUM), color: .Some(ink(LEMON, 1.0)) }))
+    v.text_box("note", a.note, .Fixed(w), .Hug, v.style(ui.Style { font: ui.Font.sized(12.0, MEDIUM), color: .Some(ink(AMBER, 1.0)) }))
     gap(mut v, "noteGap", 8.0)
 }

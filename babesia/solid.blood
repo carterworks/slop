@@ -1,11 +1,11 @@
-/// The 3D view, after Leech's: up to three plates of sweets above each other, each the inside of
-/// one sweet on the plate below. A plate keeps the layout of the flat map, so the picking, the
+/// The 3D view, after Leech's: up to three plates above each other, each the inside of one
+/// cell on the plate below. A plate keeps the layout of the flat map, so the picking, the
 /// projection and the way back to the flat map share it.
 namespace babesia
 
 /// How long the plates take to rise or fold, in seconds.
 priv const RISE: f32 = 0.82
-/// How long the beads run along the path after it changed. Then the window can rest.
+/// How long the lights run along the path after it changed. Then the window can rest.
 priv const RUN: f32 = 4.0
 priv const TURN_MOST: f32 = 0.5
 
@@ -13,7 +13,7 @@ pub struct Plate {
     /// The folder that lies on the plate.
     root: u32
     cells: Vec<Cell>
-    /// The sweet that the next plate shows from inside, and where it is.
+    /// The cell that the next plate shows from inside, and where it is.
     branch: u32
     anchor: ui.Rect
 }
@@ -79,7 +79,7 @@ pub fn Chart.restack(mut c: Chart) {
     }
 }
 
-/// Where the path crosses a plate: the smallest sweet there that holds the pinned file.
+/// Where the path crosses a plate: the smallest cell there that holds the pinned file.
 fn Chart.crossing(c: Chart, p: Plate) -> Option<Cell> {
     let found: Option<Cell> = .None
     for k in p.cells {
@@ -89,20 +89,24 @@ fn Chart.crossing(c: Chart, p: Plate) -> Option<Cell> {
     found
 }
 
-/// A tilted plate on the map: the box it fills before the tilt, the tilt, and the height of a tray.
+/// A tilted plate on the map: the box it fills before the tilt, the tilt, and the height of a step.
 @derive(Copy) pub struct Plane { at: ui.Rect, skew: f32, slope: f32, step: f32 }
 
 pub fn Solid.ease(s: Solid) -> f32 { s.spread * s.spread * (3.0 - 2.0 * s.spread) }
 
 
+/// How large a plate is once it lies tilted.
+pub fn plate_size(c: Chart) -> (f32, f32) { ((c.w - gutter(c)) * 0.81, (c.h - 34.0) / c.plates.len().to_f32() * 0.49) }
+
+/// The room for the names of the plates.
+priv fn gutter(c: Chart) -> f32 { if c.w > 720.0 { 125.0 } else { 82.0 } }
+
 pub fn App.plane(a: App, i: u64) -> Plane {
     let c: view Chart = if a.tab == .Files { a.files } else { a.pools }
     let k = a.solid.ease()
     let slot = (c.h - 34.0) / c.plates.len().to_f32()
-    let gutter: f32 = if c.w > 720.0 { 125.0 } else { 82.0 }
-    let w = (c.w - gutter) * 0.81
-    let h = slot * 0.49
-    let x = gutter + (c.w - gutter - w) * 0.5
+    let (w, h) = plate_size(c)
+    let x = gutter(c) + (c.w - gutter(c) - w) * 0.5
     let y = c.h - 16.0 - slot * (i.to_f32() + 0.5) - h * 0.5
     let flat = c.rect()
     for j in 0..i { flat = carry(c.plates[j].anchor, c.rect(), flat) }
@@ -112,14 +116,17 @@ pub fn App.plane(a: App, i: u64) -> Plane {
     Plane { at, skew: k * a.solid.turn * w * 0.43 / at.h, slope: k * a.solid.turn * h * 1.48 / at.w, step: k * std.num.min(5.0, slot * 0.03) }
 }
 
-/// How high the face of a cell is above its plate. A sweet stands on the tray around it.
+/// How high the face of a cell is above its plate. A cell stands on the frame around it.
 pub fn Plane.height(m: Plane, k: Cell) -> f32 { m.step * (k.depth.to_f32() + if k.group { 1.0 } else { 2.5 }) }
 
 /// The centre of a cell's face in points of the map.
-pub fn Plane.point(m: Plane, k: Cell, full: ui.Rect) -> (f32, f32) {
-    let dx = ((k.rect.x + k.rect.w * 0.5) / full.w - 0.5) * m.at.w
-    let dy = ((k.rect.y + k.rect.h * 0.5) / full.h - 0.5) * m.at.h
-    (m.at.x + m.at.w * 0.5 + dx + dy * m.skew, m.at.y + m.at.h * 0.5 + dy - dx * m.slope - m.height(k))
+pub fn Plane.point(m: Plane, k: Cell, full: ui.Rect) -> (f32, f32) { m.place(k.rect.x + k.rect.w * 0.5, k.rect.y + k.rect.h * 0.5, m.height(k), full) }
+
+/// From the layout of the plate to points of the map.
+pub fn Plane.place(m: Plane, x: f32, y: f32, height: f32, full: ui.Rect) -> (f32, f32) {
+    let dx = (x / full.w - 0.5) * m.at.w
+    let dy = (y / full.h - 0.5) * m.at.h
+    (m.at.x + m.at.w * 0.5 + dx + dy * m.skew, m.at.y + m.at.h * 0.5 + dy - dx * m.slope - height)
 }
 
 /// The other way: from the map to the layout of the plate, at a height above it.
@@ -137,7 +144,7 @@ fn Plate.hit(p: Plate, m: Plane, x: f32, y: f32, full: ui.Rect) -> Option<u64> {
     for j in 0..p.cells.len() {
         let k = p.cells[j]
         let (u, v) = m.local(x, y, m.height(k), full)
-        // A deeper sweet stands higher and hides what is behind it.
+        // A deeper cell stands higher and hides what is behind it.
         if k.depth >= depth && u >= k.rect.x && u < k.rect.x + k.rect.w && v >= k.rect.y && v < k.rect.y + k.rect.h { found = .Some(j); depth = k.depth }
     }
     found

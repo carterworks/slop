@@ -2,12 +2,12 @@ Package {
     name: "babesia"
     entry: "babesia.main"
     ffi: Ffi {
-        symbols: ["babesia_candy_ready", "statfs"]
-        linux: Link { c_sources: ["native/candy.c", "native/threads.c"], c_flags: ["-std=c23", "-D_GNU_SOURCE"] }
+        symbols: ["babesia_dots_ready", "babesia_dots_show", "statfs"]
+        linux: Link { c_sources: ["native/dots.c", "native/threads.c"], c_flags: ["-std=c23", "-D_GNU_SOURCE"] }
     }
     toolchain: "0.0.22"
     deps: [
-        // `native/candy.c` patches this revision's WGSL, so check the candy after moving it.
+        // `native/dots.c` draws in this revision's render pass, so look at a picture after moving it.
         Dep { name: "ui", source: .Git { url: "https://github.com/anomalyco/blood.git", rev: "0d07ddcf89721ce27cff19f8a346029fc0f28937", path: "pkg/ui" }, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
         Dep { name: "ui.tokens", source: .Git { url: "https://github.com/anomalyco/blood.git", rev: "0d07ddcf89721ce27cff19f8a346029fc0f28937", path: "pkg/ui/tokens" } }
     ]

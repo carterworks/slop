@@ -52,7 +52,8 @@ pkgs.runCommand "babesia-clang" { } ''
 
   cat > "$out/bin/clang" <<'WRAPPER'
   #!${pkgs.bash}/bin/bash
-  linkFlags=(-fuse-ld=lld ${search} -Wl,--wrap=wgpuDeviceCreateShaderModule)
+  linkFlags=(-fuse-ld=lld ${search}
+             -Wl,--wrap=wgpuDeviceCreateRenderPipeline,--wrap=wgpuRenderPassEncoderEnd,--wrap=wgpuDeviceRelease)
   linkLibs=(-Wl,--as-needed -lwayland-client -lxkbcommon -lxcb -lxcb-randr -lwgpu_native
             -lharfbuzz -lfontconfig -lfreetype -ldbus-1)
   # The launcher has no window. Without these it starts in less than half the time. wgpu opens Vulkan by

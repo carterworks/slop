@@ -3,7 +3,7 @@ namespace babesia
 
 priv fn pools_panel(a: App, mut v: ui.View<Msg>, w: f32) {
     let .Some(i) = a.set else {
-        v.text("title", if a.host.remote() { a.host.dest } else { "Pools" }, font(mut v, 24.0, ROUND, 1.0))
+        v.text("title", if a.host.remote() { a.host.dest } else { "Pools" }, font(mut v, 24.0, STRONG, 1.0))
         gap(mut v, "g0", 8.0)
         note(a, mut v, w)
         if a.zfs_problem != "" { say(mut v, "problem", a.zfs_problem, w, 0.9); return }
@@ -11,20 +11,20 @@ priv fn pools_panel(a: App, mut v: ui.View<Msg>, w: f32) {
         return
     }
     let s: view Set = a.zfs.sets[i.to_u64()]
-    v.text("name", fit(mut v, s.name, w, ui.Font.sized(14.0, ui.FACE_SEMIBOLD), .Front), font(mut v, 14.0, ui.FACE_SEMIBOLD, 0.95))
-    v.text("used", size_text(s.used), font(mut v, 42.0, ROUND, 1.0))
+    v.text("name", fit(mut v, s.name, w, ui.Font.sized(14.0, STRONG), .Front), font(mut v, 14.0, STRONG, 0.95))
+    figure(mut v, "used", size_text(s.used))
     gap(mut v, "g0", 5.0)
     let kids = s.used.saturating_sub(s.live + s.snaps + s.reserved)
-    tube(a, mut v, w, s.used, [(s.live, RASPBERRY, 0), (s.snaps, GRAPE, 0), (s.reserved, LEMON, 0), (kids, MINT, 0)])
+    tube(mut v, w)
     gap(mut v, "g1", 5.0)
     let parts = "live ${size_text(s.live)}  ·  snapshots ${size_text(s.snaps)}"
-    v.text("parts", if kids > 0 { "$parts  ·  children ${size_text(kids)}" } else { parts }, font(mut v, 12.0, ui.FACE_REGULAR, 0.8))
+    v.text("parts", if kids > 0 { "$parts  ·  children ${size_text(kids)}" } else { parts }, font(mut v, 12.0, PLAIN, 0.8))
     gap(mut v, "g2", 12.0)
     v.row("panes", ui.Box { w: .Fixed(w), gap: 6.0 }) { mut v =>
         let third = (w - 12.0) / 3.0
-        choice(a, mut v, "overview", "Overview", third, a.pane == .Overview, .Open(.Overview))
-        choice(a, mut v, "snapshots", "Snapshots", third, a.pane == .Snapshots, .Open(.Snapshots))
-        choice(a, mut v, "settings", "Settings", third, a.pane == .Settings, .Open(.Settings))
+        choice(mut v, "overview", "Overview", third, a.pane == .Overview, .Open(.Overview))
+        choice(mut v, "snapshots", "Snapshots", third, a.pane == .Snapshots, .Open(.Snapshots))
+        choice(mut v, "settings", "Settings", third, a.pane == .Settings, .Open(.Settings))
     }
     gap(mut v, "g3", 12.0)
     note(a, mut v, w)
@@ -39,12 +39,12 @@ priv fn pool_card(a: App, p: Pool, mut v: ui.View<Msg>, w: f32) {
     let inner = w - 28.0
     v.col(p.name, ui.Box { w: .Fixed(w), style: card_style(mut v), gap: 5.0 }) { mut v =>
         v.row("head", ui.Box { w: .Fixed(inner), align: .Center }) { mut v =>
-            v.text("name", p.name, font(mut v, 19.0, ROUND, 1.0))
+            v.text("name", p.name, font(mut v, 19.0, STRONG, 1.0))
             v.space()
             let well = p.health == "ONLINE"
-            v.text("health", if well { "Healthy" } else { p.health }, v.style(ui.Style { font: ui.Font.sized(12.0, ui.FACE_SEMIBOLD), color: .Some(ink(if well { LIME } else { TANGERINE }, 1.0)) }))
+            v.text("health", if well { "Healthy" } else { p.health }, v.style(ui.Style { font: ui.Font.sized(12.0, STRONG), color: .Some(ink(if well { HOT } else { AMBER }, 1.0)) }))
         }
-        tube(a, mut v, inner, p.size, [(p.alloc, if p.cap >= 80 { TANGERINE } else { MINT }, 0)])
+        tube(mut v, inner)
         fact(mut v, "Allocated", "${size_text(p.alloc)} of ${size_text(p.size)}  ·  ${p.cap}%", inner)
         fact(mut v, "Fragmentation", "${p.frag}%", inner)
         if p.cap >= 80 { say(mut v, "full", "ZFS slows down when a pool is this full.", inner, 0.9) }
@@ -52,10 +52,10 @@ priv fn pool_card(a: App, p: Pool, mut v: ui.View<Msg>, w: f32) {
         if p.errors != "" && !p.errors.starts_with("No known") { say(mut v, "errors", p.errors, inner, 1.0) }
         v.row("actions", ui.Box { gap: 6.0, pad: ui.Insets { top: 5.0 } }) { mut v =>
             if p.scan.contains("in progress") || p.scan.contains("% done") {
-                candy_button(a, mut v, "pause", "Pause scrub", 98.0, 29.0, DARK, .Ask(.Scrub { pool: p.name.clone(), how: "-p" }))
-                candy_button(a, mut v, "stop", "Stop scrub", 92.0, 29.0, DARK, .Ask(.Scrub { pool: p.name.clone(), how: "-s" }))
-            } else { candy_button(a, mut v, "scrub", if p.scan.contains("paused") { "Resume scrub" } else { "Scrub" }, 98.0, 29.0, DARK, .Ask(.Scrub { pool: p.name.clone(), how: "" })) }
-            candy_button(a, mut v, "trim", "Trim", 60.0, 29.0, DARK, .Ask(.Trim { pool: p.name.clone() }))
+                button(mut v, "pause", "Pause scrub", 98.0, 29.0, .Off, .Ask(.Scrub { pool: p.name.clone(), how: "-p" }))
+                button(mut v, "stop", "Stop scrub", 92.0, 29.0, .Off, .Ask(.Scrub { pool: p.name.clone(), how: "-s" }))
+            } else { button(mut v, "scrub", if p.scan.contains("paused") { "Resume scrub" } else { "Scrub" }, 98.0, 29.0, .Off, .Ask(.Scrub { pool: p.name.clone(), how: "" })) }
+            button(mut v, "trim", "Trim", 60.0, 29.0, .Off, .Ask(.Trim { pool: p.name.clone() }))
         }
     }
     gap(mut v, "after-${p.name}", 10.0)
@@ -68,7 +68,7 @@ priv fn overview(a: App, s: Set, mut v: ui.View<Msg>, w: f32) {
     fact(mut v, "Available", size_text(s.avail), w)
     if s.readonly == "on" { fact(mut v, "Read-only", "yes", w) }
     gap(mut v, "g0", 12.0)
-    if s.mounted { candy_button(a, mut v, "explore", "Explore its files", w, 34.0, RASPBERRY, .Explore) }
+    if s.mounted { button(mut v, "explore", "Explore its files", w, 34.0, .Main, .Explore) }
     gap(mut v, "g1", 16.0)
     heading(mut v, "h", "New snapshot")
     gap(mut v, "g2", 6.0)
@@ -78,35 +78,21 @@ priv fn overview(a: App, s: Set, mut v: ui.View<Msg>, w: f32) {
     gap(mut v, "g4", 6.0)
     v.row("child", ui.Box { gap: 6.0, align: .Center }) { mut v =>
         v.field("name", "Name", a.child, ui.FieldSpec { w: .Fixed(w - 82.0), h: .Fixed(32.0), style: field_style(mut v) }) { move text => .Child(move text) }
-        candy_button(a, mut v, "create", "Create", 76.0, 30.0, DARK, .Ask(.Create { set: "${s.name}/${a.child}" }))
+        button(mut v, "create", "Create", 76.0, 30.0, .Off, .Ask(.Create { set: "${s.name}/${a.child}" }))
     }
 }
 
 priv fn take(a: App, s: Set, mut v: ui.View<Msg>, w: f32) {
     v.row("take", ui.Box { gap: 6.0, align: .Center }) { mut v =>
         v.field("name", "Name", a.name, ui.FieldSpec { w: .Fixed(w - 82.0), h: .Fixed(32.0), style: field_style(mut v) }) { move text => .Name(move text) }
-        candy_button(a, mut v, "take", "Take", 76.0, 30.0, GRAPE, .Ask(.Snapshot { set: s.name.clone(), name: a.name.clone(), deep: a.deep }))
+        button(mut v, "take", "Take", 76.0, 30.0, .Main, .Ask(.Snapshot { set: s.name.clone(), name: a.name.clone(), deep: a.deep }))
     }
     gap(mut v, "tg", 6.0)
-    choice(a, mut v, "deep", if a.deep { "✓ Include child datasets" } else { "Include child datasets" }, 184.0, a.deep, .Deep)
+    choice(mut v, "deep", if a.deep { "✓ Include child datasets" } else { "Include child datasets" }, 184.0, a.deep, .Deep)
 }
 
-/// When snapshots were taken, from the oldest to now. The height is what only that one holds.
-priv fn timeline(a: App, list: Vec<Snap>, mut v: ui.View<Msg>, w: f32) {
-    v.stack("timeline", ui.Box { w: .Fixed(w), h: .Fixed(58.0) }) { mut v =>
-        let _ = v.paint_rect(sweet(ui.Rect.new(0.0, 0.0, w, 58.0), ink(GRAPE, 1.0), 1.0, 10.0, TRAY, a.lamp))
-        let first = list[0].created
-        let span = std.num.max(a.now.to_u64().saturating_sub(first), 1u64).to_f64()
-        let most: u64 = 1
-        for s in list { most = std.num.max(most, s.used) }
-        for s in list {
-            let x = 8.0 + (w - 22.0) * (std.num.min(s.created.saturating_sub(first).to_f64() / span, 1.0)).to_f32()
-            let tall = 8.0 + 36.0 * std.f32.sqrt((s.used.to_f64() / most.to_f64()).to_f32())
-            let on = a.marked.contains(s.name)
-            let _ = v.paint_rect(sweet(ui.Rect.new(x, 51.0 - tall, 7.0, tall), ink(if on { LEMON } else if s.holds > 0 { MINT } else { GRAPE }, 1.0), 1.0, 3.5, 0, a.lamp))
-        }
-    }
-}
+/// When snapshots were taken. The columns come from `flow.blood`.
+priv fn timeline(mut v: ui.View<Msg>, w: f32) { v.stack("timeline", ui.Box { w: .Fixed(w), h: .Fixed(58.0) }) { mut v => rail(mut v, ui.Rect.new(0.0, 0.0, w, 58.0)) } }
 
 priv fn snapshots(a: App, s: Set, mut v: ui.View<Msg>, w: f32) {
     if a.diff is .Some(diff) { changes(a, diff, mut v, w); return }
@@ -120,29 +106,29 @@ priv fn snapshots(a: App, s: Set, mut v: ui.View<Msg>, w: f32) {
         take(a, s, mut v, w)
         return
     }
-    timeline(a, list, mut v, w)
+    timeline(mut v, w)
     v.row("range", ui.Box { w: .Fixed(w), h: .Fixed(24.0), align: .Center }) { mut v =>
-        v.text("from", date_text(list[0].created), font(mut v, 11.0, ui.FACE_REGULAR, 0.7))
+        v.text("from", date_text(list[0].created), font(mut v, 11.0, PLAIN, 0.7))
         v.space()
-        v.text("count", "${count_text(n)} ${if n == 1 { "snapshot" } else { "snapshots" }}", font(mut v, 12.0, ui.FACE_SEMIBOLD, 0.95))
+        v.text("count", "${count_text(n)} ${if n == 1 { "snapshot" } else { "snapshots" }}", font(mut v, 12.0, STRONG, 0.95))
         v.space()
-        v.text("to", "now", font(mut v, 11.0, ui.FACE_REGULAR, 0.7))
+        v.text("to", "now", font(mut v, 11.0, PLAIN, 0.7))
     }
     v.scroll("list", ui.Box { w: .Fixed(w), h: .Fill }) { mut v =>
         // Newest first.
         for k in 0..n {
             let one: view Snap = list[n - 1 - k]
             v.row(one.name, ui.Box { w: .Fixed(w - 6.0), h: .Fixed(40.0), align: .Center, gap: 8.0 }) { mut v =>
-                tick(a, mut v, a.marked.contains(one.name), .Mark(one.name.clone()))
-                v.row("entry", ui.Box { w: .Fixed(w - 38.0), h: .Fixed(38.0), align: .Center, pad: ui.Insets.xy(7.0, 0.0), style: v.style(ui.Style { radius: 9.0, bg: .Some(ui.Color.clear()), hover_bg: .Some(ink(RAISED, 1.0)) }) }) { mut v =>
+                tick(mut v, a.marked.contains(one.name), .Mark(one.name.clone()))
+                v.row("entry", ui.Box { w: .Fixed(w - 38.0), h: .Fixed(38.0), align: .Center, pad: ui.Insets.xy(7.0, 0.0), style: v.style(ui.Style { radius: 1.0, bg: .Some(ui.Color.clear()), hover_bg: .Some(ink(RAISED, 1.0)) }) }) { mut v =>
                     v.on_click(.Mark(one.name.clone()))
                     v.col("text", ui.Box { w: .Fixed(w - 132.0) }) { mut v =>
-                        v.text("name", fit(mut v, one.name, w - 134.0, ui.Font.sized(12.5, ui.FACE_MEDIUM), .Middle), font(mut v, 12.5, ui.FACE_MEDIUM, 1.0))
+                        v.text("name", fit(mut v, one.name, w - 134.0, ui.Font.sized(12.5, MEDIUM), .Middle), font(mut v, 12.5, MEDIUM, 1.0))
                         let age = age_text(a.now.to_u64().saturating_sub(one.created) / 86400)
-                        v.text("age", "$age  ·  wrote ${size_text(one.written)}${if one.holds > 0 { "  ·  protected" } else { "" }}", font(mut v, 11.0, ui.FACE_REGULAR, 0.7))
+                        v.text("age", "$age  ·  wrote ${size_text(one.written)}${if one.holds > 0 { "  ·  protected" } else { "" }}", font(mut v, 11.0, PLAIN, 0.7))
                     }
                     v.space()
-                    v.text("used", size_text(one.used), font(mut v, 12.5, ui.FACE_MEDIUM, 0.9))
+                    v.text("used", size_text(one.used), font(mut v, 12.5, MEDIUM, 0.9))
                 }
             }
         }
@@ -156,15 +142,15 @@ priv fn actions(a: App, s: Set, list: Vec<Snap>, mut v: ui.View<Msg>, w: f32) {
     if count == 0 {
         v.row("pick", ui.Box { w: .Fixed(w), gap: 6.0, align: .Center }) { mut v =>
             say(mut v, "hint", "Select snapshots to look inside, compare or destroy.", w - 100.0, 0.75)
-            candy_button(a, mut v, "all", "Select all", 90.0, 29.0, DARK, .MarkAll)
+            button(mut v, "all", "Select all", 90.0, 29.0, .Off, .MarkAll)
         }
         return
     }
     v.row("sum", ui.Box { w: .Fixed(w), h: .Fixed(30.0), align: .Center }) { mut v =>
         let text = if a.weight is .Some(bytes) { "$count selected  ·  frees ${size_text(bytes)}" } else if a.weighing { "$count selected  ·  weighing…" } else { "$count selected" }
-        v.text("text", text, font(mut v, 13.0, ui.FACE_SEMIBOLD, 1.0))
+        v.text("text", text, font(mut v, 13.0, STRONG, 1.0))
         v.space()
-        candy_button(a, mut v, "none", "Clear", 56.0, 26.0, DARK, .MarkNone)
+        button(mut v, "none", "Clear", 56.0, 26.0, .Off, .MarkNone)
     }
     if count == 1 {
         let name = a.marked[0].clone()
@@ -174,15 +160,15 @@ priv fn actions(a: App, s: Set, list: Vec<Snap>, mut v: ui.View<Msg>, w: f32) {
         for one in list { if past { newer += 1 }; if one.name == name { past = true; held = one.holds > 0 } }
         let third = (w - 12.0) / 3.0
         v.row("look", ui.Box { gap: 6.0, pad: ui.Insets { bottom: 6.0 } }) { mut v =>
-            candy_button(a, mut v, "browse", "Browse", third, 30.0, RASPBERRY, .Browse(name.clone()))
-            candy_button(a, mut v, "compare", "Compare", third, 30.0, DARK, .Compare(name.clone()))
-            if held { candy_button(a, mut v, "release", "Unprotect", third, 30.0, MINT, .Ask(.Release { set: s.name.clone(), name: name.clone() })) }
-            else { candy_button(a, mut v, "hold", "Protect", third, 30.0, DARK, .Ask(.Hold { set: s.name.clone(), name: name.clone() })) }
+            button(mut v, "browse", "Browse", third, 30.0, .Main, .Browse(name.clone()))
+            button(mut v, "compare", "Compare", third, 30.0, .Off, .Compare(name.clone()))
+            if held { button(mut v, "release", "Unprotect", third, 30.0, .Main, .Ask(.Release { set: s.name.clone(), name: name.clone() })) }
+            else { button(mut v, "hold", "Protect", third, 30.0, .Off, .Ask(.Hold { set: s.name.clone(), name: name.clone() })) }
         }
         v.row("more", ui.Box { gap: 6.0, pad: ui.Insets { bottom: 6.0 } }) { mut v =>
             let half = (w - 6.0) * 0.5
-            candy_button(a, mut v, "older", "Select all older", half, 30.0, DARK, .MarkTo(name.clone()))
-            candy_button(a, mut v, "rollback", "Roll back…", half, 30.0, DARK, .Ask(.Rollback { set: s.name.clone(), name: name.clone(), newer }))
+            button(mut v, "older", "Select all older", half, 30.0, .Off, .MarkTo(name.clone()))
+            button(mut v, "rollback", "Roll back…", half, 30.0, .Off, .Ask(.Rollback { set: s.name.clone(), name: name.clone(), newer }))
         }
     }
     if a.protects(a.marked) {
@@ -190,15 +176,15 @@ priv fn actions(a: App, s: Set, list: Vec<Snap>, mut v: ui.View<Msg>, w: f32) {
         v.row("protected", ui.Box { w: .Fixed(w), h: .Fixed(34.0), align: .Center }) { mut v => say(mut v, "text", "Protected snapshots cannot be destroyed.", w, 0.85) }
         return
     }
-    candy_button(a, mut v, "destroy", if count == 1 { "Destroy snapshot…" } else { "Destroy $count snapshots…" }, w, 34.0, TANGERINE, .Ask(.Destroy { set: s.name.clone(), names: a.marked.clone() }))
+    button(mut v, "destroy", if count == 1 { "Destroy snapshot…" } else { "Destroy $count snapshots…" }, w, 34.0, .Warn, .Ask(.Destroy { set: s.name.clone(), names: a.marked.clone() }))
 }
 
 /// The answer of `zfs diff`: what a snapshot has that the live dataset does not, and the reverse.
 priv fn changes(a: App, diff: Diff, mut v: ui.View<Msg>, w: f32) {
     v.row("head", ui.Box { w: .Fixed(w), align: .Center }) { mut v =>
-        v.text("title", "Since ${fit(mut v, diff.name, w - 130.0, ui.Font.sized(14.0, ui.FACE_SEMIBOLD), .Middle)}", font(mut v, 14.0, ui.FACE_SEMIBOLD, 1.0))
+        v.text("title", "Since ${fit(mut v, diff.name, w - 130.0, ui.Font.sized(14.0, STRONG), .Middle)}", font(mut v, 14.0, STRONG, 1.0))
         v.space()
-        candy_button(a, mut v, "close", "Back", 56.0, 26.0, DARK, .Up)
+        button(mut v, "close", "Back", 56.0, 26.0, .Off, .Up)
     }
     gap(mut v, "g0", 8.0)
     if diff.running { say(mut v, "wait", "Comparing…", w, 0.85); return }
@@ -209,10 +195,10 @@ priv fn changes(a: App, diff: Diff, mut v: ui.View<Msg>, w: f32) {
         for i in 0..std.num.min(diff.lines.len(), 400u64) {
             let f = diff.lines[i].split("\t")
             if f.len() < 3 { continue }
-            let (word, colour) = match f[0] { "+" => ("new", LIME), "-" => ("gone", TANGERINE), "R" => ("moved", LEMON), _ => ("changed", RASPBERRY) }
+            let (word, colour) = match f[0] { "+" => ("new", PAPER), "-" => ("gone", AMBER), "R" => ("moved", HOT), _ => ("changed", HOT) }
             v.row("line$i", ui.Box { w: .Fixed(w - 6.0), h: .Fixed(21.0), align: .Center }) { mut v =>
-                v.text_box("word", word, .Fixed(56.0), .Hug, v.style(ui.Style { font: ui.Font.sized(11.5, ui.FACE_SEMIBOLD), color: .Some(ink(colour, 1.0)) }))
-                v.text("path", fit(mut v, f[f.len() - 1], w - 66.0, ui.Font.sized(11.5, ui.FACE_REGULAR), .Front), font(mut v, 11.5, ui.FACE_REGULAR, 0.9))
+                v.text_box("word", word, .Fixed(56.0), .Hug, v.style(ui.Style { font: ui.Font.sized(11.5, STRONG), color: .Some(ink(colour, 1.0)) }))
+                v.text("path", fit(mut v, f[f.len() - 1], w - 66.0, ui.Font.sized(11.5, PLAIN), .Front), font(mut v, 11.5, PLAIN, 0.9))
             }
         }
     }
@@ -223,7 +209,7 @@ priv fn setting(a: App, s: Set, mut v: ui.View<Msg>, w: f32, key: str, title: st
         heading(mut v, "title", title)
         let each = (w - 4.0 * (values.len() - 1).to_f32()) / values.len().to_f32()
         v.row("values", ui.Box { w: .Fixed(w), gap: 4.0 }) { mut v =>
-            for one in values { choice(a, mut v, one.0, one.1, each, now == one.0, .Ask(.Change { set: s.name.clone(), key: key.clone(), value: one.0.clone() })) }
+            for one in values { choice(mut v, one.0, one.1, each, now == one.0, .Ask(.Change { set: s.name.clone(), key: key.clone(), value: one.0.clone() })) }
         }
         say(mut v, "about", about, w, 0.72)
     }
@@ -243,7 +229,7 @@ priv fn settings(a: App, s: Set, mut v: ui.View<Msg>, w: f32) {
             v.row("quota", ui.Box { gap: 6.0, align: .Center }) { mut v =>
                 let limit = number(s.quota)
                 v.field("value", if limit == 0 { "None. For example 200G" } else { "Now ${size_text(limit)}" }, a.quota, ui.FieldSpec { w: .Fixed(w - 82.0), h: .Fixed(32.0), style: field_style(mut v) }) { move text => .Quota(move text) }
-                candy_button(a, mut v, "set", "Set", 70.0, 30.0, DARK, .Ask(.Change { set: s.name.clone(), key: "quota", value: if a.quota == "" { "none" } else { a.quota.clone() } }))
+                button(mut v, "set", "Set", 70.0, 30.0, .Off, .Ask(.Change { set: s.name.clone(), key: "quota", value: if a.quota == "" { "none" } else { a.quota.clone() } }))
             }
         }
     }

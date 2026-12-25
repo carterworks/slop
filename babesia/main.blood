@@ -45,7 +45,7 @@ pub fn summary_of(args: Vec<str>) -> Option<str> needs { std.sys.Env, std.sys.Fs
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, ui.WindowHost, Volume, Sweets, std.tasks.Tasks = std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, ui.WindowHost, Volume, Light, std.tasks.Tasks = std.tasks.PoolTasks } {
         let .Some(asked) = parse_args(std.os.args()) else { std.sys.Stdio.eprintln(USAGE); return 2 }
         if asked.mode == "--help" { return printed("$USAGE\n") }
         let Asked { where, mode, rest, pools, way } = move asked
@@ -139,12 +139,12 @@ priv fn print_zfs(h: Host) -> u8 needs { std.sys.Process, std.sys.Stdio } {
 }
 
 /// Shows the window and keeps reading the disk until the user closes it.
-fn window(move app: App, jobs: std.sync.Channel<Job>, results: std.sync.Channel<Done>, visit: std.sync.Atomic<u64>) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, ui.WindowHost, std.tasks.Tasks, std.os.Libc, Sweets } {
+fn window(move app: App, jobs: std.sync.Channel<Job>, results: std.sync.Channel<Done>, visit: std.sync.Atomic<u64>) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, ui.WindowHost, std.tasks.Tasks, std.os.Libc, Light } {
     let (w, h) = (1440.0f32, 900.0f32)
     let sh = ui.Window.open(w, h, "Babesia", ui.tokens.Theme.Dark, ui.SurfaceMode.Standard { min_w_pt: 940.0, min_h_pt: 640.0 })
     if !sh.is_open() { std.sys.Stdio.eprintln("babesia: no window. It needs Wayland or X11 and a Vulkan driver."); return 2 }
     defer sh.close()
-    if !dress(mut sh) { std.sys.Stdio.eprintln("babesia: the candy shader did not fit into this version of the UI library"); return 6 }
+    if !dress(mut sh) { std.sys.Stdio.eprintln("babesia: the dots found no place in this version of the UI library"); return 6 }
     let scene = ui.Scene.open<Msg>(4096, w, h)
     app.jobs.push(.Pools)
     let root = app.files.disk.root.clone()
@@ -155,7 +155,7 @@ fn window(move app: App, jobs: std.sync.Channel<Job>, results: std.sync.Channel<
 }
 
 /// One scan and the time until the next one. True when the user asks for another.
-fn session(mut app: App, mut sh: ui.Window, mut scene: ui.Scene<Msg>, jobs: std.sync.Channel<Job>, results: std.sync.Channel<Done>, visit: std.sync.Atomic<u64>) -> bool needs { std.sys.Fs, std.sys.Process, ui.WindowHost, std.tasks.Tasks, std.os.Libc } {
+fn session(mut app: App, mut sh: ui.Window, mut scene: ui.Scene<Msg>, jobs: std.sync.Channel<Job>, results: std.sync.Channel<Done>, visit: std.sync.Atomic<u64>) -> bool needs { Light, std.sys.Fs, std.sys.Process, ui.WindowHost, std.tasks.Tasks, std.os.Libc } {
     let scan = Scan.new()
     defer (move scan).close()
     let root = app.files.disk.root.clone()
@@ -172,7 +172,7 @@ fn session(mut app: App, mut sh: ui.Window, mut scene: ui.Scene<Msg>, jobs: std.
     again
 }
 
-fn turn(mut app: App, mut sh: ui.Window, mut scene: ui.Scene<Msg>, scan: Scan, jobs: std.sync.Channel<Job>, results: std.sync.Channel<Done>, visit: std.sync.Atomic<u64>) -> bool needs { ui.WindowHost } {
+fn turn(mut app: App, mut sh: ui.Window, mut scene: ui.Scene<Msg>, scan: Scan, jobs: std.sync.Channel<Job>, results: std.sync.Channel<Done>, visit: std.sync.Atomic<u64>) -> bool needs { ui.WindowHost, Light } {
     let ev: buf<ui.engine.HostEvent> = std.buf.filled<ui.engine.HostEvent>(32, ui.engine.HostEvent { kind: 0, mods: 0, a: 0, b: 0, t_ns: 0 })
     let started = std.perf.now_ns()
     let last = started
@@ -203,6 +203,12 @@ fn turn(mut app: App, mut sh: ui.Window, mut scene: ui.Scene<Msg>, scan: Scan, j
         if moving { scene.invalidate() }
         let kind = scene.step_host_with(app, mut sh, draw)
         focus_password(mut app, mut scene)
+        if !(kind is .Idle) {
+            app.glow(scene, dt)
+            app.dots.show(app.w, app.h, app.sweep())
+            // A scroll or a click can set dots off that `advance` did not know about.
+            if app.dots.moving { moving = true }
+        }
         if !(kind is .Idle) { let _ = sh.present(mut scene, kind, scene.wants_frame() || moving) }
         continue()
     }

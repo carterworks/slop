@@ -5,25 +5,23 @@ priv fn files_panel(a: App, mut v: ui.View<Msg>, w: f32) {
     let d: view Disk = a.files.disk
     let unit = if a.filters.trees { "worktree" } else { "folder" }
     let many = if a.results.len() == 1 { "" } else { "s" }
-    v.text("lead", if a.reading { "Reading ${count_text(d.files)} files" } else { "${count_text(a.results.len())} $unit$many to review" }, font(mut v, 13.0, ui.FACE_MEDIUM, 0.8))
-    v.text("total", size_text(a.shown.to_u64()), font(mut v, 42.0, ROUND, 1.0))
+    v.text("lead", if a.reading { "Reading ${count_text(d.files)} files" } else { "${count_text(a.results.len())} $unit$many to review" }, font(mut v, 13.0, MEDIUM, 0.8))
+    figure(mut v, "total", size_text(a.shown.to_u64()))
     gap(mut v, "g0", 6.0)
-    let whole = d.root == "/" && a.space.total > 0 && !a.reading
-    let bad = d.bloat(0)
     let used = d.bytes(0)
-    tube(a, mut v, w, if whole { a.space.total } else { std.num.max(used, 1u64) }, [(if whole { (a.space.total - a.space.free).saturating_sub(bad) } else { used - bad }, RASPBERRY, 0), (bad, BUBBLEGUM, 0)])
+    tube(mut v, w)
     gap(mut v, "g1", 5.0)
     let logical = d.nodes[0].logical
     let space = if a.space.total > 0 { "${size_text(a.space.free)} free of ${size_text(a.space.total)}" } else { "${size_text(used)} here" }
-    v.text("space", if logical > used + used / 10 { "$space  ·  compression saves ${size_text(logical - used)}" } else { space }, font(mut v, 12.0, ui.FACE_REGULAR, 0.75))
+    v.text("space", if logical > used + used / 10 { "$space  ·  compression saves ${size_text(logical - used)}" } else { space }, font(mut v, 12.0, PLAIN, 0.75))
     gap(mut v, "g2", 12.0)
     if a.host.remote() { ways(a, mut v, w) }
     if a.reading { v.scroll("scanKinds", ui.Box { w: .Fixed(w), h: .Fill }) { mut v => kinds(a, mut v, w) }; return }
     if a.bulk.review { bulk_review(a, mut v, w); return }
     v.row("source", ui.Box { w: .Fixed(w), gap: 6.0 }) { mut v =>
         let half = (w - 6.0) * 0.5
-        choice(a, mut v, "cleanup", "Cleanup", half, !a.filters.trees, .Trees(false))
-        choice(a, mut v, "trees", "Worktrees  ${count_text(d.trees.len())}", half, a.filters.trees, .Trees(true))
+        choice(mut v, "cleanup", "Cleanup", half, !a.filters.trees, .Trees(false))
+        choice(mut v, "trees", "Worktrees  ${count_text(d.trees.len())}", half, a.filters.trees, .Trees(true))
     }
     gap(mut v, "g3", 10.0)
     segments(a, mut v, "Minimum size", w, ["Any", "10 MB", "100 MB", "1 GB", "5 GB"], a.filters.size, true)
@@ -42,9 +40,9 @@ priv fn ways(a: App, mut v: ui.View<Msg>, w: f32) {
         heading(mut v, "title", if c.find > 0 && c.way == .Auto { "Read with  ·  find ${count_text(c.find.to_u64())}/s, helper ${count_text(c.helper.to_u64())}/s" } else { "Read with" })
         v.row("choices", ui.Box { w: .Fixed(w), gap: 4.0 }) { mut v =>
             let each = (w - 8.0) / 3.0
-            choice(a, mut v, "auto", if c.way == .Auto && c.find > 0 { if c.helps() { "Auto: helper" } else { "Auto: find" } } else { "Automatic" }, each, c.allowed && c.way == .Auto, .Read(.Auto))
-            choice(a, mut v, "find", "find", each, !c.allowed || c.way == .Find, .Read(.Find))
-            choice(a, mut v, "helper", "Helper", each, c.allowed && c.way == .Helper, .Read(.Helper))
+            choice(mut v, "auto", if c.way == .Auto && c.find > 0 { if c.helps() { "Auto: helper" } else { "Auto: find" } } else { "Automatic" }, each, c.allowed && c.way == .Auto, .Read(.Auto))
+            choice(mut v, "find", "find", each, !c.allowed || c.way == .Find, .Read(.Find))
+            choice(mut v, "helper", "Helper", each, c.allowed && c.way == .Helper, .Read(.Helper))
         }
     }
 }
@@ -55,42 +53,33 @@ priv fn segments(a: App, mut v: ui.View<Msg>, key: str, w: f32, labels: [str; 5]
         v.row("segments", ui.Box { w: .Fixed(w), gap: 4.0 }) { mut v =>
             for i in 0..labels.len {
                 let msg: Msg = if size { .Size(i) } else { .Age(i) }
-                choice(a, mut v, "a$i", labels[i], (w - 16.0) / 5.0, selected == i, move msg)
+                choice(mut v, "a$i", labels[i], (w - 16.0) / 5.0, selected == i, move msg)
             }
         }
     }
 }
 
-/// The room for a size at the end of a bar, so that no text is half on candy.
-priv const SIZES: f32 = 78.0
+/// Where the bar of a row begins, below its name.
+pub const ROW_BAR: f32 = 21.0
 
-/// The kinds that were found, largest first. The candy behind a row is its share of the largest.
+/// The kinds that were found, largest first. The bar in a row is its share of the largest.
 priv fn kinds(a: App, mut v: ui.View<Msg>, w: f32) {
     let d: view Disk = a.files.disk
     let order: Vec<Kind> = []
     for k in KINDS { if d.sums[k.ix()].bytes > 0 || a.filters.selected(k) { order.push(k) } }
     order.sort_by { (x: Kind, y: Kind) -> Ordering => d.sums[y.ix()].bytes.cmp(d.sums[x.ix()].bytes) }
     if order.is_empty() { if !a.reading { say(mut v, "none", "Nothing to clean up here.", w, 0.75) }; return }
-    let most = std.num.max(d.sums[order[0].ix()].bytes, 1u64).to_f64()
     v.col("kinds", ui.Box { gap: 5.0 }) { mut v =>
         for k in order {
-            let sum = d.sums[k.ix()]
             let on = a.filters.selected(k)
-            let dim: f32 = if a.filters.categories != 0 && !on { 0.45 } else { 1.0 }
-            v.stack(k.label(), ui.Box { w: .Fixed(w), h: .Fixed(31.0) }) { mut v =>
+            let alpha: f32 = if on { 1.0 } else if a.filters.categories != 0 { 0.45 } else { 0.88 }
+            v.stack(k.label(), ui.Box { w: .Fixed(w), h: .Fixed(31.0), style: v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(ink(RAISED, 0.7)) }) }) { mut v =>
                 v.on_click(.Category(k))
-                let _ = v.paint_rect(sweet(ui.Rect.new(0.0, 0.0, w, 31.0), ink(DARK, 1.0), 1.0, 10.0, TRAY | (if on { PICKED } else { 0 }), a.lamp))
-                let share = std.num.max((w - SIZES) * (sum.bytes.to_f64() / most).to_f32(), 7.0)
-                if sum.bytes > 0 { let _ = v.paint_rect(sweet(ui.Rect.new(3.0, 3.0, share, 25.0), ink(k.flavour(), 1.0), dim * 0.92, std.num.min(8.0, share * 0.4), FLAT, a.lamp)) }
-                // Text changes colour where the candy ends, so it is drawn as chips of its own.
-                let f = ui.Font.sized(12.5, ui.FACE_SEMIBOLD)
-                let text = if on { "✓ ${k.label()}" } else { k.label() }
-                let wide = v.measure_text(text, f)
-                let inside = share > wide + 16.0
-                let _ = v.paint_text(text, ui.PaintText { at: ui.Rect.new(if inside { 12.0 } else { share + 11.0 }, 7.0, wide + 4.0, 18.0), color: ink(if inside { INK } else { PAPER }, 1.0), font: f })
-                let size = size_text(sum.bytes)
+                let f = ui.Font.sized(12.5, if on { STRONG } else { MEDIUM })
+                let size = size_text(d.sums[k.ix()].bytes)
                 let tail = v.measure_text(size, f)
-                let _ = v.paint_text(size, ui.PaintText { at: ui.Rect.new(w - 12.0 - tail, 7.0, tail + 4.0, 18.0), color: ink(PAPER, 1.0), font: f })
+                let _ = v.paint_text(if on { "✓ ${k.label()}" } else { k.label() }, ui.PaintText { at: ui.Rect.new(1.0, 1.0, w - tail - 10.0, 18.0), color: ink(PAPER, alpha), font: f })
+                let _ = v.paint_text(size, ui.PaintText { at: ui.Rect.new(w - tail - 1.0, 1.0, tail + 4.0, 18.0), color: ink(PAPER, alpha), font: f })
             }
         }
     }
@@ -106,7 +95,7 @@ priv fn tree_panel(a: App, mut v: ui.View<Msg>, w: f32) {
         if it.kind != .Tree { return }
         if a.checking == Option.Some(it.node) { say(mut v, "checking", "Checking worktree…", w, 0.9); return }
         if a.reviews.get_view(it.node) is .Some(r) {
-            v.text("verdict", r.verdict, font(mut v, 14.0, ui.FACE_SEMIBOLD, 1.0))
+            v.text("verdict", r.verdict, font(mut v, 14.0, STRONG, 1.0))
             fact(mut v, "Branch", r.branch, w)
             fact(mut v, "Files", r.local, w)
             fact(mut v, "Remote", r.remote, w)
@@ -114,8 +103,8 @@ priv fn tree_panel(a: App, mut v: ui.View<Msg>, w: f32) {
         } else { say(mut v, "trust", "Check only repositories you trust. GitHub uses gh to look up the commit.", w, 0.8) }
         if !a.busy {
             v.row("checks", ui.Box { gap: 6.0 }) { mut v =>
-                candy_button(a, mut v, "local", "Check Git", 104.0, 27.0, DARK, .CheckTree(false))
-                candy_button(a, mut v, "github", "Check Git and GitHub", w - 110.0, 27.0, DARK, .CheckTree(true))
+                button(mut v, "local", "Check Git", 104.0, 27.0, .Off, .CheckTree(false))
+                button(mut v, "github", "Check Git and GitHub", w - 110.0, 27.0, .Off, .CheckTree(true))
             }
         }
     }
@@ -127,20 +116,20 @@ priv fn largest(a: App, mut v: ui.View<Msg>, w: f32) {
     if n == 0 { return }
     let start = a.page * a.page_size()
     let end = std.num.min(start + a.page_size(), n)
-    if a.solid.open { v.row("other", ui.Box { w: .Fixed(w), h: .Fixed(33.0), align: .Center }) { mut v => heading(mut v, "title", "Folders to review"); v.space(); candy_button(a, mut v, "traces", "Largest files", 100.0, 27.0, DARK, .Review(false)) } }
+    if a.solid.open { v.row("other", ui.Box { w: .Fixed(w), h: .Fixed(33.0), align: .Center }) { mut v => heading(mut v, "title", "Folders to review"); v.space(); button(mut v, "traces", "Largest files", 100.0, 27.0, .Off, .Review(false)) } }
     v.row("pager", ui.Box { w: .Fixed(w), align: .Center, gap: 6.0, h: .Fixed(33.0) }) { mut v =>
         if !a.bulk.nodes.is_empty() {
-            v.text("picked", "${a.bulk.nodes.len()} selected  ·  ${size_text(a.bulk_size())}", font(mut v, 12.0, ui.FACE_SEMIBOLD, 1.0))
+            v.text("picked", "${a.bulk.nodes.len()} selected  ·  ${size_text(a.bulk_size())}", font(mut v, 12.0, STRONG, 1.0))
             v.space()
-            candy_button(a, mut v, "clear", "Clear", 56.0, 27.0, DARK, .ClearBulk)
-            candy_button(a, mut v, "review", "Review", 70.0, 27.0, LEMON, .ReviewBulk)
+            button(mut v, "clear", "Clear", 56.0, 27.0, .Off, .ClearBulk)
+            button(mut v, "review", "Review", 70.0, 27.0, .Main, .ReviewBulk)
             return
         }
-        candy_button(a, mut v, "sort", if a.oldest { "Oldest first" } else { "Largest first" }, 100.0, 27.0, DARK, .Sort)
+        button(mut v, "sort", if a.oldest { "Oldest first" } else { "Largest first" }, 100.0, 27.0, .Off, .Sort)
         v.space()
-        v.text("range", "${start + 1}–$end of ${count_text(n)}", font(mut v, 12.0, ui.FACE_MEDIUM, 0.75))
-        if start > 0 { candy_button(a, mut v, "back", "‹", 28.0, 27.0, DARK, .Page(false)) }
-        if end < n { candy_button(a, mut v, "next", "›", 28.0, 27.0, DARK, .Page(true)) }
+        v.text("range", "${start + 1}–$end of ${count_text(n)}", font(mut v, 12.0, MEDIUM, 0.75))
+        if start > 0 { button(mut v, "back", "‹", 28.0, 27.0, .Off, .Page(false)) }
+        if end < n { button(mut v, "next", "›", 28.0, 27.0, .Off, .Page(true)) }
     }
     for pos in start..end {
         let ix = a.results[pos].to_u64()
@@ -148,37 +137,32 @@ priv fn largest(a: App, mut v: ui.View<Msg>, w: f32) {
         let can = a.can_trash(it.node)
         let room = if can { w - 30.0 } else { w }
         v.row_ix(ix, ui.Box { w: .Fixed(w), h: .Fixed(38.0), align: .Center, gap: 8.0 }) { mut v =>
-            if can { tick(a, mut v, a.bulk.nodes.contains(it.node), .ToggleFolder(it.node)) }
-            v.row("entry", ui.Box { w: .Fixed(room), h: .Fixed(37.0), align: .Center, pad: ui.Insets.xy(7.0, 0.0), style: v.style(ui.Style { radius: 9.0, bg: .Some(ui.Color.clear()), hover_bg: .Some(ink(RAISED, 1.0)) }) }) { mut v =>
+            if can { tick(mut v, a.bulk.nodes.contains(it.node), .ToggleFolder(it.node)) }
+            v.row("entry", ui.Box { w: .Fixed(room), h: .Fixed(37.0), align: .Center, pad: ui.Insets.xy(7.0, 0.0), style: v.style(ui.Style { radius: 1.0, bg: .Some(ui.Color.clear()), hover_bg: .Some(ink(RAISED, 1.0)) }) }) { mut v =>
                 v.on_click(if can && !a.bulk.nodes.is_empty() { .ToggleFolder(it.node) } else { .Pick(it.node) })
                 v.col("summary", ui.Box { w: .Fixed(room - 88.0) }) { mut v =>
-                    v.text("name", fit(mut v, title(d, it), room - 90.0, ui.Font.sized(12.5, ui.FACE_MEDIUM), .Middle), font(mut v, 12.5, ui.FACE_MEDIUM, 1.0))
-                    v.text("own", "${it.kind.label()}  ·  ${age_text(it.age_days(d.now))}", font(mut v, 11.0, ui.FACE_REGULAR, 0.7))
+                    v.text("name", fit(mut v, title(d, it), room - 90.0, ui.Font.sized(12.5, MEDIUM), .Middle), font(mut v, 12.5, MEDIUM, 1.0))
+                    v.text("own", "${it.kind.label()}  ·  ${age_text(it.age_days(d.now))}", font(mut v, 11.0, PLAIN, 0.7))
                 }
                 v.space()
-                v.text("size", size_text(d.bytes(it.node)), font(mut v, 12.5, ui.FACE_MEDIUM, 0.88))
+                v.text("size", size_text(d.bytes(it.node)), font(mut v, 12.5, MEDIUM, 0.88))
             }
         }
     }
 }
 
-/// A checkbox. Empty, it is a hollow in the table; checked, it holds a sweet.
-priv fn tick(a: App, mut v: ui.View<Msg>, on: bool, move msg: Msg) {
+priv fn tick(mut v: ui.View<Msg>, on: bool, move msg: Msg) {
     v.stack("tick", ui.Box { w: .Fixed(22.0), h: .Fixed(22.0) }) { mut v =>
         v.on_click(move msg)
-        let _ = v.paint_rect(sweet(ui.Rect.new(0.0, 0.0, 22.0, 22.0), ink(GRAPE, 1.0), 1.0, 8.0, TRAY, a.lamp))
-        if !on { return }
-        let _ = v.paint_rect(sweet(ui.Rect.new(3.0, 3.0, 16.0, 16.0), ink(LEMON, 1.0), 1.0, 6.0, 0, a.lamp))
-        let f = ui.Font.sized(12.0, ui.FACE_SEMIBOLD)
-        let wide = v.measure_text("✓", f)
-        let _ = v.paint_text("✓", ui.PaintText { at: ui.Rect.new((22.0 - wide) * 0.5, 3.0, wide + 2.0, 17.0), color: ink(INK, 1.0), font: f })
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(3.0, 3.0, 16.0, 16.0), border_w: 1.0, border_color: ink(if on { HOT } else { LINE }, 1.0), fill: if on { ink(HOT, 1.0) } else { ui.Color.clear() } })
+        if on { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(7.0, 7.0, 8.0, 8.0), fill: ink(INK, 1.0) }) }
     }
 }
 
 priv fn bulk_review(a: App, mut v: ui.View<Msg>, w: f32) {
     let count = a.bulk.nodes.len()
-    v.text("review", "Review cleanup", font(mut v, 21.0, ROUND, 1.0))
-    v.text("selected", "${count_text(count)} ${if count == 1 { "folder" } else { "folders" }}  ·  ${size_text(a.bulk_size() + a.bulk.moved)}", font(mut v, 14.0, ui.FACE_MEDIUM, 0.88))
+    v.text("review", "Review cleanup", font(mut v, 21.0, STRONG, 1.0))
+    v.text("selected", "${count_text(count)} ${if count == 1 { "folder" } else { "folders" }}  ·  ${size_text(a.bulk_size() + a.bulk.moved)}", font(mut v, 14.0, MEDIUM, 0.88))
     gap(mut v, "listGap", 12.0)
     v.scroll("paths", ui.Box { w: .Fixed(w), h: .Fill }) { mut v =>
         for node in a.bulk.nodes {
@@ -189,11 +173,11 @@ priv fn bulk_review(a: App, mut v: ui.View<Msg>, w: f32) {
         }
     }
     gap(mut v, "actionsGap", 10.0)
-    if a.bulk.pending > 0 { v.text("progress", "Moving to Trash  ·  ${a.bulk.pending} left", font(mut v, 13.0, ui.FACE_MEDIUM, 0.9)); return }
+    if a.bulk.pending > 0 { v.text("progress", "Moving to Trash  ·  ${a.bulk.pending} left", font(mut v, 13.0, MEDIUM, 0.9)); return }
     held(a, mut v, w)
     v.row("confirm", ui.Box { w: .Fixed(w), gap: 8.0 }) { mut v =>
-        candy_button(a, mut v, "back", "Back", 74.0, 34.0, DARK, .Up)
-        candy_button(a, mut v, "move", "Move to Trash", w - 82.0, 34.0, TANGERINE, .MoveBulk)
+        button(mut v, "back", "Back", 74.0, 34.0, .Off, .Up)
+        button(mut v, "move", "Move to Trash", w - 82.0, 34.0, .Warn, .MoveBulk)
     }
 }
 
@@ -211,13 +195,13 @@ priv fn card(a: App, node: u32, mut v: ui.View<Msg>, w: f32) {
     v.col("card", ui.Box { w: .Fixed(w), style: card_style(mut v), gap: 4.0 }) { mut v =>
         let item = a.item()
         v.row("title", ui.Box { w: .Fixed(inner), align: .Center, gap: 5.0 }) { mut v =>
-            v.text("kind", if item is .Some(it) { it.kind.label() } else if d.is_dir(node) { "Folder" } else { "One large file" }, font(mut v, 12.0, ui.FACE_MEDIUM, 0.8))
+            v.text("kind", if item is .Some(it) { it.kind.label() } else if d.is_dir(node) { "Folder" } else { "One large file" }, font(mut v, 12.0, MEDIUM, 0.8))
             v.space()
-            if d.parent(node) != a.files.focus { candy_button(a, mut v, "locate", "Locate", 62.0, 25.0, DARK, .Locate) }
-            candy_button(a, mut v, "close", "Close", 56.0, 25.0, DARK, .Up)
+            if d.parent(node) != a.files.focus { button(mut v, "locate", "Locate", 62.0, 25.0, .Off, .Locate) }
+            button(mut v, "close", "Close", 56.0, 25.0, .Off, .Up)
         }
-        v.text("name", fit(mut v, if item is .Some(it) { title(d, it) } else { d.name(node) }, inner, ui.Font.sized(17.0, ROUND), .Middle), font(mut v, 17.0, ROUND, 1.0))
-        v.text("where", fit(mut v, place(a, d.path(node)), inner, ui.Font.sized(11.5, ui.FACE_REGULAR), .Front), font(mut v, 11.5, ui.FACE_REGULAR, 0.75))
+        v.text("name", fit(mut v, if item is .Some(it) { title(d, it) } else { d.name(node) }, inner, ui.Font.sized(17.0, STRONG), .Middle), font(mut v, 17.0, STRONG, 1.0))
+        v.text("where", fit(mut v, place(a, d.path(node)), inner, ui.Font.sized(11.5, PLAIN), .Front), font(mut v, 11.5, PLAIN, 0.75))
         let logical = d.nodes[node.to_u64()].logical
         fact(mut v, "On disk", size_text(d.bytes(node)), inner)
         if logical > d.bytes(node) + d.bytes(node) / 10 { fact(mut v, "Before compression", size_text(logical), inner) }
@@ -228,15 +212,15 @@ priv fn card(a: App, node: u32, mut v: ui.View<Msg>, w: f32) {
         if a.versions is .Some(list) { versions(a, list, mut v, inner) }
         gap(mut v, "gap", 6.0)
         v.row("buttons", ui.Box { gap: 6.0 }) { mut v =>
-            if a.can_trash(node) { candy_button(a, mut v, "drain", if a.busy { "Moving…" } else if a.armed { "Confirm" } else { "Move to Trash" }, 106.0, 32.0, if a.armed { LEMON } else { TANGERINE }, .Drain) }
+            if a.can_trash(node) { button(mut v, "drain", if a.busy { "Moving…" } else if a.armed { "Confirm" } else { "Move to Trash" }, 106.0, 32.0, if a.armed { .Armed } else { .Warn }, .Drain) }
             if a.history.open {
-                if a.then_path(node) != "" { candy_button(a, mut v, "revive", if a.busy { "Restoring…" } else { "Restore a copy" }, 116.0, 32.0, GRAPE, .Revive) }
-                candy_button(a, mut v, "copy", "Copy", 52.0, 32.0, DARK, .CopyPath)
+                if a.then_path(node) != "" { button(mut v, "revive", if a.busy { "Restoring…" } else { "Restore a copy" }, 116.0, 32.0, .Main, .Revive) }
+                button(mut v, "copy", "Copy", 52.0, 32.0, .Off, .CopyPath)
                 return
             }
-            if !a.in_snapshot() && a.zfs.set_of(d.path(node)) is .Some(_) { candy_button(a, mut v, "versions", "Versions", 78.0, 32.0, GRAPE, .FindVersions) }
-            if !a.host.remote() { candy_button(a, mut v, "reveal", "Open", 54.0, 32.0, DARK, .Reveal) }
-            candy_button(a, mut v, "copy", "Copy", 52.0, 32.0, DARK, .CopyPath)
+            if !a.in_snapshot() && a.zfs.set_of(d.path(node)) is .Some(_) { button(mut v, "versions", "Versions", 78.0, 32.0, .Main, .FindVersions) }
+            if !a.host.remote() { button(mut v, "reveal", "Open", 54.0, 32.0, .Off, .Reveal) }
+            button(mut v, "copy", "Copy", 52.0, 32.0, .Off, .CopyPath)
         }
     }
 }
@@ -247,10 +231,10 @@ priv fn versions(a: App, list: Vec<Version>, mut v: ui.View<Msg>, w: f32) {
     heading(mut v, "vh", if list.is_empty() { "No snapshot has this path" } else { "In snapshots" })
     for i in 0..std.num.min(list.len(), 4u64) {
         v.row("version$i", ui.Box { w: .Fixed(w), h: .Fixed(28.0), align: .Center, gap: 6.0 }) { mut v =>
-            v.text("snap", fit(mut v, list[i].snap, w - 160.0, ui.Font.sized(11.5, ui.FACE_MEDIUM), .Middle), font(mut v, 11.5, ui.FACE_MEDIUM, 0.95))
+            v.text("snap", fit(mut v, list[i].snap, w - 160.0, ui.Font.sized(11.5, MEDIUM), .Middle), font(mut v, 11.5, MEDIUM, 0.95))
             v.space()
-            v.text("size", if list[i].dir { date_text(list[i].changed) } else { size_text(list[i].bytes) }, font(mut v, 11.5, ui.FACE_REGULAR, 0.8))
-            candy_button(a, mut v, "restore", "Restore", 66.0, 24.0, DARK, .Restore(i))
+            v.text("size", if list[i].dir { date_text(list[i].changed) } else { size_text(list[i].bytes) }, font(mut v, 11.5, PLAIN, 0.8))
+            button(mut v, "restore", "Restore", 66.0, 24.0, .Off, .Restore(i))
         }
     }
 }

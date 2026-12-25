@@ -364,16 +364,6 @@ test "a folder that is read before the window has a size waits for it" {
     assert a.files.cells.len() == 1
 }
 
-test "the largest sections all taste different, and none is red" {
-    let taken: u32 = 0
-    for name in ["a", "a", "b", "imgen", "code", "home", "x", "y"] { taken = taken | (1u32 << flavour(name, taken).to_u32()) }
-    assert taken == 0xFF
-    for base in 0..8u64 { for name in ["one", "two", "three", "four", "five", "six"] {
-        let c = mixed(base, name)
-        assert !(c.r > 0.6 && c.g < 0.15 && c.b < 0.15)
-    } }
-}
-
 test "sizes, dates and names read well" {
     assert size_text(1_500_000_000) == "1.5 GB" && count_text(1234567) == "1,234,567"
     assert date_text(0) == "1970-01-01" && date_text(951_782_400) == "2000-02-29" && date_text(1_798_070_400) == "2026-12-24"
@@ -448,16 +438,137 @@ test "nothing is moved to the Trash on another machine or inside a snapshot" {
     assert b.in_snapshot() && !b.can_trash(0)
 }
 
-test "the light follows the pointer, settles, and goes out when it leaves" {
+test "the force follows the pointer, settles, and ends when it leaves" {
     let a = pooled()
     a.act(.Point { x: 900.0, y: 500.0 })
     let frames: u64 = 0
     while a.advance(1.0 / 60.0) && frames < 600 { frames += 1 }
-    assert frames < 600 && a.lamp.on > 0.95 && std.f32.abs(a.lamp.x - 900.0) < 2.0
+    assert frames < 600 && a.pointer.on > 0.95 && std.f32.abs(a.pointer.x - 900.0) < 2.0
     a.act(.Away)
     frames = 0
     while a.advance(1.0 / 60.0) && frames < 600 { frames += 1 }
-    assert frames < 600 && a.lamp.on < 0.02
+    assert frames < 600 && a.pointer.on < 0.02
+}
+
+// ---- The dots
+
+/// `/x` with the folders `a`, which holds `one` and `two`, and `b`.
+priv fn folders() -> Disk {
+    let d = Disk.new("/x", 0)
+    let a = d.add(0, "a", true, 0)
+    let _ = d.add(a, "one", true, 9_000_000)
+    let _ = d.add(a, "two", true, 5_000_000)
+    let _ = d.add(0, "b", true, 7_000_000)
+    d
+}
+
+/// A picture with one full cell per node, side by side.
+priv fn cells_of(nodes: Vec<(u32, ui.Rect)>, tone: f32) -> Picture {
+    let p = Picture {}
+    for n in nodes { p.cell(Shape { key: 1u64 << 36 | n.0.to_u64(), sum: 0, layer: 0, x: 0.0, y: 0.0 }, n.1, tone, (0.0, 0.0), 4.0, 4.0) }
+    p
+}
+
+priv fn land(mut f: Field) -> u64 {
+    let frames: u64 = 0
+    loop { f.step(1.0 / 60.0, Pointer {}); frames += 1; if !f.moving || frames > 900 { return frames } }
+}
+
+/// Every place has exactly one dot, and the dot lies on it.
+priv fn complete(f: Field) -> bool {
+    if f.dots.len() != f.now.spots.len() { return false }
+    let taken: Vec<bool> = std.Vec.filled(f.now.spots.len(), false)
+    for k in f.dots {
+        let at = f.now.shapes[k.shape.to_u64()].from + k.spot.to_u64()
+        let (x, y) = f.goal(k)
+        if taken[at] || (k.x - x).abs() > 0.5 || (k.y - y).abs() > 0.5 { return false }
+        taken[at] = true
+    }
+    true
+}
+
+test "after any change every place gets one dot, and all come to rest" {
+    let d = folders()
+    let f = Field {}
+    let (left, right) = (ui.Rect.new(0.0, 0.0, 300.0, 200.0), ui.Rect.new(300.0, 0.0, 300.0, 200.0))
+    let steps: Vec<Vec<(u32, ui.Rect)>> = [[(1, left), (4, right)], [(2, right), (3, left)], [(4, ui.Rect.new(10.0, 10.0, 40.0, 40.0))], [], [(1, ui.Rect.new(0.0, 0.0, 600.0, 200.0))]]
+    for i in 0..steps.len() {
+        f.pour(cells_of(steps[i].clone(), 0.3 + 0.1 * i.to_f32()), d, 1)
+        let frames = land(mut f)
+        assert frames < 300 && complete(f)
+    }
+}
+
+test "a cell that stays the same keeps its dots where they are" {
+    let d = folders()
+    let f = Field {}
+    let b = ui.Rect.new(300.0, 0.0, 300.0, 200.0)
+    f.pour(cells_of([(1, ui.Rect.new(0.0, 0.0, 300.0, 200.0)), (4, b)], 0.6), d, 1)
+    let _ = land(mut f)
+    let before = f.dots.clone()
+    f.pour(cells_of([(4, b), (1, ui.Rect.new(0.0, 0.0, 300.0, 150.0))], 0.6), d, 1)
+    f.step(1.0 / 60.0, Pointer {})
+    let still: u64 = 0
+    for i in 0..f.dots.len() { if before[i].shape == 1 { still += 1; assert f.dots[i].x == before[i].x && f.dots[i].y == before[i].y && f.dots[i].shape == 0 } }
+    assert still > 500
+}
+
+test "a folder that opens gives its dots to the folders in it, and gets them back" {
+    let d = folders()
+    let f = Field {}
+    let b = ui.Rect.new(300.0, 0.0, 300.0, 200.0)
+    let shut: Vec<(u32, ui.Rect)> = [(1, ui.Rect.new(0.0, 0.0, 300.0, 200.0)), (4, b)]
+    f.pour(cells_of(shut, 0.6), d, 1)
+    let _ = land(mut f)
+    let was = f.dots.clone()
+    f.pour(cells_of([(2, ui.Rect.new(0.0, 0.0, 180.0, 200.0)), (3, ui.Rect.new(180.0, 0.0, 120.0, 200.0)), (4, b)], 0.6), d, 1)
+    for i in 0..was.len() { assert was[i].shape == 1 || f.dots[i].shape == GONE || f.dots[i].shape < 2 }
+    let _ = land(mut f)
+    assert complete(f)
+    f.pour(cells_of(shut, 0.6), d, 1)
+    for k in f.dots { assert k.x > 299.0 || k.shape == GONE || k.shape == 0 }
+}
+
+test "the pointer pushes the dots near it a little, and they return" {
+    let d = folders()
+    let f = Field {}
+    f.pour(cells_of([(1, ui.Rect.new(0.0, 0.0, 600.0, 400.0))], 0.6), d, 1)
+    let _ = land(mut f)
+    let was = f.dots.clone()
+    for _ in 0..90u64 { f.step(1.0 / 60.0, Pointer { x: 300.0, y: 200.0, on: 1.0 }) }
+    let most: f32 = 0.0
+    for i in 0..was.len() {
+        let off = std.num.max((f.dots[i].x - was[i].x).abs(), (f.dots[i].y - was[i].y).abs())
+        most = std.num.max(most, off)
+        if (was[i].x - 300.0).abs() > 121.0 || (was[i].y - 200.0).abs() > 121.0 { assert off < 0.01 }
+    }
+    assert most > 3.0 && most < 25.0 && !f.moving
+    let _ = land(mut f)
+    assert complete(f)
+}
+
+test "dots that arrive beside a resting pointer come to rest too" {
+    let d = folders()
+    let f = Field {}
+    let cell = ui.Rect.new(200.0, 100.0, 300.0, 300.0)
+    f.pour(cells_of([(4, ui.Rect.new(0.0, 0.0, 200.0, 100.0))], 0.6), d, 1)
+    let _ = land(mut f)
+    f.pour(cells_of([(1, cell)], 0.6), d, 1)
+    let frames: u64 = 0
+    while f.moving && frames < 900 { f.step(1.0 / 60.0, Pointer { x: 300.0, y: 200.0, on: 1.0 }); frames += 1 }
+    assert frames < 300
+}
+
+test "a bar in a list that scrolls takes its dots along" {
+    let d = folders()
+    let f = Field {}
+    for y in [100.0f32, 40.0f32] {
+        let p = Picture {}
+        p.bar(Shape { key: 9, sum: 0, layer: 0, x: 10.0, y }, 300.0, 8.0, 0.5, 0.6, 0.9, 0.0)
+        f.pour(move p, d, 1)
+        if y > 50.0 { let _ = land(mut f) }
+        assert complete(f) && !f.moving
+    }
 }
 
 // ---- The 3D view

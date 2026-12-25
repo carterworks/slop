@@ -1,0 +1,410 @@
+/// Turns what the window shows into shapes for the dots and lines around them.
+namespace babesia
+
+pub const PAPER: u32 = 0xd8f4ff
+pub const HOT: u32 = 0x5fd9ff
+pub const LINE: u32 = 0x1c6f92
+/// The one warm colour. It marks what can go, and buttons that remove something.
+pub const AMBER: u32 = 0xffc637
+
+/// Keys of shapes that belong to the window and not to a folder.
+priv const WINDOW: u64 = 0xFFF_FFFFu64 << 36
+/// The dots on a tilted plate are a little closer, because its rows are short.
+priv const TIGHT: f32 = 3.6
+
+/// Hundredths of an em for the letters from space to tilde in Chakra Petch SemiBold.
+priv const WIDTHS: [u8; 95] = [
+    26, 26, 42, 71, 63, 86, 65, 24, 34, 34, 35, 56, 23, 42, 23, 50, 64, 37, 57, 60, 57, 60, 61, 51, 63, 62, 22, 22, 61, 56, 61, 55
+    83, 64, 66, 65, 68, 60, 57, 67, 69, 27, 57, 64, 55, 79, 69, 69, 64, 69, 67, 63, 58, 69, 64, 87, 64, 62, 58, 33, 52, 33, 65, 46
+    24, 57, 59, 55, 60, 58, 39, 60, 59, 26, 28, 55, 25, 85, 58, 58, 60, 59, 40, 53, 41, 58, 50, 72, 52, 58, 49, 37, 25, 37, 58
+]
+
+/// How wide `s` is, without a window to ask.
+pub fn wide(s: str, size: f32) -> f32 {
+    let sum: u64 = 0
+    for c in s.chars() { sum += if c >= 32 && c < 127 { WIDTHS[c.to_u64() - 32].to_u64() } else { 62 } }
+    sum.to_f32() * size * 0.01
+}
+
+/// What stands in the corner of a cell, and how much room it takes there.
+@derive(Copy) pub struct Tag { size: f32, small: f32, big: bool, two: bool, amber: bool, w: f32, h: f32 }
+
+pub fn cell_name(a: App, c: Chart, k: Cell) -> str {
+    if k.node == REST { return if c.matches { "other matches" } else { "small files" } }
+    if a.tab == .Files && c.disk.item_at(k.node) is .Some(ix) { title(c.disk, c.disk.items[ix]) } else { chain_name(c.disk, k) }
+}
+
+/// Files that can be made again, and space that only snapshots hold.
+pub fn can_go(a: App, c: Chart, k: Cell) -> bool {
+    if k.group || k.node == REST { return false }
+    if a.tab == .Pools { return a.slots[k.node.to_u64()].part is .Snaps }
+    c.disk.item_at(k.node).is_some() || k.level > 0.5
+}
+
+pub fn amber_word(a: App) -> str { if a.tab == .Pools { "Only in snapshots" } else { "Can be made again" } }
+
+/// Nothing for a cell without room for a name. `name` is empty when it does not matter how long it is.
+pub fn tag_of(a: App, c: Chart, k: Cell, name: str) -> Option<Tag> {
+    let r = k.rect
+    if k.group || r.w < 46.0 || r.h < 25.0 { return .None }
+    let big = r.w > 150.0 && r.h > 96.0
+    let size: f32 = if big { 15.0 } else if k.depth == 0 { 13.0 } else { 11.5 }
+    let small: f32 = if !big { if size > 12.0 { 12.0 } else { 10.5 } } else if r.w > 240.0 && r.h > 150.0 { 32.0 } else { 23.0 }
+    let room = r.w - 16.0
+    let own = wide(name, size)
+    // Five letters are the least that a shortened name keeps.
+    if own > room && (k.node == REST || room < size * 3.6) { return .None }
+    let number = wide(size_text(k.bytes), small)
+    let two = number <= room && r.h > size * 1.32 + small * 1.25 + 12.0
+    let amber = big && can_go(a, c, k)
+    let across = std.num.max(std.num.max(std.num.min(own, room), if two { number } else { 0.0 }), if amber { wide(amber_word(a), 11.0) + 12.0 } else { 0.0 })
+    .Some(Tag { size, small, big, two, amber, w: std.num.min(across + 18.0, r.w), h: 9.0 + size * 1.32 + (if two { small * 1.25 } else { 0.0 }) + (if amber { 24.0 } else { 0.0 }) })
+}
+
+/// How dense a cell is: what changed today is almost full, what nobody touched for years almost empty.
+pub fn tone_of(a: App, c: Chart, k: Cell) -> f32 {
+    if k.node == REST { return 0.24 }
+    if a.tab == .Pools {
+        return match a.slots[k.node.to_u64()].part { .Snaps => 0.3, .Reserved => 0.16, .Free => 0.05, _ => 0.62 }
+    }
+    let changed = c.disk.nodes[k.node.to_u64()].newest
+    if changed == 0 { return 0.5 }
+    let days = a.now.saturating_sub(changed).to_f32() / 86400.0
+    0.2 + 0.68 * (1.0 - std.num.clamp(std.f32.ln(1.0 + days) / 7.0, 0.0, 1.0))
+}
+
+fn App.home_key(a: App) -> u64 { a.era << 2 | if a.tab == .Pools { 1u64 } else if a.history.open { 2u64 } else { 0u64 } }
+
+/// The cell or a frame around it is what a click would act on.
+fn lit(c: Chart, cs: Vec<Cell>, i: u64) -> bool {
+    let .Some(over) = c.hover else { return false }
+    let at = i
+    loop {
+        if cs[at].top == over && cs[at].node != REST { return true }
+        if cs[at].up == NONE { return false }
+        at = cs[at].up.to_u64()
+    }
+}
+
+/// Which folder a shape belongs to. The dots of "small files" belong to the folder around them.
+priv fn key_of(home: u64, layer: u64, cs: Vec<Cell>, i: u64, focus: u32) -> u64 {
+    let k = cs[i]
+    let node = if k.node != REST { k.top } else if k.up == NONE { focus } else { cs[k.up.to_u64()].node }
+    home << 36 | layer << 33 | (if k.node == REST { 1u64 << 32 } else { 0 }) | node.to_u64()
+}
+
+priv fn App.map_shapes(a: App, c: Chart, mut p: Picture) {
+    let home = a.home_key()
+    let full = c.rect()
+    if a.solid.open && !c.plates.is_empty() {
+        let (bw, bh) = plate_size(c)
+        let (px, py) = (TIGHT * full.w / bw, TIGHT * full.h / bh)
+        for i in 0..c.plates.len() {
+            let q: view Plate = c.plates[i]
+            let m = a.plane(i)
+            for j in 0..q.cells.len() {
+                let k = q.cells[j]
+                if k.group || k.rect.w / px < 2.0 || k.rect.h / py < 1.6 { continue }
+                p.cell(Shape { key: key_of(home, i, q.cells, j, q.root), sum: 0, layer: i + 1, x: 0.0, y: 0.0, lift: m.height(k), lit: lit(c, q.cells, j) }, k.rect, tone_of(a, c, k), (0.0, 0.0), px, py)
+            }
+        }
+        return
+    }
+    let pitch = pitch_for(c.w, c.h)
+    for i in 0..c.cells.len() {
+        let k = c.cells[i]
+        if k.group || k.rect.w < 9.0 || k.rect.h < 9.0 { continue }
+        let hole = if tag_of(a, c, k, cell_name(a, c, k)) is .Some(t) { (t.w, t.h) } else { (0.0f32, 0.0f32) }
+        p.cell(Shape { key: key_of(home, 0, c.cells, i, c.focus), sum: 0, layer: 1, x: 0.0, y: 0.0, lit: lit(c, c.cells, i) }, k.rect, tone_of(a, c, k), hole, pitch, pitch)
+    }
+}
+
+/// The shares of the bar below the large number: bytes, density and brightness.
+@derive(Copy) pub struct Slice { bytes: u64, tone: f32, white: f32 }
+
+fn App.file_shares(a: App) -> (u64, Vec<Slice>) {
+    let d: view Disk = a.files.disk
+    let whole = d.root == "/" && a.space.total > 0 && !a.reading
+    let (bad, used) = (d.bloat(0), d.bytes(0))
+    (if whole { a.space.total } else { std.num.max(used, 1u64) }, [Slice { bytes: if whole { (a.space.total - a.space.free).saturating_sub(bad) } else { used - bad }, tone: 0.42, white: 0.0 }, Slice { bytes: bad, tone: 0.95, white: 0.75 }])
+}
+
+fn set_shares(s: Set) -> Vec<Slice> {
+    [Slice { bytes: s.live, tone: 0.85, white: 0.35 }, Slice { bytes: s.snaps, tone: 0.42, white: 0.0 }, Slice { bytes: s.reserved, tone: 0.2, white: 0.0 }, Slice { bytes: s.used.saturating_sub(s.live + s.snaps + s.reserved), tone: 0.62, white: 0.0 }]
+}
+
+priv fn tube_shapes(mut p: Picture, key: u64, r: ui.Rect, total: u64, shares: Vec<Slice>, clip: (f32, f32)) {
+    let x = r.x + 4.0
+    let taken: f32 = 0.0
+    for i in 0..shares.len() {
+        let w = ((r.w - 8.0).to_f64() * shares[i].bytes.to_f64() / std.num.max(total, 1u64).to_f64()).to_f32()
+        if w < 1.5 { continue }
+        p.bar(Shape { key: key + i, sum: 0, layer: 0, x, y: r.y + 4.0, top: clip.0, end: clip.1 }, w, 12.0, 1.0, shares[i].tone, shares[i].tone, shares[i].white)
+        x += w
+        taken += w
+    }
+    if taken < r.w - 12.0 { p.bar(Shape { key: key + 9, sum: 0, layer: 0, x, y: r.y + 4.0, top: clip.0, end: clip.1 }, r.w - 8.0 - taken, 12.0, 0.0, 0.0, 0.0, 0.0) }
+}
+
+/// Everything in the window that is made of dots. The places of the panel's parts come from the last layout.
+fn App.picture(a: App, scene: ui.Scene<Msg>) -> Picture {
+    let p = Picture {}
+    if a.tab == .Files { a.map_shapes(a.files, mut p) } else { a.map_shapes(a.pools, mut p) }
+    let root = ui.key("root")
+    let panel = root.child("panel")
+    if scene.rect_of(root.child("left").child("top").child("name")) is .Some(r) { p.penguin(Shape { key: WINDOW, sum: 0, layer: 0, x: r.x + 1.0, y: r.y + 5.0 }) }
+    if scene.rect_of(root.child("left").child("strip")) is .Some(r) { a.date_shapes(r, mut p) }
+    if a.ask.is_some() || a.tab == .Files && a.history.open { return p }
+    let open = (-1.0e6f32, 1.0e6f32)
+    if a.tab == .Files {
+        let d: view Disk = a.files.disk
+        if scene.rect_of(panel.child("total")) is .Some(r) { p.figure(figure_at(r), size_text(a.shown.to_u64())) }
+        let (total, shares) = a.file_shares()
+        if scene.rect_of(panel.child("tube")) is .Some(r) { tube_shapes(mut p, WINDOW + 100, r, total, shares, open) }
+        let list = panel.child(if a.reading { "scanKinds" } else { "categories" })
+        if scene.rect_of(list) is .Some(box) {
+            let most: u64 = 1
+            for k in KINDS { most = std.num.max(most, d.sums[k.ix()].bytes) }
+            for k in KINDS {
+                let .Some(r) = scene.rect_of(list.child("kinds").child(k.label())) else { continue }
+                let on = a.filters.categories == 0 || a.filters.selected(k)
+                p.bar(Shape { key: WINDOW + 200 + k.ix(), sum: 0, layer: 0, x: r.x, y: r.y + ROW_BAR, top: box.y, end: box.y + box.h }, r.w, 8.0, (d.sums[k.ix()].bytes.to_f64() / most.to_f64()).to_f32(), if on { 0.55 } else { 0.2 }, if on { 0.95 } else { 0.3 }, if a.filters.selected(k) { 0.7 } else { 0.0 })
+            }
+        }
+        for i in 0..a.files.traces.len() {
+            let .Some(r) = scene.rect_of(panel.child("trace$i")) else { continue }
+            let n = a.files.traces[i]
+            let share = (d.bytes(n).to_f64() / std.num.max(d.bytes(a.files.traces[0]), 1u64).to_f64()).to_f32()
+            p.bar(Shape { key: WINDOW + 300 + i, sum: 0, layer: 0, x: r.x, y: r.y + ROW_BAR + 2.0 }, r.w, 8.0, share, 0.55, 0.95, if a.files.pinned == n { 0.7 } else { 0.0 })
+        }
+        return p
+    }
+    if a.set is .Some(i) {
+        let s: view Set = a.zfs.sets[i.to_u64()]
+        if scene.rect_of(panel.child("used")) is .Some(r) { p.figure(figure_at(r), size_text(s.used)) }
+        if scene.rect_of(panel.child("tube")) is .Some(r) { tube_shapes(mut p, WINDOW + 100, r, s.used, set_shares(s), open) }
+        if scene.rect_of(panel.child("timeline")) is .Some(r) && a.snaps.get_view(s.name) is .Some(snaps) { a.snap_shapes(snaps.list, r, mut p) }
+        return p
+    }
+    let list = panel.child("pools")
+    let .Some(box) = scene.rect_of(list) else { return p }
+    for i in 0..a.zfs.pools.len() {
+        let q: view Pool = a.zfs.pools[i]
+        let .Some(r) = scene.rect_of(list.child(q.name).child("tube")) else { continue }
+        tube_shapes(mut p, WINDOW + 400 + i * 10, r, q.size, [Slice { bytes: q.alloc, tone: 0.8, white: if q.cap >= 80 { 0.8 } else { 0.15 } }], (box.y, box.y + box.h))
+    }
+    p
+}
+
+priv fn figure_at(r: ui.Rect) -> Shape { Shape { key: WINDOW + 1, sum: 0, layer: 0, x: r.x + 2.0, y: r.y + (r.h - 11.0 * FIGURE_PITCH) * 0.5 } }
+
+/// One column per moment, as tall as the folder on the map was then. A stub is not read yet.
+priv fn App.date_shapes(a: App, r: ui.Rect, mut p: Picture) {
+    let h: view History = a.history
+    let n = h.moments.len()
+    let most: u64 = 1
+    for i in 0..n { if h.knows(i) { most = std.num.max(most, h.size(i, a.files.focus)) } }
+    let slot = r.w / n.to_f32()
+    let w = std.num.min(slot - std.num.min(slot * 0.2, 5.0), 64.0)
+    for i in 0..n {
+        let share = if h.knows(i) { (h.size(i, a.files.focus).to_f64() / most.to_f64()).to_f32() } else { 0.0 }
+        p.column(Shape { key: WINDOW + 1000 + i, sum: 0, layer: 0, x: r.x + slot * (i.to_f32() + 0.5) - w * 0.5, y: r.y + 8.0 }, w, BARS_H - 3.0, 4.0 + (BARS_H - 12.0) * share, if i == h.at { 1.0 } else if h.knows(i) { 0.45 } else { 0.12 }, if i == h.at { 0.75 } else { 0.0 })
+    }
+}
+
+/// When snapshots were taken, from the oldest to now. The height is what only that one holds.
+priv fn App.snap_shapes(a: App, list: Vec<Snap>, r: ui.Rect, mut p: Picture) {
+    if list.is_empty() { return }
+    let first = list[0].created
+    let span = std.num.max(a.now.to_u64().saturating_sub(first), 1u64).to_f64()
+    let most: u64 = 1
+    for s in list { most = std.num.max(most, s.used) }
+    for i in 0..list.len() {
+        let s: view Snap = list[i]
+        let x = 8.0 + (r.w - 22.0) * (std.num.min(s.created.saturating_sub(first).to_f64() / span, 1.0)).to_f32()
+        let on = a.marked.contains(s.name)
+        p.column(Shape { key: WINDOW + 5000 + i, sum: 0, layer: 0, x: r.x + x, y: r.y }, 7.0, 52.0, 5.0 + 38.0 * std.f32.sqrt((s.used.to_f64() / most.to_f64()).to_f32()), if on { 1.0 } else if s.holds > 0 { 0.8 } else { 0.5 }, if on { 0.85 } else { 0.0 })
+    }
+}
+
+// ---- Lines
+
+priv fn white_line(alpha: f32) -> u32 { pack(0.9, 0.98, 1.0, alpha) }
+priv fn blue_line(alpha: f32) -> u32 { pack(0.24, 0.76, 0.98, alpha) }
+
+/// Where the cells of the map and of the one it comes from are now.
+@derive(Copy) pub struct Passage { past: bool, from: ui.Rect, to: ui.Rect, alpha: f32 }
+
+/// The folder the map leaves and the one it enters move as one picture.
+pub fn Chart.passages(c: Chart) -> Vec<Passage> {
+    let full = c.rect()
+    if c.zoom >= 1.0 { return [Passage { past: false, from: full, to: full, alpha: 1.0 }] }
+    // Fast at first, then a long soft landing.
+    let left = 1.0 - c.zoom
+    let e = 1.0 - left * left * left * left
+    let depth = if c.inward { e } else { 1.0 - e }
+    let frame = between(c.gate, full, depth)
+    [
+        Passage { past: c.inward, from: c.gate, to: frame, alpha: (1.0 - depth) * (1.0 - depth) }
+        Passage { past: !c.inward, from: full, to: frame, alpha: std.num.min(1.0, depth * 1.6) }
+    ]
+}
+
+priv fn App.map_lines(a: App, c: Chart, mut f: Field) {
+    if a.solid.spread > 0.0 && !c.plates.is_empty() { a.plate_lines(c, mut f); return }
+    let clip = ui.Rect.new(PAD, TOP_H, c.w, c.h)
+    for way in c.passages() {
+        let cs: view Vec<Cell> = if way.past { c.past } else { c.cells }
+        for i in 0..cs.len() {
+            let k = cs[i]
+            let r = carry(k.at, way.from, way.to)
+            if r.w < 3.0 || r.h < 3.0 { continue }
+            r.x += PAD
+            r.y += TOP_H
+            let over = lit(c, cs, i)
+            let mine = over && c.hover == Option.Some(k.top)
+            let alpha = way.alpha * k.seen * if over { 1.0 } else if k.depth == 0 { 0.95 } else if k.depth == 1 { 0.6 } else { 0.4 }
+            if c.picked == Option.Some(k.node) && k.node != REST { f.frame(r, clip, 2.4, 0.4, white_line(way.alpha)) }
+            else if mine { f.frame(r, clip, 1.4, 0.3, white_line(alpha)) }
+            else { f.frame(r, clip, if k.depth == 0 { 1.2 } else { 1.0 }, if k.depth == 0 { 0.2 } else { 0.0 }, blue_line(alpha)) }
+        }
+    }
+}
+
+priv fn App.plate_lines(a: App, c: Chart, mut f: Field) {
+    let k = a.solid.ease()
+    let full = c.rect()
+    let left = 1.0 - c.zoom
+    let fresh = 1.0 - left * left * left
+    let shown = std.num.clamp((k - 0.68) * 3.125, 0.0, 1.0) * fresh
+    let points: Vec<Option<(f32, f32)>> = []
+    for i in 0..c.plates.len() {
+        let q: view Plate = c.plates[i]
+        let m = a.plane(i)
+        let alpha = fresh * if i == 0 { 1.0 } else { std.num.clamp(k * 4.0 - i.to_f32() * 0.4, 0.0, 1.0) }
+        let base = ui.Rect.new(-6.0, -6.0 * full.h / full.w, full.w + 12.0, full.h + 12.0 * full.h / full.w)
+        if k > 0.02 { f.tilted(m, base, 0.0, full, 1.2, 0.2, blue_line(alpha * k * 0.8)) }
+        for j in 0..q.cells.len() {
+            let cell = q.cells[j]
+            if cell.rect.w / full.w * m.at.w < 3.0 || cell.rect.h / full.h * m.at.h < 2.0 { continue }
+            let mine = c.hover == Option.Some(cell.top) && cell.node != REST
+            let picked = c.picked == Option.Some(cell.node) && cell.node != REST
+            f.tilted(m, cell.rect, m.height(cell), full, if picked { 2.2 } else if mine { 1.4 } else { 1.0 }, if picked || mine { 0.3 } else { 0.0 }, if picked || mine { white_line(alpha) } else { blue_line(alpha * if cell.depth == 0 { 0.8 } else { 0.42 }) })
+        }
+        points.push(if c.crossing(q) is .Some(end) { let (x, y) = m.point(end, full); .Some((x + PAD, y + TOP_H)) } else { .None })
+        if i + 1 < c.plates.len() && shown > 0.0 {
+            let up = a.plane(i + 1)
+            for corner in [(0.0f32, 0.0f32), (1.0f32, 0.0f32), (0.0f32, 1.0f32), (1.0f32, 1.0f32)] {
+                let (x0, y0) = m.place(q.anchor.x + q.anchor.w * corner.0, q.anchor.y + q.anchor.h * corner.1, m.step, full)
+                let (x1, y1) = up.place(base.x + base.w * corner.0, base.y + base.h * corner.1, 0.0, full)
+                f.line_around(x0 + PAD, y0 + TOP_H, x1 + PAD, y1 + TOP_H, 1.0, 0.0, blue_line(shown * 0.28))
+            }
+        }
+        if points[i] is .Some(here) {
+            f.line(here.0, here.1, here.0, here.1, 7.0, 0.5, white_line(shown))
+            if i > 0 && points[i - 1] is .Some(below) { f.beads(below, here, a.solid.clock, shown) }
+        }
+    }
+}
+
+/// A rectangle on a plate.
+priv fn Field.tilted(mut f: Field, m: Plane, r: ui.Rect, height: f32, full: ui.Rect, wide: f32, glow: f32, tint: u32) {
+    let (x0, y0) = m.place(r.x, r.y, height, full)
+    let (x1, y1) = m.place(r.x + r.w, r.y, height, full)
+    let (x2, y2) = m.place(r.x + r.w, r.y + r.h, height, full)
+    let (x3, y3) = m.place(r.x, r.y + r.h, height, full)
+    f.line_around(x0 + PAD, y0 + TOP_H, x1 + PAD, y1 + TOP_H, wide, glow, tint)
+    f.line_around(x1 + PAD, y1 + TOP_H, x2 + PAD, y2 + TOP_H, wide, glow, tint)
+    f.line_around(x2 + PAD, y2 + TOP_H, x3 + PAD, y3 + TOP_H, wide, glow, tint)
+    f.line_around(x3 + PAD, y3 + TOP_H, x0 + PAD, y0 + TOP_H, wide, glow, tint)
+}
+
+/// The path from one plate to the next, with lights that run along it.
+priv fn Field.beads(mut f: Field, from: (f32, f32), to: (f32, f32), clock: f32, alpha: f32) {
+    if alpha <= 0.0 { return }
+    f.line_around(from.0, from.1, to.0, to.1, 1.0, 0.12, white_line(alpha * 0.45))
+    for i in 0..4u64 {
+        let at = clock * 0.4 + i.to_f32() * 0.25
+        let k = at - std.f32.floor(at)
+        let (x, y) = (from.0 + (to.0 - from.0) * k, from.1 + (to.1 - from.1) * k)
+        f.line(x, y, x, y, 3.4, 0.35, white_line(alpha * std.num.min(1.0, 5.0 * k * (1.0 - k))))
+    }
+}
+
+/// A name that lies over a plate, on ground of its own.
+pub struct Sign { text: str, bytes: str, at: ui.Rect, tall: bool }
+
+/// The names of the largest cells on each plate. The path stays free.
+pub fn App.signs(a: App, c: Chart) -> Vec<Sign> {
+    let out: Vec<Sign> = []
+    if a.solid.ease() < 0.8 { return out }
+    let full = c.rect()
+    for i in 0..c.plates.len() {
+        let q: view Plate = c.plates[i]
+        let m = a.plane(i)
+        let crossing = if c.crossing(q) is .Some(end) { m.point(end, full) } else { (0.0f32, -1000.0f32) }
+        for k in q.cells {
+            if k.depth != 0 || k.node == REST { continue }
+            let w = k.rect.w / full.w * m.at.w
+            let h = k.rect.h / full.h * m.at.h
+            if w < 64.0 || h < 24.0 { continue }
+            let (cx, cy) = m.point(k, full)
+            let bytes = size_text(k.bytes)
+            let text = cut_to(chain_name(c.disk, k), std.num.min(w - 26.0, 170.0), 12.0)
+            if text == "" { continue }
+            let tall = h > 46.0
+            let across = std.num.max(wide(text, 12.0), if tall { wide(bytes, 11.0) } else { 0.0 }) + 16.0
+            let at = ui.Rect.new(cx - across * 0.5, cy - (if tall { 18.0 } else { 10.0 }), across, if tall { 36.0 } else { 20.0 })
+            if (crossing.0 - cx).abs() < across * 0.5 + 9.0 && crossing.1 > at.y - 8.0 && crossing.1 < at.y + at.h + 8.0 {
+                let right = crossing.0 + 12.0
+                at.x = if right + across < cx + w * 0.5 { right } else { crossing.0 - 12.0 - across }
+                if at.x < cx - w * 0.5 { at.x = cx - across * 0.5; at.y = crossing.1 + 10.0; if at.y + at.h > cy + h * 0.5 { continue } }
+            }
+            out.push(Sign { text, bytes, at, tall })
+        }
+    }
+    out
+}
+
+/// Shortens `s` in the middle until it fits into `w` points.
+pub fn cut_to(s: str, w: f32, size: f32) -> str {
+    if wide(s, size) <= w { return s.clone() }
+    let all: Vec<std.text.Char> = []
+    for c in s.chars() { all.push(c) }
+    let keep = all.len()
+    while keep > 5 {
+        keep -= 1
+        let out = ""
+        for i in 0..(keep + 1) / 2 { std.text.push_char(mut out, all[i]) }
+        out.push("…")
+        for i in all.len() - keep / 2..all.len() { std.text.push_char(mut out, all[i]) }
+        if wide(out, size) <= w { return out }
+    }
+    ""
+}
+
+/// One frame of dots and lines for the layout that `scene` shows.
+pub fn App.glow(mut a: App, scene: ui.Scene<Msg>, dt: f32) {
+    let f = std.mem.replace(mut a.dots, Field {})
+    {
+        let c: view Chart = if a.tab == .Files { a.files } else { a.pools }
+        f.full = c.rect()
+        f.planes.clear()
+        if c.plates.is_empty() { f.planes.push(Plane { at: c.rect(), skew: 0.0, slope: 0.0, step: 0.0 }) }
+        for i in 0..c.plates.len() { f.planes.push(a.plane(i)) }
+        f.pour(a.picture(scene), c.disk, a.home_key())
+        f.step(dt, a.pointer)
+        f.clear.clear()
+        if a.solid.spread > 0.0 { for s in a.signs(c) { f.clear.push(ui.Rect.new(s.at.x + PAD, s.at.y + TOP_H, s.at.w, s.at.h)) } }
+        a.map_lines(c, mut f)
+        f.draw(DOT * std.num.min(1.5, pitch_for(c.w, c.h) / PITCH))
+    }
+    a.dots = move f
+}
+
+/// While a disk is read, a band of light crosses the window. 0 without one.
+pub fn App.sweep(a: App) -> f32 {
+    if !a.reading || a.dots.calm { return 0.0 }
+    let at = a.dots.clock * 0.35
+    std.num.max(at - std.f32.floor(at), 0.001)
+}

@@ -1,114 +1,29 @@
-/// Draws the 3D view: the plates, the path through them and their names.
+/// Draws the 3D view: the names on the plates, and the list of files beside them.
 namespace babesia
 
-priv const STRING_GAP: f32 = 13.0
-
+/// What the plates say. Their dots and lines are in `flow.blood`.
 priv fn plates(a: App, c: Chart, mut v: ui.View<Msg>) {
-    let k = a.solid.ease()
-    let full = c.rect()
     let left = 1.0 - c.zoom
-    let fresh = 1.0 - left * left * left
-    let points: Vec<(f32, f32)> = []
+    let shown = std.num.clamp((a.solid.ease() - 0.8) * 5.0, 0.0, 1.0) * (1.0 - left * left * left)
+    if shown <= 0.0 { return }
+    let room: f32 = if c.w > 720.0 { 118.0 } else { 76.0 }
     for i in 0..c.plates.len() {
         let p: view Plate = c.plates[i]
         let m = a.plane(i)
-        let alpha = fresh * if i == 0 { 1.0 } else { std.num.clamp(k * 4.0 - i.to_f32() * 0.4, 0.0, 1.0) }
-        // The path goes in under the plate, so it is drawn first.
-        if c.crossing(p) is .Some(end) {
-            points.push(m.point(end, full))
-            if points.len() > 1 { beads(a, mut v, points[i - 1], points[i], std.num.clamp((k - 0.68) * 3.125, 0.0, 1.0) * fresh) }
-        }
-        if alpha > 0.0 { plate(a, c, p, m, mut v, full, alpha) }
-        if i < points.len() && k > 0.68 && c.plates.len() > 1 {
-            let (x, y) = points[i]
-            let _ = v.paint_rect(sweet(ui.Rect.new(x - 6.5, y - 6.5, 13.0, 13.0), ink(PAPER, 1.0), std.num.clamp((k - 0.68) * 3.125, 0.0, 1.0) * fresh, 6.5, 0, a.lamp))
-        }
-        if points.len() <= i { points.push((0.0, -1000.0)) }
+        let y = m.at.y + m.at.h * 0.5 - 30.0
+        line(mut v, "Level ${i + 1}", 2.0, y, room, ui.Font.sized(11.0, STRONG), ink(HOT, shown))
+        line(mut v, if p.root == 0 { place(a, c.disk.name(0)) } else { c.disk.name(p.root) }, 2.0, y + 16.0, room, ui.Font.sized(15.0, STRONG), ink(PAPER, shown))
+        line(mut v, size_text(if c.matches { c.disk.bloat(p.root) } else { c.disk.bytes(p.root) }), 2.0, y + 37.0, room, ui.Font.sized(12.0, MEDIUM), ink(PAPER, shown * 0.75))
     }
-    let shown = std.num.clamp((k - 0.8) * 5.0, 0.0, 1.0) * fresh
-    if shown <= 0.0 { return }
-    for i in 0..c.plates.len() { names(a, c, i, points[i], mut v, full, shown) }
-}
-
-priv fn plate(a: App, c: Chart, p: Plate, m: Plane, mut v: ui.View<Msg>, full: ui.Rect, alpha: f32) {
-    let looks = looks_for(a, c, p.cells.view_of())
-    let deepest: u8 = 0
-    for k in p.cells { deepest = std.num.max(deepest, k.depth) }
-    for depth in 0..deepest + 1 {
-        // Faces of one height never hide each other, but they do hide the sides behind them.
-        for faces in [false, true] {
-            for i in 0..p.cells.len() {
-                let k = p.cells[i]
-                if k.depth != depth { continue }
-                let w = k.rect.w / full.w * m.at.w
-                let h = k.rect.h / full.h * m.at.h
-                if w < 0.6 || h < 0.45 { continue }
-                let (x, y) = m.point(k, full)
-                let hot = (looks[i].bits & HOT) != 0
-                let colour = if hot { blend(looks[i].colour, ink(0xffffff, 1.0), 0.22) } else { looks[i].colour }
-                let tray = (looks[i].bits & (TRAY | FREE)) != 0
-                let part: Facet = if !faces { .Side(m.step * if k.group { 1.0 } else { 2.5 }) } else if tray { .Tray } else { .Face }
-                let _ = v.paint_rect(slab(x, y, w, h, m.skew, m.slope, part, if tray && !faces { blend(colour, ink(TABLE, 1.0), 0.55) } else { colour }, alpha, faces && (looks[i].bits & PICKED) != 0, a.lamp))
-            }
-        }
-    }
-}
-
-/// A string of beads from one plate to the next.
-priv fn beads(a: App, mut v: ui.View<Msg>, from: (f32, f32), to: (f32, f32), alpha: f32) {
-    let span = from.1 - to.1
-    if span < STRING_GAP || alpha <= 0.0 { return }
-    let run = a.solid.clock * 1.6
-    let at = STRING_GAP * (run - std.f32.floor(run))
-    while at < span {
-        let k = at / span
-        let soft = k * k * (3.0 - 2.0 * k)
-        let _ = v.paint_rect(sweet(ui.Rect.new(from.0 + (to.0 - from.0) * soft - 3.5, from.1 - at - 3.5, 7.0, 7.0), ink(PAPER, 1.0), alpha, 3.5, 0, a.lamp))
-        at += STRING_GAP
+    for s in a.signs(c) {
+        let _ = v.paint_text(s.text, ui.PaintText { at: ui.Rect.new(s.at.x + 8.0, s.at.y + 2.0, s.at.w, 17.0), color: ink(PAPER, shown), font: ui.Font.sized(12.0, STRONG) })
+        if s.tall { let _ = v.paint_text(s.bytes, ui.PaintText { at: ui.Rect.new(s.at.x + 8.0, s.at.y + 18.0, s.at.w, 16.0), color: ink(PAPER, shown * 0.8), font: ui.Font.sized(11.0, MEDIUM) }) }
     }
 }
 
 priv fn line(mut v: ui.View<Msg>, text: str, x: f32, y: f32, w: f32, f: ui.Font, colour: ui.Color) {
     let short = fit(mut v, text, w, f, .Middle)
     if short != "" { let _ = v.paint_text(short, ui.PaintText { at: ui.Rect.new(x, y, w + 3.0, f.size_pt * 1.4), color: colour, font: f }) }
-}
-
-/// What lies on a plate, beside it, and the names of its largest sweets, on them.
-priv fn names(a: App, c: Chart, i: u64, crossing: (f32, f32), mut v: ui.View<Msg>, full: ui.Rect, alpha: f32) {
-    let p: view Plate = c.plates[i]
-    let m = a.plane(i)
-    let room: f32 = if full.w > 720.0 { 118.0 } else { 76.0 }
-    let y = m.at.y + m.at.h * 0.5 - 30.0
-    line(mut v, "Level ${i + 1}", 2.0, y, room, ui.Font.sized(11.0, ui.FACE_SEMIBOLD), ink(MINT, alpha))
-    line(mut v, if p.root == 0 { place(a, c.disk.name(0)) } else { c.disk.name(p.root) }, 2.0, y + 16.0, room, ui.Font.sized(15.0, ROUND), ink(PAPER, alpha))
-    line(mut v, size_text(if c.matches { c.disk.bloat(p.root) } else { c.disk.bytes(p.root) }), 2.0, y + 37.0, room, ui.Font.sized(12.0, ui.FACE_MEDIUM), ink(PAPER, alpha * 0.75))
-    let f = ui.Font.sized(12.0, ui.FACE_SEMIBOLD)
-    let small = ui.Font.sized(11.0, ui.FACE_MEDIUM)
-    let looks = looks_for(a, c, p.cells.view_of())
-    for j in 0..p.cells.len() {
-        let k = p.cells[j]
-        if k.depth != 0 || k.node == REST { continue }
-        let w = k.rect.w / full.w * m.at.w
-        let h = k.rect.h / full.h * m.at.h
-        if w < 64.0 || h < 24.0 { continue }
-        let (cx, cy) = m.point(k, full)
-        let bytes = size_text(k.bytes)
-        let text = fit(mut v, chain_name(c.disk, k), std.num.min(w - 26.0, 170.0), f, .Middle)
-        if text == "" { continue }
-        let tall = h > 46.0
-        let wide = std.num.max(v.measure_text(text, f), if tall { v.measure_text(bytes, small) } else { 0.0 })
-        let box = ui.Rect.new(cx - wide * 0.5 - 8.0, cy - (if tall { 18.0 } else { 10.0 }), wide + 16.0, if tall { 36.0 } else { 20.0 })
-        // The path must stay visible, so a label makes room for it.
-        if (crossing.0 - cx).abs() < box.w * 0.5 + 9.0 && crossing.1 > box.y - 8.0 && crossing.1 < box.y + box.h + 8.0 {
-            let right = crossing.0 + 12.0
-            box.x = if right + box.w < cx + w * 0.5 { right } else { crossing.0 - 12.0 - box.w }
-            if box.x < cx - w * 0.5 { box.x = cx - box.w * 0.5; box.y = crossing.1 + 10.0; if box.y + box.h > cy + h * 0.5 { continue } }
-        }
-        if k.group { let _ = v.paint_rect(ui.PaintRect { at: box, radius: 8.0, fill: ink(PANEL, alpha * 0.86) }) }
-        let colour = if k.group || (looks[j].bits & FREE) != 0 { PAPER } else { INK }
-        let _ = v.paint_text(text, ui.PaintText { at: ui.Rect.new(box.x + 8.0, box.y + 2.0, wide + 3.0, 17.0), color: ink(colour, alpha), font: f })
-        if tall { let _ = v.paint_text(bytes, ui.PaintText { at: ui.Rect.new(box.x + 8.0, box.y + 18.0, wide + 3.0, 16.0), color: ink(colour, alpha * 0.85), font: small }) }
-    }
 }
 
 /// The largest files below the folder on the map. A click leads the path to one, a second opens it.
@@ -118,27 +33,20 @@ priv fn trace_list(a: App, mut v: ui.View<Msg>, w: f32) {
     v.row("traceHead", ui.Box { w: .Fixed(w), align: .Center, h: .Fixed(33.0) }) { mut v =>
         heading(mut v, "title", "Largest files here")
         v.space()
-        if !a.results.is_empty() { candy_button(a, mut v, "review", "Folders to review", 122.0, 27.0, DARK, .Review(true)) }
+        if !a.results.is_empty() { button(mut v, "review", "Folders to review", 122.0, 27.0, .Off, .Review(true)) }
     }
     if files.is_empty() { say(mut v, "none", "No files of 1 MB or more here.", w, 0.75) }
     for i in 0..std.num.min(files.len(), a.page_size()) {
         let n = files[i]
         let on = a.files.pinned == n
-        let share = (d.bytes(n).to_f64() / std.num.max(d.bytes(files[0]), 1u64).to_f64()).to_f32()
         v.stack("trace$i", ui.Box { w: .Fixed(w), h: .Fixed(38.0) }) { mut v =>
             v.on_click(.Trace(n))
-            let _ = v.paint_rect(sweet(ui.Rect.new(0.0, 0.0, w, 34.0), ink(DARK, 1.0), 1.0, 8.0, TRAY | (if on { PICKED } else { 0 }), a.lamp))
-            let long = std.num.max((w - SIZES) * share, 8.0)
-            let _ = v.paint_rect(sweet(ui.Rect.new(3.0, 3.0, long, 28.0), ink(if on { MINT } else { GRAPE }, 1.0), 1.0, 6.0, FLAT, a.lamp))
-            let f = ui.Font.sized(12.5, ui.FACE_SEMIBOLD)
+            let f = ui.Font.sized(12.5, if on { STRONG } else { MEDIUM })
             let size = size_text(d.bytes(n))
             let tail = v.measure_text(size, f)
-            // Text over the end of the bar would be half on candy and half on the tray.
-            let beside = w - long - tail - 32.0
-            let inside = beside < v.measure_text(d.name(n), f) && long > w * 0.5
-            let text = fit(mut v, d.name(n), if inside { std.num.min(long - 16.0, w - tail - 34.0) } else { beside }, f, .Middle)
-            let _ = v.paint_text(text, ui.PaintText { at: ui.Rect.new(if inside { 11.0 } else { long + 10.0 }, 8.0, w - tail - 34.0, 18.0), color: ink(if inside { INK } else { PAPER }, 1.0), font: f })
-            let _ = v.paint_text(size, ui.PaintText { at: ui.Rect.new(w - 11.0 - tail, 8.0, tail + 4.0, 18.0), color: ink(PAPER, 1.0), font: f })
+            let text = fit(mut v, d.name(n), w - tail - 16.0, f, .Middle)
+            let _ = v.paint_text(text, ui.PaintText { at: ui.Rect.new(1.0, 2.0, w - tail - 12.0, 18.0), color: ink(PAPER, if on { 1.0 } else { 0.85 }), font: f })
+            let _ = v.paint_text(size, ui.PaintText { at: ui.Rect.new(w - tail - 1.0, 2.0, tail + 4.0, 18.0), color: ink(PAPER, 1.0), font: f })
         }
     }
 }
