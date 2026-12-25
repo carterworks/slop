@@ -1,22 +1,24 @@
-/** Forces say what happens. Shapes say to whom, and where. With no shape, a spell is a bolt. */
-export const FORCES = ['push', 'pull', 'lift', 'bind', 'heat', 'chill', 'grow', 'swap'] as const;
-export const SHAPES = ['self', 'field', 'echo'] as const;
-export const RUNES = [...FORCES, ...SHAPES] as const;
-export type Force = (typeof FORCES)[number];
-export type Shape = (typeof SHAPES)[number];
+/** Two questions about anything: is it one or many, and is it still or changing? */
+export const RUNES = ['one', 'many', 'rest', 'change'] as const;
 export type Rune = (typeof RUNES)[number];
+export const TARGETS = ['self', 'other', 'area'] as const;
+export type Target = (typeof TARGETS)[number];
 
-export const START: readonly Rune[] = ['push', 'pull', 'self'];
+/** A rune and how many times over it was set: twice is twice as strong. */
+export type Move = [Rune, number];
 
-export interface Spell {
-  self: boolean;
-  field: boolean;
-  echo: number;
-  /** Each force and how many times it was set: twice is twice as strong. */
-  forces: [Force, number][];
-}
-
-export function read(slots: readonly (Rune | null)[]): Spell {
-  const n = (r: Rune) => slots.filter((s) => s === r).length;
-  return { self: n('self') > 0, field: n('field') > 0, echo: n('echo'), forces: FORCES.filter((f) => n(f)).map((f) => [f, n(f)]) };
+/** What each click does, in order. Touching runes work together; an empty slot between two waits for the next click. */
+export function read(slots: readonly (Rune | null)[]): Move[][] {
+  const steps: Move[][] = [];
+  let last: Rune | null = null;
+  for (const r of slots) {
+    if (r) {
+      if (!last) steps.push([]);
+      const step = steps[steps.length - 1];
+      if (last === r) step[step.length - 1][1]++;
+      else step.push([r, 1]);
+    }
+    last = r;
+  }
+  return steps;
 }

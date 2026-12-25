@@ -1,5 +1,3 @@
-import type { Rune } from './runes';
-
 export const MATERIALS = ['moss', 'ember', 'dew', 'feather', 'slate', 'amber', 'frost', 'sunstone'] as const;
 export type Material = (typeof MATERIALS)[number];
 export type Bag = Record<Material, number>;
@@ -19,23 +17,14 @@ export const GEAR = {
   boots: [{ slate: 3, feather: 3 }, { feather: 6, amber: 3 }, { feather: 8, frost: 3 }],
   sail: [{ feather: 4, moss: 2 }, { feather: 7, amber: 3 }, { feather: 10, sunstone: 3 }],
   belt: [{ moss: 3, dew: 3 }, { moss: 6, amber: 4 }],
-  gloves: [{ slate: 4, moss: 2 }, { slate: 7, amber: 3 }],
+  gloves: [{ ember: 4, moss: 2 }, { ember: 7, amber: 3 }],
 } as const satisfies Record<string, readonly Cost[]>;
 export type Gear = keyof typeof GEAR;
 export const GEARS = Object.keys(GEAR) as Gear[];
 
-/** What it takes to carve a rune once it has been found. */
-export const CARVE: Record<Rune, Cost> = {
-  push: {}, pull: {}, self: {},
-  lift: { feather: 4, amber: 1 },
-  heat: { ember: 5, amber: 1 },
-  chill: { dew: 5, amber: 1 },
-  bind: { moss: 5, amber: 2 },
-  grow: { moss: 6, amber: 2 },
-  field: { slate: 5, amber: 4 },
-  swap: { frost: 3, amber: 4 },
-  echo: { sunstone: 3, frost: 2, amber: 5 },
-};
+/** What waits at each of the great places. It is safe at home as soon as it is found. */
+export const GIFT: Cost = { amber: 5, frost: 1, sunstone: 1 };
 
 export const affords = (bag: Bag, cost: Cost) => MATERIALS.every((m) => bag[m] >= (cost[m] ?? 0));
 export const spend = (bag: Bag, cost: Cost) => { for (const m of MATERIALS) bag[m] -= cost[m] ?? 0; };
+export const gain = (bag: Bag, more: Cost) => { for (const m of MATERIALS) bag[m] += more[m] ?? 0; };

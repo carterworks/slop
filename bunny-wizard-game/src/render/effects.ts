@@ -153,22 +153,23 @@ export class Effects {
     if (e.kind === 'cast') {
       const f = V(-Math.sin(this.game.yaw), 0, -Math.cos(this.game.yaw));
       const p = { x: pos.x + f.x * 0.8 + f.z * -0.2, y: pos.y + 0.9, z: pos.z + f.z * 0.8 + f.x * 0.2 };
-      burst(p, RUNE_COLOR[e.force], 20, 1.8, 0.05, 0.8);
-      this.light(p, RUNE_COLOR[e.force], 0.6);
+      burst(p, RUNE_COLOR[e.rune], 20, 1.8, 0.05, 0.8);
+      this.light(p, RUNE_COLOR[e.rune], 0.6);
     } else if (e.kind === 'hit') {
-      burst(e.at, RUNE_COLOR[e.force], 40, 3.2, 0.08, 1);
-      this.light(e.at, RUNE_COLOR[e.force], 0.8);
+      burst(e.at, RUNE_COLOR[e.rune], 40, 3.2, 0.08, 1);
+      this.light(e.at, RUNE_COLOR[e.rune], 0.8);
     } else if (e.kind === 'pick') burst({ ...e.item.at, y: e.item.at.y + 0.25 }, MATERIAL_COLOR[e.item.kind], 18, 1.1, 0.05, 1);
     else if (e.kind === 'loot') burst({ ...e.trial.chest, y: e.trial.chest.y + 0.5 }, [1, 0.62, 0.16], 60, 2.4, 0.07, 1.6);
     else if (e.kind === 'open') burst({ ...e.trial.chest, y: e.trial.chest.y + 0.5 }, [1, 0.8, 0.5], 40, 3, 0.07, 1.4);
     else if (e.kind === 'hoop') burst(e.at, [1, 0.62, 0.16], 60, 5, 0.12, 1.2);
-    else if (e.kind === 'rune') {
-      burst(e.at, RUNE_COLOR[e.rune], 130, 4.2, 0.1, 2.6, -0.3);
-      this.light(e.at, RUNE_COLOR[e.rune], 2.5);
+    else if (e.kind === 'gift') {
+      burst(e.at, [0.6, 0.8, 1], 130, 4.2, 0.1, 2.6, -0.3);
+      this.light(e.at, [0.6, 0.8, 1], 2.5);
     } else if (e.kind === 'burn') {
       burst(e.at, [1, 0.55, 0.15], 60, 2.8, 0.09, 1.8);
       this.light(e.at, [1, 0.6, 0.2], 1.5);
     } else if (e.kind === 'melt' || e.kind === 'freeze') burst({ ...e.at, y: e.at.y + 0.6 }, [0.6, 0.85, 1], 70, 3, 0.09, 1.6, 3);
+    else if (e.kind === 'stir') puff(e.at, 16, 2.4, dust);
     else if (e.kind === 'thud' && e.speed > 5) puff(e.at, 8, 1.8, dust);
     else if (e.kind === 'land') puff(pos, e.glided ? 14 : e.speed > 5 ? 6 : 0, 1.6, dust);
     else if (e.kind === 'splash') burst(pos, [0.6, 0.8, 0.9], 50, 3.4, 0.07, 0.9, 7);
@@ -184,25 +185,11 @@ export class Effects {
 
   update(dt: number, time: number, eye: THREE.Vector3, tall: number) {
     const g = this.game;
-    const { land, pos } = g;
+    const { land } = g;
     const rnd = Math.random;
-    const flames = (p: V3, r: number) => {
-      if (Math.hypot(p.x - eye.x, p.z - eye.z) > 90) return;
-      for (let i = 0; i < 3; i++) if (rnd() < dt * 40) this.motes.add({ x: p.x + (rnd() - 0.5) * r, y: p.y + 0.14, z: p.z + (rnd() - 0.5) * r }, { x: 0, y: 0.75 + rnd() * 0.9, z: 0 }, [1, 0.36 + rnd() * 0.2, 0.08], 0.34, 0.7, { drag: 0.4, bright: 0.8 });
-      if (rnd() < dt * 5) this.motes.add({ ...p, y: p.y + 0.5 }, { x: (rnd() - 0.5) * 0.7, y: 1.6, z: (rnd() - 0.5) * 0.7 }, [1, 0.5, 0.15], 0.03, 2.2, { drag: 0.3, bright: 2 });
-    };
     for (const e of g.effects) {
-      if (e.kind === 'bolt') this.motes.add(e.at, { x: rnd() - 0.5, y: rnd() - 0.5, z: rnd() - 0.5 }, RUNE_COLOR[e.spell!.forces[0][0]], 0.08, 0.5, { bright: 1.5 });
-      if (e.kind === 'fire') flames(e.at, e.r);
-      const field = e.kind === 'zone' && e.r > 0;
-      if ((field || e.kind === 'updraft') && rnd() < dt * 40) {
-        const a = rnd() * 6.283;
-        const d = Math.sqrt(rnd()) * e.r;
-        this.motes.add({ x: e.at.x + Math.sin(a) * d, y: e.at.y + 0.1, z: e.at.z + Math.cos(a) * d }, { x: 0, y: field ? 0.8 : 5, z: 0 }, RUNE_COLOR[field ? e.spell!.forces[0][0] : 'lift'], 0.05, 1.6, { bright: 1.3 });
-      }
+      if (e.kind === 'bolt') this.motes.add(e.at, { x: rnd() - 0.5, y: rnd() - 0.5, z: rnd() - 0.5 }, RUNE_COLOR[e.rune], 0.08, 0.5, { bright: 1.5 });
     }
-    if (g.warm > 0) flames({ ...pos, y: pos.y - 0.1 }, 2.6);
-    for (const p of g.props(pos, 60)) if (p.kind === 'thorn' && p.burn) { flames(p.at, p.r * 2); flames({ ...p.at, y: p.at.y + 1 }, p.r * 1.6); }
     if (Math.random() < dt * 5 && eye.distanceTo(this.tower.smokeFrom) < 420) {
       const c = U.uSkyCol.value;
       this.motes.add(this.tower.smokeFrom, { x: 0.35, y: 0.95, z: 0.1 }, [c.r * 0.55, c.g * 0.55, c.b * 0.57], 0.35, 7, { solid: 1, drag: 0.08 });
@@ -236,12 +223,10 @@ export class Effects {
     if (inside) all.push({ p: { x: t.cauldron.x + 0.1, y: t.cauldron.y - 0.1, z: t.cauldron.z + 0.3 }, r: 6, c: [1, 0.42, 0.14], k: 1.6 * flick }, { p: { x: 0.78, y: t.cauldron.y + 0.35, z: -2.2 }, r: 5, c: [1, 0.6, 0.28], k: 1.1 * flick }, { p: { x: 0.6, y: t.cauldron.y + 1.2, z: 0.9 }, r: 5.5, c: [1, 0.66, 0.4], k: 0.6 });
     all.push({ p: t.lamp, r: 13, c: [1, 0.55, 0.22], k: (0.5 + night * 1.6) * flick });
     for (const e of this.game.effects) {
-      if (e.kind === 'fire') all.push({ p: { ...e.at, y: e.at.y + 0.7 }, r: 15, c: [1, 0.45, 0.14], k: 1.9 * flick });
-      else if (e.kind === 'bolt') all.push({ p: e.at, r: 9, c: RUNE_COLOR[e.spell!.forces[0][0]], k: 1.2 });
+      if (e.kind === 'bolt') all.push({ p: e.at, r: 9, c: RUNE_COLOR[e.rune], k: 1.2 });
     }
-    if (this.game.warm > 0) all.push({ p: { ...this.game.pos, y: this.game.pos.y + 0.8 }, r: 10, c: [1, 0.45, 0.14], k: 1.5 * flick });
     for (const p of this.game.props({ x: eye.x, y: eye.y, z: eye.z }, 60)) if (p.kind === 'brazier' && p.state) all.push({ p: { ...p.at, y: p.at.y + p.h + 0.3 }, r: 14, c: [1, 0.52, 0.18], k: 1.8 * flick });
-    for (const [id, p] of Object.entries(this.game.spots)) if (this.game.runeReady(id as never)) all.push({ p, r: 9, c: [0.45, 0.65, 1], k: 0.9 + night });
+    for (const [id, p] of Object.entries(this.game.spots)) if (this.game.placeReady(id as never)) all.push({ p, r: 9, c: [0.45, 0.65, 1], k: 0.9 + night });
     for (const i of this.game.items) if (i.kind === 'ember' && !i.taken && Math.abs(i.at.x - eye.x) < 22 && Math.abs(i.at.z - eye.z) < 22) all.push({ p: { ...i.at, y: i.at.y + 0.3 }, r: 3.6, c: [1, 0.36, 0.08], k: 0.6 + night * 0.7 });
     if (this.flash.left > 0) {
       this.flash.left -= dt;

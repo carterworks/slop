@@ -2,13 +2,13 @@ import { ahead, clamp, clamp01, dist3, ease, flatDist, mix, rng, v3, wrapAngle, 
 import { Forest, TREE_SIZE } from '../world/forest';
 import { Land } from '../world/land';
 import { BOG, DESERT, GORGE, PLACES, RIVER, TOWER, place, type PlaceId } from '../world/places';
-import { makeBody, stepBody, type Body } from './bodies';
-import { CARVE, GEAR, GEARS, MATERIALS, WANDS, affords, emptyBag, spend, type Bag, type Gear, type Material } from './craft';
-import { cast, stepMagic, type Effect } from './magic';
-import { START, type Force, type Rune } from './runes';
-import { BARROW_DOOR, DOOR_YAW, FLOOR, LANTERN_SPOTS, ROOM, roofOf, runeSpots, stillSolids, towerSolids } from './sites';
+import { group, makeBody, stepBody, stepBonds, type Body } from './bodies';
+import { GEAR, GEARS, GIFT, MATERIALS, WANDS, affords, emptyBag, gain, spend, type Bag, type Gear, type Material } from './craft';
+import { cast, stepMagic, type Effect, type Grip } from './magic';
+import type { Rune, Target } from './runes';
+import { BARROW_DOOR, DOOR_YAW, FLOOR, LANTERN_SPOTS, ROOM, roofOf, placeSpots, stillSolids, towerSolids } from './sites';
 import type { Solid, Solids } from './solids';
-import { HOOP_R, layTrials, prop, type Prop, type Trial } from './trials';
+import { HOOP_R, SPREAD, layTrials, prop, type Prop, type Trial } from './trials';
 
 export interface Input {
   /** Strafe right and walk forward, each -1 to 1. */
@@ -25,14 +25,16 @@ export const NO_INPUT: Input = { x: 0, y: 0, run: false, jump: false, use: false
 
 export type Mode = 'walk' | 'glide';
 
-/** Which rune waits at each of the great places. */
-export const TEACHES: Record<PlaceId, Rune> = { stump: 'lift', hollow: 'heat', gorge: 'bind', bog: 'chill', barrow: 'grow', lanterns: 'field', ice: 'swap', font: 'echo' };
-
 export interface Wand {
   id: number;
   size: number;
+  target: Target;
   slots: (Rune | null)[];
   charge: number;
+  /** Which of its steps the next click plays, and how long since the last. */
+  at: number;
+  idle: number;
+  grip: Grip | null;
 }
 
 export interface Item {
@@ -42,18 +44,18 @@ export interface Item {
 }
 
 export type GameEvent =
-  | { kind: 'jump' | 'launch' | 'unfurl' | 'bonk' | 'splash' | 'fizzle' | 'climb' | 'wake' | 'lost' | 'craft' | 'hook' }
+  | { kind: 'jump' | 'launch' | 'unfurl' | 'bonk' | 'splash' | 'fizzle' | 'climb' | 'wake' | 'lost' | 'craft' }
   | { kind: 'step'; on: 'moss' | 'stone' | 'snow' | 'sand' | 'water' | 'wood'; run: boolean }
   | { kind: 'land'; speed: number; glided: boolean; far: number }
   | { kind: 'pick'; item: Item }
-  | { kind: 'cast'; force: Force; at: V3 }
-  | { kind: 'hit'; force: Force; at: V3 }
+  | { kind: 'cast'; rune: Rune; at: V3 }
+  | { kind: 'hit'; rune: Rune; at: V3 }
   | { kind: 'thud'; at: V3; speed: number }
   | { kind: 'open' | 'loot'; trial: Trial }
   | { kind: 'hoop'; at: V3; left: number }
-  | { kind: 'burn' | 'melt' | 'freeze'; at: V3 }
+  | { kind: 'burn' | 'melt' | 'freeze' | 'stir'; at: V3 }
   | { kind: 'banked'; bag: Bag }
-  | { kind: 'rune'; rune: Rune; at: V3 };
+  | { kind: 'gift'; at: V3 };
 
 export type Prompt =
   | { do: 'pick'; item: Item }
@@ -61,12 +63,11 @@ export type Prompt =
   | { do: 'craft' | 'sleep' | 'climb' | 'descend' };
 
 export interface Saved {
-  v: 2;
+  v: 3;
   day: number;
   bank: Bag;
   found: PlaceId[];
-  carved: Rune[];
-  wands: { size: number; slots: (Rune | null)[] }[];
+  wands: { size: number; target: Target; slots: (Rune | null)[] }[];
   held: number[];
   gear: Record<Gear, number>;
   built: number;
@@ -108,21 +109,21 @@ export class Game {
   time = 0;
 
   /** What magic is doing to him, in seconds left. */
-  float = 0;
   cling = 0;
-  warm = 0;
-  frost = 0;
-  hook: { at: V3; age: number } | null = null;
-  /** An edge he is swinging himself up onto. */
-  ledge: V3 | null = null;
-  /** Metres a second that the air is carrying him up, set afresh each step. */
-  updraft = 0;
-  hover = false;
+  /** Shared out among himself and this many others, he is lighter. */
+  spread = 0;
+  others = 0;
+  /** The way he faced then, which they keep to, so that he can look round at them. */
+  abreast = 0;
+  /** Held in the air, with the motion he had. */
+  still: { left: number; saved: V3 } | null = null;
+  /** A loose thing that goes where he goes. */
+  tie: { to: Body; off: V3; left: number } | null = null;
 
   effects: Effect[] = [];
   items: Item[] = [];
   trials: Trial[] = [];
-  /** Fixed things at the great places that answer to forces. */
+  /** Fixed things at the great places that answer to magic. */
   readonly marks: Record<'thorns' | 'ice' | 'font', Prop> & { lamps: Prop[] };
   bodies: Body[] = [];
   events: GameEvent[] = [];
@@ -134,7 +135,6 @@ export class Game {
   haul: Bag = emptyBag();
   store: Bag = emptyBag();
   found = new Set<PlaceId>();
-  carved = new Set<Rune>(START);
   wands: Wand[] = [];
   /** Ids of the wands on his belt, in order. */
   held: number[] = [];
@@ -153,7 +153,7 @@ export class Game {
     this.land = land;
     this.forest = forest;
     this.solids = stillSolids(land, forest);
-    this.spots = runeSpots(land);
+    this.spots = placeSpots(land);
     const ground = (x: number, z: number) => v3(x, land.heightAt(x, z), z);
     const door = ground(BARROW_DOOR.x - 0.7, BARROW_DOOR.z);
     const ice = ground(place('ice').x, place('ice').z);
@@ -166,8 +166,8 @@ export class Game {
     this.solids.add(...this.marks.thorns.solids, ...this.marks.ice.solids);
     this.raiseTower();
     this.wands = [this.makeWand(0), this.makeWand(0)];
-    this.wands[0].slots = ['push', null, null];
-    this.wands[1].slots = ['pull', 'self', null];
+    this.wands[0].slots = ['change', null, null];
+    Object.assign(this.wands[1], { target: 'self', slots: ['rest', null, 'change'] });
     this.held = this.wands.map((w) => w.id);
     this.dawn();
   }
@@ -275,14 +275,14 @@ export class Game {
     this.raiseTower();
     this.mode = 'walk';
     this.launchedAt = null;
-    this.hook = null;
-    this.float = this.cling = this.warm = this.frost = 0;
+    this.still = this.tie = null;
+    this.cling = this.spread = 0;
     this.pos = v3(0.75, FLOOR, 0.3);
     this.vel = v3();
     this.grounded = true;
     this.yaw = 0.6;
     this.pitch = -0.05;
-    for (const w of this.wands) w.charge = WANDS[w.size].casts;
+    for (const w of this.wands) Object.assign(w, { charge: WANDS[w.size].casts, at: 0, grip: null });
     this.dawn();
     this.events.push({ kind: 'wake' });
   }
@@ -297,7 +297,7 @@ export class Game {
   // ---- Making ---------------------------------------------------------------------------------
 
   private makeWand(size: number): Wand {
-    return { id: this.newId(), size, slots: Array.from({ length: WANDS[size].slots }, () => null), charge: WANDS[size].casts };
+    return { id: this.newId(), size, target: 'other', slots: Array.from({ length: WANDS[size].slots }, () => null), charge: WANDS[size].casts, at: 0, idle: 0, grip: null };
   }
 
   get carries() {
@@ -306,11 +306,6 @@ export class Game {
 
   get wand(): Wand | undefined {
     return this.wands.find((w) => w.id === this.held[this.holding]);
-  }
-
-  /** Runes he has seen, whether or not he can set them yet. */
-  get runes(): Rune[] {
-    return [...START, ...PLACES.filter((p) => this.found.has(p.id)).map((p) => TEACHES[p.id])];
   }
 
   craftWand(size: number): boolean {
@@ -332,17 +327,14 @@ export class Game {
     return true;
   }
 
-  carve(r: Rune): boolean {
-    if (this.carved.has(r) || !this.runes.includes(r) || !affords(this.store, CARVE[r])) return false;
-    spend(this.store, CARVE[r]);
-    this.carved.add(r);
-    this.events.push({ kind: 'craft' });
-    return true;
+  setRune(w: Wand, slot: number, r: Rune | null) {
+    w.slots[slot] = r;
+    w.at = 0;
   }
 
-  setRune(w: Wand, slot: number, r: Rune | null) {
-    if (r && !this.carved.has(r)) return;
-    w.slots[slot] = r;
+  setTarget(w: Wand, t: Target) {
+    w.target = t;
+    w.at = 0;
   }
 
   /** Moves a wand between the belt and the rack. */
@@ -362,10 +354,6 @@ export class Game {
   /** Highest thing under foot at most `STEP_UP` above `y`. */
   floorAt(x: number, z: number, y: number, except?: Solid): number {
     let best = this.land.heightAt(x, z);
-    if (this.frost > 0 && !except) {
-      const water = this.land.waterAt(x, z);
-      if (water > best && y > water - 1.2) best = water + 0.03;
-    }
     this.solids.near(x, z, (s) => {
       if (s !== except && s.y1 <= y + STEP_UP && s.y1 > best && Math.hypot(s.x - x, s.z - z) < s.r) best = s.y1;
     });
@@ -401,14 +389,15 @@ export class Game {
     this.time += dt;
     this.hour += dt / HOUR_SECONDS;
     if (this.hour >= LATEST) return this.lose();
-    for (const k of ['float', 'cling', 'warm', 'frost'] as const) this[k] = Math.max(0, this[k] - dt);
-    for (const w of this.wands) w.charge = Math.min(WANDS[w.size].casts, w.charge + (dt / 3.2) * (this.mode === 'glide' ? 0.5 : 1));
-    this.updraft = 0;
-    this.hover = false;
+    for (const k of ['cling', 'spread'] as const) this[k] = Math.max(0, this[k] - dt);
+    for (const w of this.wands) {
+      w.charge = Math.min(WANDS[w.size].casts, w.charge + (dt / 3.2) * (this.mode === 'glide' ? 0.5 : 1));
+      if (w.at && (w.idle += dt) > 20) w.at = 0;
+    }
     this.stepBodies(dt);
     stepMagic(this, dt);
     if (this.mode === 'glide') this.glideStep(dt, input);
-    else if (this.hook) this.hookStep(dt);
+    else if (this.still) this.stillStep(dt, input);
     else this.walkStep(dt, input);
     if (input.cast) this.cast();
     this.stepTrials(dt);
@@ -418,12 +407,50 @@ export class Game {
 
   cast(): boolean {
     const w = this.wand;
-    if (!w || w.charge < 1 || !cast(this, w.slots)) {
+    // The whole spell is paid for by its first click.
+    const first = w?.at === 0;
+    if (!w || (first && w.charge < 1) || !cast(this, w)) {
       this.events.push({ kind: 'fizzle' });
       return false;
     }
-    w.charge--;
+    if (first) w.charge--;
     return true;
+  }
+
+  /** Where his others stand: beside him, and doing as he does. */
+  get echoes(): V3[] {
+    if (this.spread <= 0) return [];
+    const f = ahead(this.abreast);
+    return Array.from({ length: this.others }, (_, i) => {
+      const k = (i % 2 ? 1 : -1) * SPREAD * (1 + (i >> 1));
+      const x = this.pos.x - f.z * k;
+      const z = this.pos.z + f.x * k;
+      return v3(x, this.grounded ? this.floorAt(x, z, this.pos.y + 0.6) : Math.max(this.pos.y, this.land.heightAt(x, z)), z);
+    });
+  }
+
+  /** Puts some loose things in place of others, wherever those were known. */
+  swapBodies(out: Body[], into: Body[]) {
+    const change = (all: Body[]) => (all.some((b) => out.includes(b)) ? [...all.filter((b) => !out.includes(b)), ...into] : all);
+    this.bodies = change(this.bodies);
+    for (const t of this.trials) t.bodies = change(t.bodies);
+    if (this.tie && out.includes(this.tie.to)) this.tie = null;
+    for (const e of this.effects) if (e.onto && out.includes(e.onto)) e.onto = into[0];
+    this.nearIn = 0;
+    this.near = change(this.near);
+    this.settleSolids();
+  }
+
+  untie() {
+    if (this.tie) Object.assign(this.tie.to, { vel: { ...this.vel }, asleep: false });
+    this.tie = null;
+  }
+
+  /** Folds the glider without a landing. */
+  fold() {
+    this.mode = 'walk';
+    this.grounded = false;
+    this.launchedAt = null;
   }
 
   private stepBodies(dt: number) {
@@ -436,7 +463,9 @@ export class Game {
     // Whatever he stands on carries him along.
     const under = this.mode === 'walk' && this.grounded ? this.near.find((b) => Math.abs(b.at.y + b.h - this.pos.y) < 0.2 && flatDist(b.at, this.pos) < b.r + 0.1) : undefined;
     const was = under && { ...under.at };
+    if (this.tie) this.haulTie(dt);
     for (const b of this.near) stepBody(this, b, dt);
+    stepBonds(this, this.near, dt);
     if (under && was) {
       this.pos.x += under.at.x - was.x;
       this.pos.z += under.at.z - was.z;
@@ -444,44 +473,23 @@ export class Game {
     }
   }
 
-  /** Reeled in toward whatever a pull took hold of. */
-  private hookStep(dt: number) {
-    const { pos, vel } = this;
-    const h = this.hook!;
-    h.age += dt;
-    const d = v3(h.at.x - pos.x, h.at.y - pos.y - 0.6, h.at.z - pos.z);
-    const l = Math.hypot(d.x, d.y, d.z);
-    const v = Math.min(23, 9 + h.age * 40);
-    const from = { ...pos };
-    if (l > 0.01) Object.assign(vel, v3((d.x / l) * v, (d.y / l) * v, (d.z / l) * v));
-    pos.x += vel.x * dt;
-    pos.y += vel.y * dt;
-    pos.z += vel.z * dt;
-    this.grounded = false;
-    this.shove();
-    const floor = this.floorAt(pos.x, pos.z, pos.y);
-    if (pos.y < floor) pos.y = floor;
-    const moved = dist3(from, pos);
-    if (l > 1.15 && h.age < 2.6 && (moved > v * dt * 0.25 || h.age < 0.12)) return;
-    const f = ahead(this.yaw);
-    this.hook = null;
-    this.ledge = this.ledgeBy(h.at);
-    // Short of the edge, he can still hold on for a moment and scramble.
-    if (!this.ledge) this.cling = Math.max(this.cling, 1.4 + this.gear.gloves * 1.2);
-    const up = this.ledge ? Math.sqrt(2 * GRAVITY * Math.max(0.6, this.ledge.y - pos.y + 0.7)) : 6.5;
-    Object.assign(vel, v3(f.x * 3, up, f.z * 3));
+  /** What he is one with keeps its place beside him. */
+  private haulTie(dt: number) {
+    const { to, off } = this.tie!;
+    this.tie!.left -= dt;
+    if (this.tie!.left <= 0) return this.untie();
+    const goal = v3(this.pos.x + off.x, this.pos.y + off.y, this.pos.z + off.z);
+    const k = Math.min(12, 32 / (dist3(goal, to.at) + 0.01));
+    // Its weight is cancelled ahead of the step that will add it.
+    Object.assign(to, { vel: v3((goal.x - to.at.x) * k, (goal.y - to.at.y) * k + 18 * dt, (goal.z - to.at.z) * k), asleep: false, held: 0 });
   }
 
-  /** The top of whatever stands at a point, if a hand's reach would get him onto it. */
-  ledgeBy(at: V3): V3 | null {
-    const f = ahead(this.yaw);
-    for (const k of [0.75, 0.4, 0]) {
-      const x = at.x + f.x * k;
-      const z = at.z + f.z * k;
-      const y = this.floorAt(x, z, at.y + 1.6);
-      if (y > at.y - 0.3) return v3(x, y, z);
-    }
-    return null;
+  private stillStep(dt: number, input: Input) {
+    const s = this.still!;
+    s.left -= dt;
+    if (s.left > 0 && !input.jump && !(this.grounded && (input.x || input.y))) return;
+    this.still = null;
+    this.vel = { ...s.saved };
   }
 
   private walkStep(dt: number, input: Input) {
@@ -489,22 +497,16 @@ export class Game {
     const f = ahead(this.yaw);
     const push = Math.min(1, Math.hypot(input.x, input.y));
     const l = Math.hypot(input.x, input.y) || 1;
-    const wade = this.frost > 0 ? 0 : clamp01(land.waterAt(pos.x, pos.z) - pos.y);
+    const wade = clamp01(land.waterAt(pos.x, pos.z) - pos.y);
     const steep = this.cling > 0 && this.grounded ? 1 / Math.hypot(1, land.slopeAt(pos.x, pos.z)) : 1;
     const top = (input.run ? 7.3 : 4.3) * push * (1 - wade * 0.45) * steep;
     const wx = ((f.x * input.y - f.z * input.x) / l) * top;
     const wz = ((f.z * input.y + f.x * input.x) / l) * top;
     // Thrown fast, he keeps going: legs do little in the air.
     const thrown = !this.grounded && Math.hypot(vel.x, vel.z) > 8;
-    const grip = ease(this.grounded ? 11 : thrown ? 0.35 : 2.2, dt);
+    const grip = ease(this.grounded ? 11 : thrown ? 0.35 : 6, dt);
     vel.x = mix(vel.x, wx, grip);
     vel.z = mix(vel.z, wz, grip);
-
-    if (this.grounded) this.ledge = null;
-    else if (this.ledge && pos.y > this.ledge.y - 0.1) {
-      vel.x = (this.ledge.x - pos.x) * 5;
-      vel.z = (this.ledge.z - pos.z) * 5;
-    }
 
     if (input.jump) {
       if (this.grounded) {
@@ -514,12 +516,7 @@ export class Game {
       } else if (this.unfurl()) return;
     }
     if (!this.grounded) {
-      vel.y = Math.max(vel.y - GRAVITY * (this.float > 0 ? 0.16 : 1) * dt, this.float > 0 ? -2.6 : -16);
-      if (this.hover) vel.y = mix(vel.y, 0, ease(8, dt));
-      if (this.updraft > 0) vel.y = Math.min(this.updraft * 1.3, Math.max(vel.y, 0) + this.updraft * 5 * dt);
-    } else if (this.updraft > 1) {
-      this.grounded = false;
-      vel.y = 2;
+      vel.y = Math.max(vel.y - GRAVITY * (this.spread > 0 ? 0.42 : 1) * dt, this.spread > 0 ? -7 : -26);
     }
 
     const from = { ...pos };
@@ -561,7 +558,7 @@ export class Game {
   private passable(from: V3, to: V3): boolean {
     const a = this.floorAt(from.x, from.z, from.y);
     const b = this.floorAt(to.x, to.z, from.y);
-    if (this.frost <= 0 && this.land.waterAt(to.x, to.z) - b > DEEP && b < a) return false;
+    if (this.land.waterAt(to.x, to.z) - b > DEEP && b < a) return false;
     const run = Math.hypot(to.x - from.x, to.z - from.z);
     if (run < 0.0005 || b <= a) return true;
     return this.cling > 0 || this.land.slopeAt(to.x, to.z) < 1.35 + this.gear.gloves * 0.5 || b > this.land.heightAt(to.x, to.z) + 0.02;
@@ -653,7 +650,7 @@ export class Game {
     vel.z = -Math.cos(head) * Math.cos(this.path) * this.speed;
     vel.y = Math.min(-0.05, Math.sin(this.path) * this.speed);
     pos.x += vel.x * dt;
-    pos.y += (vel.y + Math.max(this.updraft, this.float > 0 ? 3.4 : 0)) * dt;
+    pos.y += (vel.y + (this.spread > 0 ? 2.2 : 0)) * dt;
     pos.z += vel.z * dt;
     if (this.shove() > 0.6) {
       this.mode = 'walk';
@@ -683,7 +680,7 @@ export class Game {
 
   // ---- Things to try --------------------------------------------------------------------------
 
-  /** Every fixed thing that answers to forces, near a point. */
+  /** Every fixed thing that answers to magic, near a point. */
   *props(at: V3, reach: number): Generator<Prop> {
     for (const t of this.trials) if (flatDist(t.at, at) < reach + 12) for (const p of t.props) if (!p.gone && flatDist(p.at, at) < reach + p.r) yield p;
     for (const p of [this.marks.thorns, this.marks.ice, this.marks.font, ...this.marks.lamps]) if (!p.gone && flatDist(p.at, at) < reach + p.r) yield p;
@@ -706,12 +703,9 @@ export class Game {
       else if (!t.open) {
         const done = {
           buried: () => t.bodies.every((b) => flatDist(b.at, t.at) > b.r + 0.35 || b.at.y > t.at.y + 1.3),
-          plate: () => {
-            const p = t.props.find((q) => q.kind === 'plate')!;
-            p.state = this.near.some((b) => flatDist(b.at, p.at) < p.r && b.at.y < p.at.y + 0.6 && b.mass > 0.14) || (this.grounded && flatDist(pos, p.at) < p.r && Math.abs(pos.y - p.at.y) < 0.5) ? 1 : 0;
-            // His own weight only holds it while he stands there, which is never where the chest is.
-            return this.near.some((b) => flatDist(b.at, p.at) < p.r && b.at.y < p.at.y + 0.6 && b.mass > 0.14);
-          },
+          plate: () => this.press(t).every((n) => n === 'thing'),
+          heap: () => this.press(t).every((n) => n === 'thing'),
+          trio: () => this.press(t).every(Boolean),
           thorns: () => t.props.every((p) => p.gone),
           ice: () => t.props.every((p) => p.gone),
           braziers: () => t.props.every((p) => p.kind !== 'brazier' || p.state > 0),
@@ -724,6 +718,19 @@ export class Game {
         }
       }
     }
+  }
+
+  /** What is on each plate. His own weight alone only counts where there are several to hold down at once. */
+  private press(t: Trial) {
+    const feet = this.grounded ? [this.pos, ...this.echoes] : [];
+    return t.props.filter((p) => p.kind === 'plate').map((p) => {
+      const on = this.near.filter((b) => flatDist(b.at, p.at) < p.r && b.at.y < p.at.y + 0.6 && b.held <= 0);
+      // Things that are one weigh as one, wherever the rest of it lies.
+      const weight = [...new Set(on.flatMap((b) => group(this, b)))].reduce((m, b) => m + b.mass, 0);
+      const by = weight > p.need ? 'thing' : feet.some((f) => flatDist(f, p.at) < p.r && Math.abs(f.y - p.at.y) < 0.6) ? 'him' : null;
+      p.state = by ? 1 : 0;
+      return by;
+    });
   }
 
   private burnProp(p: Prop, dt: number) {
@@ -746,6 +753,7 @@ export class Game {
     const { pos, land } = this;
     const d = flatDist(t.chest, pos);
     if (d < 1.6 && Math.abs(t.chest.y - pos.y - 0.8) < 1.8) return this.loot(t);
+    if (t.still > 0) { t.still -= dt; return; }
     const away = Math.atan2(t.chest.x - pos.x, t.chest.z - pos.z) + Math.sin(this.time * 0.9 + t.id) * 0.9;
     const home = flatDist(t.chest, t.at);
     const run = d < 9 ? 6.6 : 0;
@@ -759,7 +767,7 @@ export class Game {
 
   loot(t: Trial) {
     t.taken = true;
-    for (const m of MATERIALS) this.haul[m] += t.loot[m] ?? 0;
+    gain(this.haul, t.loot);
     for (const b of t.bodies) if (b.kind === 'chest') this.bodies = this.bodies.filter((o) => o !== b);
     this.nearIn = 0;
     this.events.push({ kind: 'loot', trial: t });
@@ -767,7 +775,7 @@ export class Game {
 
   // ---- What is near ---------------------------------------------------------------------------
 
-  runeReady(id: PlaceId) {
+  placeReady(id: PlaceId) {
     if (this.found.has(id)) return false;
     if (id === 'barrow') return this.marks.thorns.gone;
     if (id === 'ice') return this.marks.ice.gone;
@@ -779,13 +787,14 @@ export class Game {
   private lookAround() {
     const { pos } = this;
     for (const p of PLACES)
-      if (this.runeReady(p.id) && dist3(this.spots[p.id], { ...pos, y: pos.y + 0.8 }) < (p.id === 'font' ? 2.9 : 2)) {
+      if (this.placeReady(p.id) && dist3(this.spots[p.id], { ...pos, y: pos.y + 0.8 }) < (p.id === 'font' ? 2.9 : 2)) {
         this.found.add(p.id);
-        this.events.push({ kind: 'rune', rune: TEACHES[p.id], at: this.spots[p.id] });
+        gain(this.store, GIFT);
+        this.events.push({ kind: 'gift', at: this.spots[p.id] });
       }
     if (this.mode === 'walk' && flatDist(pos, TOWER) < 3.4 && pos.y < FLOOR + 1 && MATERIALS.some((m) => this.haul[m])) {
       this.events.push({ kind: 'banked', bag: this.haul });
-      for (const m of MATERIALS) this.store[m] += this.haul[m];
+      gain(this.store, this.haul);
       this.haul = emptyBag();
     }
     this.prompt = this.mode === 'walk' ? this.findPrompt() : null;
@@ -848,8 +857,8 @@ export class Game {
 
   save(): Saved {
     return {
-      v: 2, day: this.day, bank: { ...this.store }, found: [...this.found], carved: [...this.carved],
-      wands: this.wands.map((w) => ({ size: w.size, slots: [...w.slots] })), held: this.held.map((id) => this.wands.findIndex((w) => w.id === id)),
+      v: 3, day: this.day, bank: { ...this.store }, found: [...this.found],
+      wands: this.wands.map((w) => ({ size: w.size, target: w.target, slots: [...w.slots] })), held: this.held.map((id) => this.wands.findIndex((w) => w.id === id)),
       gear: { ...this.gear }, built: this.built, best: this.best,
     };
   }
@@ -859,8 +868,7 @@ export class Game {
     this.day = s.day;
     this.store = { ...emptyBag(), ...s.bank };
     this.found = new Set(s.found);
-    this.carved = new Set(s.carved);
-    this.wands = s.wands.map((w) => ({ ...this.makeWand(w.size), slots: [...w.slots] }));
+    this.wands = s.wands.map((w) => ({ ...this.makeWand(w.size), target: w.target, slots: [...w.slots] }));
     this.held = s.held.map((i) => this.wands[i].id);
     for (const g of GEARS) this.gear[g] = s.gear[g] ?? 0;
     this.built = s.built;

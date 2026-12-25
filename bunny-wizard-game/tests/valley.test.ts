@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { CARVE, GEAR, GEARS, MATERIALS, WANDS, emptyBag } from '../src/game/craft';
+import { GEAR, GEARS, MATERIALS, WANDS, emptyBag } from '../src/game/craft';
 import { flatDist } from '../src/core/math';
 import { Game, LATEST, NO_INPUT } from '../src/game/game';
 import { FLOOR } from '../src/game/sites';
@@ -155,7 +155,7 @@ describe('a day out', () => {
 
   test('everything can be made from what the valley gives', () => {
     const need = emptyBag();
-    for (const c of [...WANDS.map((w) => w.cost), ...GEARS.flatMap((k) => GEAR[k] as readonly object[]), ...Object.values(CARVE)]) for (const m of MATERIALS) need[m] += (c as Record<string, number>)[m] ?? 0;
+    for (const c of [...WANDS.map((w) => w.cost), ...GEARS.flatMap((k) => GEAR[k] as readonly object[])]) for (const m of MATERIALS) need[m] += (c as Record<string, number>)[m] ?? 0;
     const give = emptyBag();
     for (const i of g.items) give[i.kind]++;
     for (const t of g.trials) for (const m of MATERIALS) give[m] += t.loot[m] ?? 0;

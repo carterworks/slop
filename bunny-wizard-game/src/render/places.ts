@@ -220,7 +220,7 @@ export class Places {
     this.fontWater.visible = g.marks.font.state > 0;
     U.uBloomed.value = mix(U.uBloomed.value, (g.marks.font.state === 2) ? 1 : 0, ease(0.22, dt));
     for (const s of this.stones) {
-      const ready = g.runeReady(s.id);
+      const ready = g.placeReady(s.id);
       const taken = g.found.has(s.id);
       // Stones under ice show through it; the others hide until their riddle is answered.
       const show = taken ? 0 : ready || s.id === 'ice' ? 1 : 0;

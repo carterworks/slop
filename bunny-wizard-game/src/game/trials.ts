@@ -6,18 +6,20 @@ import type { Game } from './game';
 import { roofOf } from './sites';
 import type { Solid } from './solids';
 
-export type TrialKind = 'buried' | 'perch' | 'plate' | 'wisp' | 'thorns' | 'braziers' | 'twins' | 'ice' | 'sunken' | 'rings';
+export type TrialKind = 'buried' | 'perch' | 'plate' | 'wisp' | 'thorns' | 'braziers' | 'twins' | 'ice' | 'sunken' | 'rings' | 'orbit' | 'trio' | 'heap';
 
-/** Something fixed that answers to a force. */
+/** Something fixed that answers to magic. */
 export interface Prop {
   kind: 'thorn' | 'ice' | 'brazier' | 'bars' | 'plate' | 'glyph' | 'pillar' | 'font';
   at: V3;
   r: number;
   h: number;
-  /** 0 as found; 1 lit, frozen, bound or pressed; 2 filled. */
+  /** 0 as found; 1 lit, stilled, joined or pressed; 2 flowing. */
   state: number;
-  /** Seconds it has burned for, once alight. */
+  /** Seconds since thorns began to stir. */
   burn: number;
+  /** The weight that will press it. */
+  need: number;
   gone: boolean;
   solids: Solid[];
 }
@@ -36,14 +38,18 @@ export interface Trial {
   hoops: V3[];
   next: number;
   vel: V3;
+  /** Seconds a wisp will stay where it is. */
+  still: number;
 }
 
 export const HOOP_R = 2.6;
+/** How far to either side of him his others stand. */
+export const SPREAD = 2.6;
 
 const ring = (n: number, r: number, at: V3, thick: number, h: number): Solid[] =>
   Array.from({ length: n }, (_, i) => ({ x: at.x + Math.sin((i / n) * 6.283) * r, z: at.z + Math.cos((i / n) * 6.283) * r, r: thick, y0: at.y - 1, y1: at.y + h }));
 
-export const prop = (kind: Prop['kind'], at: V3, r: number, h: number, solids: Solid[] = []): Prop => ({ kind, at, r, h, state: 0, burn: 0, gone: false, solids });
+export const prop = (kind: Prop['kind'], at: V3, r: number, h: number, solids: Solid[] = []): Prop => ({ kind, at, r, h, state: 0, burn: 0, need: 0, gone: false, solids });
 
 const COMMON: Material[] = ['moss', 'ember', 'dew', 'feather', 'slate'];
 
@@ -59,17 +65,18 @@ export function layTrials(g: Game): Trial[] {
     if (land.coverAt(x, z, 0) > 0.4) loot.frost = 2;
     if (land.coverAt(x, z, 1) > 0.4) loot.sunstone = 2;
     const at = v3(x, y, z);
-    const t: Trial = { id: out.length, kind, at, props: [], bodies: [], chest: { ...at }, open: false, taken: false, loot, hoops: [], next: 0, vel: v3() };
+    const t: Trial = { id: out.length, kind, at, props: [], bodies: [], chest: { ...at }, open: false, taken: false, loot, hoops: [], next: 0, vel: v3(), still: 0 };
     out.push(t);
     return t;
   };
+  const plate = (t: Trial, x: number, z: number, size: number, need: number) => t.props.push({ ...prop('plate', v3(x, land.heightAt(x, z), z), size, 0.1), need });
   const cage = (t: Trial) => t.props.push(prop('bars', t.at, 1.25, 3.2, ring(10, 1.25, t.at, 0.28, 3.2)));
 
   for (const s of forest.spots.list) {
     const r = rng(day * 7349 + s.id * 101);
     const cold = land.coverAt(s.x, s.z, 0) > 0.4;
     const pick = r();
-    const kind: TrialKind = cold && pick < 0.4 ? 'ice' : pick < 0.22 ? 'buried' : pick < 0.42 ? 'perch' : pick < 0.6 ? 'plate' : pick < 0.72 ? 'wisp' : pick < 0.82 ? 'thorns' : pick < 0.91 ? 'braziers' : 'twins';
+    const kind: TrialKind = cold && pick < 0.4 ? 'ice' : pick < 0.17 ? 'buried' : pick < 0.34 ? 'perch' : pick < 0.46 ? 'plate' : pick < 0.56 ? 'wisp' : pick < 0.64 ? 'thorns' : pick < 0.7 ? 'braziers' : pick < 0.77 ? 'twins' : pick < 0.85 ? 'orbit' : pick < 0.93 ? 'trio' : 'heap';
     const t = add(kind, s.x, s.z, r);
     const around = (d: number, a = r() * 6.283) => ({ x: s.x + Math.sin(a) * d, z: s.z + Math.cos(a) * d });
     if (kind === 'buried') t.bodies.push(body('boulder', s.x, s.z, 1.15 + r() * 0.45));
@@ -82,10 +89,25 @@ export function layTrials(g: Game): Trial[] {
     } else if (kind === 'plate') {
       cage(t);
       const p = around(5.2);
-      t.props.push(prop('plate', v3(p.x, land.heightAt(p.x, p.z), p.z), 1.35, 0.1));
+      plate(t, p.x, p.z, 1.35, 0.14);
       const b = around(6 + r() * 4);
       t.bodies.push(body('boulder', b.x, b.z, 0.85 + r() * 0.3));
       if (r() < 0.5) { const c = around(7); t.bodies.push(body('crate', c.x, c.z, 0.75)); }
+    } else if (kind === 'heap') {
+      cage(t);
+      const a = r() * 6.283;
+      const p = around(5.4, a);
+      plate(t, p.x, p.z, 1.6, 1.25);
+      for (const [d, q] of [[8.6, 0.05], [8.4, 0.42], [10.8, 0.2]]) { const b = around(d, a + q); t.bodies.push(body('boulder', b.x, b.z, 0.8 + r() * 0.06)); }
+    } else if (kind === 'trio') {
+      cage(t);
+      const a = r() * 6.283;
+      const p = around(5.6, a);
+      for (const k of [-1, 0, 1]) plate(t, p.x + Math.cos(a) * k * SPREAD, p.z - Math.sin(a) * k * SPREAD, 1.05, 0.02);
+    } else if (kind === 'orbit') {
+      t.open = true;
+      const orbit = { at: t.at, r: 3.1, n: 7, turn: r() * 6.283, still: 0 };
+      for (let i = 0; i < orbit.n; i++) { const b = body('boulder', s.x, s.z, 0.72); Object.assign(b, { orbit, phase: (i / orbit.n) * 6.283 }); t.bodies.push(b); }
     } else if (kind === 'wisp') t.chest.y += 1.2;
     else if (kind === 'thorns') t.props.push(prop('thorn', t.at, 1.7, 2.7, ring(9, 1.7, t.at, 0.7, 2.7)));
     else if (kind === 'ice') t.props.push(prop('ice', t.at, 1.25, 2.4, [{ x: s.x, z: s.z, r: 1.25, y0: t.at.y - 1, y1: t.at.y + 2.4 }]));

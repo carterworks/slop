@@ -4,7 +4,7 @@ import { EYE, Game, NO_INPUT, type Input, type Saved } from './game/game';
 import { FLOOR, roofOf } from './game/sites';
 import { MATERIALS } from './game/craft';
 import { aim } from './game/magic';
-import { RUNES, type Rune } from './game/runes';
+import { RUNES, type Rune, type Target } from './game/runes';
 import { PLACES, place, type PlaceId } from './world/places';
 import { Sound } from './audio/sound';
 import { Bunny } from './render/bunny';
@@ -55,7 +55,7 @@ async function main() {
   let saved = agent ? null : recall<Saved>(SAVE);
 
   const game = new Game();
-  if (saved?.v !== 2) saved = null;
+  if (saved?.v !== 3) saved = null;
   if (saved) game.load(saved);
   const { land, forest } = game;
   const sound = new Sound();
@@ -326,7 +326,7 @@ async function main() {
       if (e.kind === 'land') bunny.land();
       if (e.kind === 'climb') { third = 0; eyeY = game.pos.y + EYE; }
       if (e.kind === 'wake') { third = 0; eyeY = game.pos.y + EYE; fade = 1; fadeTo = 0; light = NIGHT; if (tower.built !== game.built) tower.build(game.built); }
-      if (['wake', 'banked', 'rune', 'craft'].includes(e.kind)) remember();
+      if (['wake', 'banked', 'gift', 'craft'].includes(e.kind)) remember();
     }
     game.events.length = 0;
   };
@@ -388,8 +388,8 @@ async function main() {
     look: (yaw: number, pitch: number) => { game.yaw = yaw; game.pitch = pitch; },
     face: (x: number, z: number, pitch = 0) => wizard.look(Math.atan2(-(x - game.pos.x), -(z - game.pos.z)), pitch),
     put(x: number, z: number, y = land.heightAt(x, z)) { game.pos = { x, y, z }; game.vel = { x: 0, y: 0, z: 0 }; game.mode = 'walk'; game.grounded = true; third = 0; },
-    /** Fills the wand in his paw with these runes, found or not. */
-    wand: (...slots: Rune[]) => { const w = game.wand!; w.slots = slots; w.charge = 9; },
+    /** Makes the wand in his paw this spell. A null is a gap that waits for the next click. */
+    wand: (target: Target, ...slots: (Rune | null)[]) => { Object.assign(game.wand!, { target, slots, charge: 9, at: 0, grip: null }); },
     /** Everything found, and plenty of everything to make things from. */
     rich: () => { for (const p of PLACES) game.found.add(p.id); for (const m of MATERIALS) game.store[m] = 50; },
     trials: (kind: string) => game.trials.filter((t) => t.kind === kind).map((t) => ({ id: t.id, x: t.at.x, z: t.at.z, open: t.open, taken: t.taken })).sort((a, b) => Math.hypot(a.x - game.pos.x, a.z - game.pos.z) - Math.hypot(b.x - game.pos.x, b.z - game.pos.z)),
@@ -397,7 +397,7 @@ async function main() {
     runes: RUNES,
     state: () => ({
       pos: game.pos, yaw: game.yaw, pitch: game.pitch, mode: game.mode, grounded: game.grounded, day: game.day, hour: game.hour, haul: game.haul, store: game.store, gear: game.gear,
-      wands: game.wands.map((w) => ({ slots: w.slots, charge: w.charge, held: game.held.includes(w.id) })), found: [...game.found], prompt: game.prompt?.do ?? null, busy, playing, grade,
+      wands: game.wands.map((w) => ({ target: w.target, slots: w.slots, next: w.at, charge: w.charge, held: game.held.includes(w.id) })), found: [...game.found], prompt: game.prompt?.do ?? null, busy, playing, grade,
     }),
     /** Draws frames as fast as the GPU can, waiting for each, and reports the milliseconds. */
     bench(frames = 120) {

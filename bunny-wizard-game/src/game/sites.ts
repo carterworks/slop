@@ -29,8 +29,8 @@ export const ROOM = {
   hatch: { x: -1.7, z: 0.9 },
 };
 
-/** Where each rune waits. */
-export function runeSpots(land: Land): Record<PlaceId, V3> {
+/** Where each gift waits. */
+export function placeSpots(land: Land): Record<PlaceId, V3> {
   const out = {} as Record<PlaceId, V3>;
   for (const p of PLACES) out[p.id] = { x: p.x, y: land.heightAt(p.x, p.z) + 1.35, z: p.z };
   out.stump.y += STUMP.height - 0.1;

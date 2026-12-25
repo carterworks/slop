@@ -30,7 +30,10 @@ i svg { display: block; width: 100%; }
 .belt div[data-on] { opacity: 1; scale: 1.18; margin-inline: 0.6rem; }
 .glyphs { display: flex; gap: 0.35rem; }
 .glyphs i { width: 1.5rem; height: 1.5rem; color: var(--c); border-radius: 50%; }
-.glyphs i:empty { border: 1px dashed #fff5; scale: 0.5; }
+.glyphs span { display: flex; border-radius: 0.6rem; padding: 0.1rem; }
+.glyphs span[data-next] { background: #ffffff2e; }
+.glyphs u { align-self: center; width: 0.3rem; height: 0.3rem; border-radius: 50%; background: #fff8; }
+.glyphs .target { color: #e6eef4b0; margin-right: 0.2rem; }
 .pips { display: flex; gap: 0.28rem; }
 .pips s { width: 0.95rem; height: 0.22rem; border-radius: 9px; background: #fff3; }
 .pips s[data-on] { background: #dff1ff; box-shadow: 0 0 6px #9cd0ff; }
@@ -99,3 +102,7 @@ dialog::backdrop { background: #06090a80; overflow: hidden; overscroll-behavior:
   .bench[open] { display: block; }
   .keys { display: none; }
 }
+.wand .target { width: 1.5rem; opacity: 0.8; }
+.runes div { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.2rem; margin-bottom: 0.7rem; }
+.runes div .rune { grid-template-columns: 1fr; justify-items: center; gap: 0.1rem; }
+.rune[aria-pressed='true'] { background: #ffffff1f; box-shadow: 0 0 0 1px #bfe2ff77; }

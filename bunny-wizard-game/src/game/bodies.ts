@@ -11,43 +11,68 @@ export interface Body {
   r: number;
   h: number;
   mass: number;
-  /** Seconds left of weighing nothing, of being held still, and of sliding like ice. */
-  float: number;
+  /** Seconds left of being held still, and the motion that is waiting for it to end. */
   held: number;
-  slick: number;
-  /** How high it may drift while it floats. */
-  top: number;
-  tether: { to: Body | V3; len: number } | null;
+  saved: V3;
+  /** Shared out so thin that it swims. */
+  thin: boolean;
+  /** Things with the same number are one thing. `off` is its place among them. */
+  bond: number;
+  off: V3;
+  /** What it was before it was divided. */
+  whole: { of: number; parts: number; r: number } | null;
+  orbit: Orbit | null;
+  phase: number;
   asleep: boolean;
   solid: Solid;
 }
 
-export const isBody = (o: Body | V3): o is Body => 'solid' in o;
+/** A ring of stones going round, which moves and stops together. */
+export interface Orbit {
+  at: V3;
+  r: number;
+  n: number;
+  turn: number;
+  still: number;
+}
 
 export function makeBody(id: number, kind: Body['kind'], at: V3, r: number): Body {
   const h = kind === 'boulder' ? r * 1.7 : r * 1.6;
   const density = kind === 'boulder' ? 1 : kind === 'crate' ? 0.35 : 0.5;
   return {
-    id, kind, at: { ...at }, vel: v3(), r, h, mass: r ** 3 * density, float: 0, held: 0, slick: 0, top: 0, tether: null, asleep: false,
+    id, kind, at: { ...at }, vel: v3(), r, h, mass: r ** 3 * density, held: 0, saved: v3(), thin: false, bond: 0, off: v3(), whole: null, orbit: null, phase: 0, asleep: false,
     solid: { x: at.x, z: at.z, r, y0: at.y, y1: at.y + h },
   };
 }
 
 /** Light things fly and heavy things shuffle, but nothing is ever quite immovable. */
 export function shoveBody(b: Body, x: number, y: number, z: number) {
-  const k = 1 / Math.sqrt(Math.max(0.35, b.float > 0 ? b.mass * 0.25 : b.mass));
+  const k = 1 / Math.sqrt(Math.max(0.35, b.mass));
   b.vel.x += x * k;
   b.vel.y += y * k;
   b.vel.z += z * k;
   b.asleep = false;
 }
 
-export function growBody(b: Body) {
-  if (b.r > 2.6) return;
-  b.r *= 1.4;
-  b.h *= 1.4;
-  b.mass *= 2.7;
-  b.asleep = false;
+/** Everything that is one with a thing, itself included. */
+export const group = (g: Game, b: Body) => (b.bond ? g.bodies.filter((o) => o.bond === b.bond) : [b]);
+
+export function bondBodies(g: Game, set: Body[]) {
+  const all = [...new Set(set.flatMap((b) => group(g, b)))];
+  const id = g.newId();
+  const [lead] = all;
+  const held = Math.max(...all.map((b) => b.held));
+  for (const b of all) Object.assign(b, { bond: id, off: v3(b.at.x - lead.at.x, b.at.y - lead.at.y, b.at.z - lead.at.z), orbit: null, asleep: false });
+  if (held > 0) restBody(g, lead, held);
+}
+
+export function restBody(g: Game, b: Body, seconds: number) {
+  for (const o of group(g, b)) {
+    if (o.held <= 0) o.saved = { ...o.vel };
+    o.held = Math.max(o.held, seconds);
+    o.vel = v3();
+    o.asleep = false;
+  }
 }
 
 const settle = (b: Body) => Object.assign(b.solid, { x: b.at.x, z: b.at.z, r: b.r, y0: b.at.y, y1: b.at.y + b.h });
@@ -55,21 +80,15 @@ const settle = (b: Body) => Object.assign(b.solid, { x: b.at.x, z: b.at.z, r: b.
 export function stepBody(g: Game, b: Body, dt: number) {
   if (b.held > 0) {
     b.held -= dt;
-    b.vel = v3();
-    b.asleep = false;
+    b.vel = b.held > 0 ? v3() : { ...b.saved };
+    if (b.orbit) b.orbit.still = 0.1;
     settle(b);
     return;
   }
-  if (b.tether) pullTether(b, dt);
+  if (b.orbit) return circle(g, b, b.orbit, dt);
   if (b.asleep) return;
   const { at, vel } = b;
-  b.slick = Math.max(0, b.slick - dt);
-  if (b.float > 0) {
-    b.float -= dt;
-    vel.y = mix(vel.y, at.y < b.top ? 1.7 : 0, ease(3, dt));
-    vel.x *= 1 - 0.25 * dt;
-    vel.z *= 1 - 0.25 * dt;
-  } else vel.y = Math.max(-22, vel.y - 18 * dt);
+  vel.y = Math.max(-26, vel.y - 18 * dt);
 
   at.x += vel.x * dt;
   at.z += vel.z * dt;
@@ -104,7 +123,7 @@ export function stepBody(g: Game, b: Body, dt: number) {
   const water = land.waterAt(at.x, at.z);
   const swims = b.kind !== 'boulder' && water > floor + b.h * 0.6;
   at.y += vel.y * dt;
-  if (swims && b.float <= 0 && b.kind === 'crate' && at.y < water - b.h * 0.55) {
+  if (swims && (b.kind === 'crate' || b.thin) && at.y < water - b.h * 0.55) {
     vel.y = mix(vel.y, 1.2, ease(5, dt));
     vel.x *= 1 - ease(1.2, dt);
     vel.z *= 1 - ease(1.2, dt);
@@ -117,37 +136,51 @@ export function stepBody(g: Game, b: Body, dt: number) {
     const gx = (land.heightAt(at.x + e, at.z) - land.heightAt(at.x - e, at.z)) / (2 * e);
     const gz = (land.heightAt(at.x, at.z + e) - land.heightAt(at.x, at.z - e)) / (2 * e);
     const onLand = floor < land.heightAt(at.x, at.z) + 0.05;
-    if (onLand && (Math.hypot(gx, gz) > (b.kind === 'boulder' ? 0.42 : 0.75) || b.slick > 0)) {
+    if (onLand && (Math.hypot(gx, gz) > (b.kind === 'boulder' ? 0.42 : 0.75) )) {
       vel.x -= gx * 8 * dt;
       vel.z -= gz * 8 * dt;
     }
-    const grip = ease(b.slick > 0 ? 0.12 : b.kind === 'boulder' ? 1.5 : 3.5, dt);
+    const grip = ease(b.kind === 'boulder' ? 1.5 : 3.5, dt);
     vel.x -= vel.x * grip;
     vel.z -= vel.z * grip;
-    if (Math.hypot(vel.x, vel.z) < 0.09 && vel.y === 0 && b.float <= 0 && !b.tether) { b.vel = v3(); b.asleep = true; }
+    if (Math.hypot(vel.x, vel.z) < 0.09 && vel.y === 0 && !b.bond) { b.vel = v3(); b.asleep = true; }
   }
   settle(b);
 }
 
-function pullTether(b: Body, dt: number) {
-  const t = b.tether!;
-  const to = isBody(t.to) ? t.to.at : t.to;
-  const reach = b.r + (isBody(t.to) ? t.to.r : 0) + 0.15;
-  t.len = Math.max(reach, t.len - dt * 9);
-  const d = v3(to.x - b.at.x, to.y - b.at.y, to.z - b.at.z);
-  const l = Math.hypot(d.x, d.y, d.z);
-  if (l <= t.len + 0.05) return;
-  b.asleep = false;
-  const k = Math.min(14, (l - t.len) * 9);
-  // The lighter end does most of the travelling.
-  const share = isBody(t.to) ? t.to.mass / (t.to.mass + b.mass) : 1;
-  const pull = (o: Body, sign: number, w: number) => {
-    const g = ease(12, dt) * w;
-    o.vel.x = mix(o.vel.x, (d.x / l) * k * sign, g);
-    o.vel.y = mix(o.vel.y, (d.y / l) * k * sign, g);
-    o.vel.z = mix(o.vel.z, (d.z / l) * k * sign, g);
-    o.asleep = false;
-  };
-  pull(b, 1, share);
-  if (isBody(t.to)) pull(t.to, -1, 1 - share);
+function circle(g: Game, b: Body, o: Orbit, dt: number) {
+  // Every stone moves the ring on by its share, so a ring that has lost some goes slower.
+  if (o.still > 0) o.still -= dt / o.n;
+  else o.turn += (2.1 * dt) / o.n;
+  const a = o.turn + b.phase;
+  b.at.x = o.at.x + Math.sin(a) * o.r;
+  b.at.z = o.at.z + Math.cos(a) * o.r;
+  b.at.y = g.land.heightAt(b.at.x, b.at.z) + 0.15;
+  b.vel = v3();
+  settle(b);
+}
+
+/** Makes things that are one move as one: they share their motion, and any that is held up holds up the rest. */
+export function stepBonds(g: Game, near: Body[], dt: number) {
+  const bonds = new Map<number, Body[]>();
+  for (const b of near) if (b.bond) bonds.set(b.bond, [...(bonds.get(b.bond) ?? []), b]);
+  for (const all of bonds.values()) {
+    if (all.every((b) => b.held > 0 || b.asleep)) continue;
+    const mass = all.reduce((m, b) => m + b.mass, 0);
+    const mean = (f: (b: Body) => number) => all.reduce((s, b) => s + f(b) * b.mass, 0) / mass;
+    const vel = v3(mean((b) => b.vel.x), mean((b) => b.vel.y), mean((b) => b.vel.z));
+    const up = all.filter((b) => b.at.y <= g.floorAt(b.at.x, b.at.z, b.at.y, b.solid) + 0.02);
+    if (up.length) vel.y = Math.max(0, vel.y);
+    const lead = v3(mean((b) => b.at.x - b.off.x), up.length ? Math.max(...up.map((b) => b.at.y - b.off.y)) : mean((b) => b.at.y - b.off.y), mean((b) => b.at.z - b.off.z));
+    const still = up.length > 0 && Math.hypot(vel.x, vel.y, vel.z) < 0.12;
+    for (const b of all) {
+      b.vel = { ...vel };
+      const k = ease(30, dt);
+      b.at.x = mix(b.at.x, lead.x + b.off.x, k);
+      b.at.z = mix(b.at.z, lead.z + b.off.z, k);
+      b.at.y = Math.max(mix(b.at.y, lead.y + b.off.y, k), g.land.heightAt(b.at.x, b.at.z));
+      b.asleep = still;
+      settle(b);
+    }
+  }
 }

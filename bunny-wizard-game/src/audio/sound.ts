@@ -1,6 +1,6 @@
 import { clamp01, smooth } from '../core/math';
 import type { Game, GameEvent } from '../game/game';
-import type { Force } from '../game/runes';
+import type { Rune } from '../game/runes';
 
 /** Semitones above the root. The moods share most notes, so one can melt into the next. */
 const MOODS = {
@@ -29,9 +29,7 @@ const LOOPS: readonly { every: number; first: number; degree: number; octave: nu
   { every: 37.1, first: 25, degree: 6, octave: 24, voice: 'bell', gain: 0.018 },
 ];
 
-const PHRASE: Record<Force, readonly number[]> = {
-  push: [7, 0], pull: [0, 7], lift: [12, 16, 19, 23], bind: [4, 4, 11], heat: [12, 19, 24], chill: [24, 19, 16], grow: [0, 4, 7, 12], swap: [19, 7, 19],
-};
+const PHRASE: Record<Rune, readonly number[]> = { one: [7, 7, 0], many: [12, 16, 19, 23, 28], rest: [19, 12, 7], change: [0, 7, 14] };
 const PICK: Record<string, number> = { moss: 0, ember: 4, dew: 7, feather: 12, slate: 9, amber: 16, frost: 19, sunstone: 14 };
 
 export class Sound {
@@ -229,8 +227,7 @@ export class Sound {
     const inside = o.indoors ? 0.22 : 1;
     const river = land.riverDistance(pos.x, pos.z);
     const wild = pos.y < 140 && land.coverAt(pos.x, pos.z, 1) < 0.4;
-    const fire = g.effects.find((e) => e.kind === 'fire');
-    const flame = o.indoors ? 0.7 : fire ? smooth(12, 1, Math.hypot(fire.at.x - pos.x, fire.at.z - pos.z)) : 0;
+    const flame = o.indoors ? 0.7 : 0;
     const set = (b: keyof Sound['beds'], gain: number, f?: number) => {
       this.beds[b].gain.gain.setTargetAtTime(gain, now, 0.35);
       if (f) this.beds[b].filter.frequency.setTargetAtTime(f, now, 0.3);
@@ -303,9 +300,9 @@ export class Sound {
       case 'bonk': this.hiss({ f: 700, to: 250, length: 0.5, gain: 0.24 }); this.tone({ f: 170, slide: 80, at: now, attack: 0.005, hold: 0, release: 0.2, gain: 0.2 }); break;
       case 'splash': this.hiss({ f: 500, to: 2300, length: 0.7, gain: 0.35, wet: 0.4 }); break;
       case 'pick': this.chime([PICK[e.item.kind] + 7, PICK[e.item.kind] + 12], 0.07, 0.05, 1.3); break;
-      case 'cast': this.hiss({ f: 500, to: 2600, length: 0.35, attack: 0.03, gain: 0.1, wet: 0.5 }); this.chime(PHRASE[e.force], 0.06, 0.05, 1.4); break;
+      case 'cast': this.hiss({ f: 500, to: 2600, length: 0.35, attack: 0.03, gain: 0.1, wet: 0.5 }); this.chime(PHRASE[e.rune], 0.06, 0.05, 1.4); break;
       case 'hit': this.hiss({ f: 900, to: 260, length: 0.22, gain: 0.12, wet: 0.4 }); break;
-      case 'hook': this.hiss({ f: 700, to: 2400, length: 0.5, attack: 0.05, gain: 0.14 }); break;
+      case 'stir': this.hiss({ f: 300, to: 900, length: 0.9, attack: 0.1, gain: 0.18 }); break;
       case 'thud': if (e.speed > 5) this.hiss({ f: 200, type: 'lowpass', length: 0.3, gain: Math.min(0.4, e.speed * 0.03), wet: 0.3 }); break;
       case 'burn': this.hiss({ f: 400, to: 1200, length: 0.7, gain: 0.2 }); this.chime([12, 16], 0.14, 0.05, 3); break;
       case 'freeze': this.chime([31, 28, 24], 0.05, 0.03, 2); break;
@@ -316,7 +313,7 @@ export class Sound {
       case 'craft': this.hiss({ f: 1200, q: 4, length: 0.08, gain: 0.2 }); this.chime([7, 14, 19], 0.1, 0.06, 3); break;
       case 'banked': this.chime([0, 7, 12, 16], 0.1, 0.05, 3); break;
       case 'lost': this.chime([7, 3, 0, -5], 0.35, 0.06, 4); break;
-      case 'rune': this.chime([0, 7, 12, 16, 19, 23, 28, 31], 0.15, 0.12, 6.5); for (const n of [-12, 0, 7, 11]) this.tone({ f: hz(n), at: now, attack: 1.2, hold: 1.5, release: 6, gain: 0.07, type: 'triangle', cut: 900, wet: 0.9 }); break;
+      case 'gift': this.chime([0, 7, 12, 16, 19, 23, 28, 31], 0.15, 0.12, 6.5); for (const n of [-12, 0, 7, 11]) this.tone({ f: hz(n), at: now, attack: 1.2, hold: 1.5, release: 6, gain: 0.07, type: 'triangle', cut: 900, wet: 0.9 }); break;
       case 'fizzle': this.hiss({ f: 1500, to: 300, length: 0.3, gain: 0.08 }); break;
       case 'climb': for (let i = 0; i < 4; i++) this.hiss({ f: 340, q: 3, at: now + i * 0.13, length: 0.07, gain: 0.16 }); break;
       case 'wake': this.chime([0, 4, 7, 11, 14], 0.3, 0.04, 5); break;
