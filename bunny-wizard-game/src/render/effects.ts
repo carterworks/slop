@@ -98,7 +98,8 @@ function drifting(kind: 'fly' | 'dust' | 'rain' | 'snow', n: number, box: [numbe
     snow: 'vec3 w=vec3(uTime*.7+sin(uTime+position.y*30.)*.5,-uTime*(1.1+position.x*.6),uTime*.3+cos(uTime*.8+position.x*30.)*.5);',
   }[kind];
   const mat = new THREE.ShaderMaterial({
-    glslVersion: THREE.GLSL3, transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor,
+    // A firefly must leave its depth, or the fog pass hides it behind all the mist in front of the trees.
+    glslVersion: THREE.GLSL3, transparent: true, depthWrite: kind === 'fly', blending: THREE.CustomBlending, blendSrc: THREE.OneFactor,
     blendDst: kind === 'rain' || kind === 'snow' ? THREE.OneMinusSrcAlphaFactor : THREE.OneFactor,
     uniforms: { uTime: U.uTime, uEye: U.uEye, uAmount, uTall: { value: 720 }, uSunCol: U.uSunCol, uSkyCol: U.uSkyCol, uShadow: U.uShadow, uShadowMat: U.uShadowMat },
     vertexShader: /* glsl */ `
@@ -110,12 +111,12 @@ function drifting(kind: 'fly' | 'dust' | 'rain' | 'snow', n: number, box: [numbe
         vC=vec4(1.)*on*smoothstep(1.,.7,d);
         ${kind === 'fly' ? 'float b=sin(uTime*(.8+id)+id*80.); vC*=smoothstep(.1,.9,b);' : ''}
         vec4 q=viewMatrix*vec4(p,1.); gl_Position=projectionMatrix*q;
-        gl_PointSize=clamp(${{ fly: '.16', dust: '.022', rain: '1.', snow: '.035' }[kind]}*uTall*projectionMatrix[1][1]*.5/max(.1,-q.z),1.,60.); if(on<.5) gl_Position=vec4(2.,2.,2.,1.); }`,
+        gl_PointSize=clamp(${{ fly: '.095', dust: '.022', rain: '1.', snow: '.035' }[kind]}*uTall*projectionMatrix[1][1]*.5/max(.1,-q.z),1.,60.); if(on<.5) gl_Position=vec4(2.,2.,2.,1.); }`,
     fragmentShader: /* glsl */ `
       in vec4 vC; in vec3 vP; out vec4 o; uniform vec3 uSunCol,uSkyCol; uniform sampler2D uShadow; uniform mat4 uShadowMat;
       void main(){ float r=length(gl_PointCoord-.5)*2.;
         ${{
-          fly: 'float a=(exp(-r*r*22.)*2.6+exp(-r*r*4.)*.3-.006); o=vec4(vec3(.75,1.,.22)*max(a,0.)*vC.a,0.);',
+          fly: 'if(r>1.||vC.a<.02) discard; o=vec4(vec3(.8,1.,.2)*(exp(-r*r*3.)*7.)*vC.a,0.);',
           dust: 'vec4 s=uShadowMat*vec4(vP,1.); float lit=step(s.z-.001,texture(uShadow,s.xy).r); o=vec4((uSunCol*lit*.32+uSkyCol*.02)*smoothstep(1.,.2,r)*vC.a,0.);',
           rain: 'float a=.13*vC.a; o=vec4((uSkyCol*1.5+uSunCol*.12)*a,a);',
           snow: 'float a=.8*smoothstep(1.,.3,r)*vC.a; o=vec4((uSkyCol*1.3+uSunCol*.2)*a,a);',
@@ -134,7 +135,7 @@ export class Effects {
   private readonly prop = propMaterial();
   private readonly ember = glowMaterial(2.6);
   private readonly wisp = glowMaterial(3);
-  private readonly fly = drifting('fly', 420, [54, 11, 54]);
+  private readonly fly = drifting('fly', 700, [40, 8, 40]);
   private readonly dust = drifting('dust', 900, [22, 10, 22]);
   private readonly rain = drifting('rain', 2600, [26, 16, 26]);
   private readonly snow = drifting('snow', 1500, [30, 16, 30]);
@@ -322,7 +323,7 @@ export class Effects {
     this.rain.uAmount.value = indoors ? 0 : this.wet * (1 - cold) * (g.rain > 0 ? 1 : 0.45);
     this.snow.uAmount.value = indoors ? 0 : cold * 0.75;
     const low = 1 - smooth(12, 30, up);
-    this.fly.uAmount.value = indoors ? 0 : low * smooth(0.25, 0.8, U.uNight.value + wood * 0.3) * (1 - cold) * (1 - land.coverAt(eye.x, eye.z, 1)) * (land.waterAt(eye.x, eye.z) > 0 ? 1 : 0.55);
+    this.fly.uAmount.value = indoors ? 0 : low * smooth(0.25, 0.8, U.uNight.value + wood * 0.3) * (1 - cold) * (1 - land.coverAt(eye.x, eye.z, 1)) * (land.waterAt(eye.x, eye.z) > 0 ? 1 : 0.75);
     this.dust.uAmount.value = indoors ? 0.25 : low * (1 - U.uNight.value) * (1 - this.wet);
     for (const d of [this.fly, this.dust, this.snow]) d.mat.uniforms.uTall.value = tall;
     this.motes.update(dt, tall);

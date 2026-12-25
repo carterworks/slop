@@ -100,8 +100,9 @@ vec3 lightUp(vec3 albedo,vec3 n,vec3 p,float thin,float open,float gloss){
   float back=pow(max(0.,dot(-v,uSunDir)),4.)*thin;
   vec4 cov=texture(uCover,landUv(p.xz));
   float under=cov.a*smoothstep(26.,0.,p.y-landHeight(p.xz));
-  vec3 amb=mix(uGroundCol,uSkyCol,n.y*.5+.5)*open*mix(1.,.62,under);
-  vec3 col=albedo*(uSunCol*seen*(lit+back*1.6*(albedo*.6+.7))+amb+lamps(p,n,.35+thin));
+  vec3 bounce=mix(uGroundCol,uSkyCol*.8+uSunCol*.1,cov.r*.8);
+  vec3 amb=mix(bounce,uSkyCol,n.y*.5+.5)*open*mix(1.,.62,under);
+  vec3 col=albedo*(uSunCol*seen*(lit+back*1.15*(albedo*.6+.7))+amb+lamps(p,n,.35+thin));
   vec3 h=normalize(v+uSunDir);
   float spec=pow(max(0.,dot(n,h)),mix(12.,90.,gloss))*gloss;
   col+=uSunCol*seen*spec*.8+uSkyCol*gloss*pow(1.-max(0.,dot(n,v)),5.)*.6*open;

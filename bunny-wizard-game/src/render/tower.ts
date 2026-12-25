@@ -32,7 +32,8 @@ export const propMaterial = () => {
 /** Vertex colours that shine by themselves, times `uGlow`. */
 export const glowMaterial = (strength = 1) => {
   const uGlow = { value: strength };
-  const m = litMaterial({ side: THREE.DoubleSide, shadow: false, uniforms: { uGlow }, head: 'uniform float uGlow;', fragment: 'albedo=vColor*.4; glow=vColor*uGlow;' });
+  const uTint = { value: new THREE.Color(1, 1, 1) };
+  const m = litMaterial({ side: THREE.DoubleSide, shadow: false, uniforms: { uGlow, uTint }, head: 'uniform float uGlow; uniform vec3 uTint;', fragment: 'vec3 c=vColor*uTint; albedo=c*.4; glow=c*uGlow;' });
   m.vertexColors = true;
   m.userData.glow = uGlow;
   return m;
@@ -202,7 +203,7 @@ export class Tower {
     for (let i = 0; i < 3; i++) w.push(at(cyl(0.03, 0.04, 0.3, 6, IRON), c.x + Math.sin(i * 2.1) * 0.28, F + 0.14, c.z + Math.cos(i * 2.1) * 0.28));
     for (let i = 0; i < 5; i++) w.push(at(cyl(0.045, 0.04, 0.6, 6, DARK), c.x + (r() - 0.5) * 0.2, F + 0.07 + r() * 0.06, c.z + (r() - 0.5) * 0.2, Math.PI / 2, i * 1.3, 0));
     for (let i = 0; i < 9; i++) g.push(at(tinted(new THREE.IcosahedronGeometry(0.035 + r() * 0.04, 0), [1, 0.3 + r() * 0.2, 0.05]), c.x + (r() - 0.5) * 0.4, F + 0.09, c.z + (r() - 0.5) * 0.4));
-    const soup = new THREE.Mesh(at(tinted(new THREE.CircleGeometry(0.335, 24), [0.25, 0.9, 0.55]), c.x, F + 0.65, c.z, -Math.PI / 2, 0, 0), this.brew);
+    const soup = new THREE.Mesh(at(tinted(new THREE.CircleGeometry(0.335, 24), [1, 1, 1]), c.x, F + 0.65, c.z, -Math.PI / 2, 0, 0), this.brew);
     w.push(at(cyl(0.02, 0.02, 0.9, 6, WOOD), c.x + 0.16, F + 0.9, c.z - 0.05, 0.25, 0, -0.3));
     // Hood and flue.
     w.push(at(tinted(loft([{ y: 0, rx: 0.75 }, { y: 0.5, rx: 0.3 }, { y: 0.8, rx: 0.2 }], 12), IRON), c.x - 0.25, F + 1.85, c.z - 0.25));
@@ -260,11 +261,7 @@ export class Tower {
     const night = U.uNight.value;
     this.windows.userData.glow.value = 0.35 + night * 1.5;
     this.glow.userData.glow.value = 2.2 + Math.sin(time * 9) * 0.25 + Math.sin(time * 23) * 0.15;
-    const c = (this.group.children[0].children[2] as THREE.Mesh).geometry.attributes.color as THREE.BufferAttribute;
-    if (Math.abs(c.getX(0) - brewing.r) + Math.abs(c.getY(0) - brewing.g) > 0.01) {
-      for (let i = 0; i < c.count; i++) c.setXYZ(i, brewing.r, brewing.g, brewing.b);
-      c.needsUpdate = true;
-    }
+    this.brew.uniforms.uTint.value.lerp(brewing, 0.05);
     this.brew.userData.glow.value = 0.6 + Math.sin(time * 2.3) * 0.15;
   }
 }

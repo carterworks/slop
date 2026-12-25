@@ -92,19 +92,22 @@ const TERRAIN_FRAGMENT = /* glsl */ `
   // Rock faces use the noise on their own plane, so cliffs do not smear.
   vec3 w=pow(abs(n),vec3(4.)); w/=w.x+w.y+w.z;
   vec4 rx=texture(uNoise,p.zy*vec2(.045,.09)), rz=texture(uNoise,p.xy*vec2(.045,.09)), ry=texture(uNoise,p.xz*.05);
-  vec4 r4=rx*w.x+rz*w.z+ry*w.y;
+  vec4 fx=texture(uNoise,p.zy*vec2(.0067,.0131)+.3), fz=texture(uNoise,p.xy*vec2(.0067,.0131)+.7);
+  // From afar the fine rock would show its tiles, so broad strata take over.
+  float away=smoothstep(30.,190.,dist);
+  vec4 r4=mix(rx*w.x+rz*w.z+ry*w.y,fx*(w.x+w.y*.5)+fz*(w.z+w.y*.5),away*.86);
   float crack=texture(uNoise,p.xz*.017+p.y*.021).g;
   vec3 rock=mix(vec3(.07,.074,.08),vec3(.27,.27,.265),r4.g*.65+r4.b*.4-.05)*mix(.6,1.1,smoothstep(.2,.6,crack));
   rock=mix(rock,vec3(.09,.115,.035),smoothstep(.5,.75,r4.r*.6+up*.45)*(1.-smoothstep(120.,200.,p.y))*.8);
   float cliff=smoothstep(.83,.68,up+(mid-.5)*.16);
   col=mix(col,rock,cliff);
-  vec3 redrock=mix(vec3(.26,.12,.065),vec3(.55,.31,.17),r4.g*.5+.5*fract(p.y*.09+r4.r*.6));
+  vec3 redrock=mix(vec3(.26,.12,.065),vec3(.55,.31,.17),r4.g*.65+.32*(.5+.5*sin(p.y*.33+r4.r*9.+n0.g*7.))+.05);
   float ripple=sin(p.x*2.1+p.z*4.2+n1.r*9.+n0.g*30.)*.5+.5;
-  vec3 sand=mix(vec3(.5,.35,.2),vec3(.72,.55,.34),broad*.5+fine*.25+ripple*.18*close+.1);
+  vec3 sand=mix(vec3(.36,.24,.13),vec3(.55,.4,.235),broad*.5+fine*.25+ripple*.18*close+.1);
   sand=mix(sand,mix(vec3(.09,.17,.04),vec3(.22,.3,.09),fine),uBloomed*smoothstep(150.,20.,distance(p.xz,vec2(1190.,10.))+mid*70.));
   col=mix(col,mix(sand,redrock,cliff),cov.g);
   float s=smoothstep(.25,.6,cov.r+(mid-.5)*.3);
-  col=mix(col,vec3(.72,.77,.84)*(.88+fine*.18),s);
+  col=mix(col,vec3(.55,.59,.65)*(.88+fine*.18),s);
   n=normalize(n+(vec3(n2.b,0.,n2.g)-vec3(.5,0.,.5))*(.5*close)*(1.-s*.7)+(vec3(n1.g,0.,n1.b)-vec3(.5,0.,.5))*.28*(1.-s*.6));
   // Close to, the floor is made of small things: needles, sprigs and grit.
   vec4 d1=texture(uNoise,p.xz*1.35), d2=texture(uNoise,p.zx*3.1+.5);

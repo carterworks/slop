@@ -195,7 +195,11 @@ export const BARK_FRAGMENT = /* glsl */ `
   vec3 moss=mix(vec3(.035,.06,.012),vec3(.16,.21,.04),texture(uNoise,p.xz*.4+p.y*.4).b*.8+a.b*.2);
   albedo=mix(wood,moss,mossy*(1.-uSnowy)*.92);
   albedo=mix(albedo,vec3(.72,.77,.84),smoothstep(.35,.75,n.y+big*.3)*uSnowy);
-  n=normalize(n+(vec3(b.g,b.b,a.g)-.5)*(.75-mossy*.3));
+  // Paws' length away, moss and bark break up into fibres.
+  vec4 tiny=texture(uNoise,p.xy*1.7+p.z*vec2(1.3,.6)), hair=texture(uNoise,p.zy*4.1+p.x*vec2(.9,2.3));
+  float nigh=smoothstep(14.,2.,distance(uEye,p));
+  albedo*=mix(1.,.35+tiny.b*.75+hair.g*.6,nigh);
+  n=normalize(n+(vec3(b.g,b.b,a.g)-.5)*(.75-mossy*.3)+(vec3(tiny.g,hair.b,tiny.b)-.5)*nigh*.9);
   open=mix(.5,1.,ridge)*mix(.75,1.,smoothstep(0.,1.2,h)); gloss=uWet*.25;
 `.replaceAll('uSnowy', 'smoothstep(168.,200.,p.y)');
 

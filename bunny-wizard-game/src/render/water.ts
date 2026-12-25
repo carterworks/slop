@@ -58,7 +58,7 @@ export function water(): THREE.Mesh {
 
 const WATER = /* glsl */ `
   float deep=p.y-landHeight(p.xz); if(deep<-.02) discard;
-  float still=step(vUv.y,-.5), fall=max(vUv.y,0.), t=uTime;
+  deep+=(texture(uNoise,p.xz*.35).b-.5)*.16*smoothstep(.5,.0,deep); float still=step(vUv.y,-.5), fall=max(vUv.y,0.), t=uTime;
   vec2 flow=still>.5?vec2(t*.012,t*.008):vec2(0.);
   // Two copies of the ripples slide past each other, so the flow never visibly repeats.
   float ph=fract(t*.16), ph2=fract(t*.16+.5); vec2 dir=still>.5?vec2(0.):vec2(-.35,.94)*1.5;
@@ -75,8 +75,12 @@ const WATER = /* glsl */ `
   vec3 sky=mix(uHorizon,uZenith,pow(r.y,.6))*.9+uSunCol*(pow(max(0.,dot(r,uSunDir)),260.)*5.+pow(max(0.,dot(r,uSunDir)),12.)*.12);
   sky=mix(sky,uSkyCol*vec3(.05,.075,.04),min(1.,hid*1.4));
   vec3 body=mix(vec3(.055,.07,.045),vec3(.012,.02,.016),smoothstep(.0,1.2,deep))*(uSkyCol+uSunCol*.18)*mix(1.4,.8,still);
-  float foam=smoothstep(.55,.85,rip.r*.55+fine.b*.35+fall*.9+smoothstep(.22,.0,deep)*(1.-still)*.35);
-  foam*=max(smoothstep(.05,.5,fall),(1.-still)*smoothstep(.3,.0,deep)*.6);
+  float foam=smoothstep(.55,.85,rip.r*.55+fine.b*.35+fall*.9+smoothstep(.22,.0,deep)*(1.-still)*.2);
+  // Where it falls it breaks into threads, thinner toward the banks.
+  float thread=texture(uNoise,vec2(p.x*.16+p.z*.05,p.y*.035+t*.33)).b*.6+texture(uNoise,vec2(p.x*.41,p.y*.09+t*.61)).g*.5;
+  float tumble=smoothstep(.12,.5,fall);
+  foam=mix(foam,smoothstep(.42,.85,thread)*smoothstep(.0,.9,deep),tumble);
+  foam*=max(smoothstep(.05,.5,fall),(1.-still)*smoothstep(.3,.08,deep)*smoothstep(.0,.08,deep)*smoothstep(.5,.72,texture(uNoise,p.xz*vec2(.37,.6)-dir*t*.13).b)*.55);
   glow=mix(body,sky,fres)+lamps(p,n,.6)*vec3(.12,.16,.13)+foam*(uSkyCol*.8+uSunCol*.3)*.8+rings*uSkyCol*.12;
-  albedo=vec3(0.); alpha=clamp(smoothstep(0.,.18,deep)*mix(.72,.97,smoothstep(.1,1.1,deep))+foam+fres*.4,0.,1.);
+  albedo=vec3(0.); alpha=clamp(smoothstep(0.,mix(.3,1.2,tumble),deep)*mix(.72,.97,smoothstep(.1,1.1,deep))*mix(1.,.5,tumble)+foam*mix(1.,.75,tumble)+fres*.4*(1.-tumble)*smoothstep(.0,.25,deep),0.,1.);
 `;

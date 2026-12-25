@@ -16,7 +16,7 @@ interface Hour {
 
 /** Linear light through the day. The valley never gets a hard blue sky: it is a wet, northern place. */
 const HOURS: readonly Hour[] = [
-  { h: 0, sun: [0.2, 0.3, 0.52], sky: [0.055, 0.085, 0.16], ground: [0.018, 0.026, 0.04], zenith: [0.008, 0.014, 0.04], horizon: [0.035, 0.06, 0.115], fog: [0.04, 0.068, 0.115] },
+  { h: 0, sun: [0.2, 0.3, 0.52], sky: [0.085, 0.125, 0.215], ground: [0.032, 0.043, 0.06], zenith: [0.008, 0.014, 0.04], horizon: [0.035, 0.06, 0.115], fog: [0.04, 0.068, 0.115] },
   { h: 4.8, sun: [0.18, 0.26, 0.46], sky: [0.07, 0.1, 0.17], ground: [0.02, 0.028, 0.04], zenith: [0.018, 0.035, 0.09], horizon: [0.12, 0.13, 0.2], fog: [0.07, 0.09, 0.14] },
   { h: 6.2, sun: [2.7, 1.35, 0.62], sky: [0.3, 0.33, 0.45], ground: [0.1, 0.085, 0.075], zenith: [0.13, 0.22, 0.42], horizon: [0.95, 0.6, 0.42], fog: [0.33, 0.31, 0.36] },
   { h: 8, sun: [3.3, 2.4, 1.5], sky: [0.46, 0.55, 0.66], ground: [0.15, 0.145, 0.11], zenith: [0.2, 0.34, 0.56], horizon: [0.82, 0.8, 0.78], fog: [0.34, 0.41, 0.46] },
@@ -24,8 +24,8 @@ const HOURS: readonly Hour[] = [
   { h: 16.5, sun: [3.4, 2.5, 1.5], sky: [0.5, 0.56, 0.62], ground: [0.17, 0.15, 0.11], zenith: [0.22, 0.34, 0.54], horizon: [0.9, 0.8, 0.66], fog: [0.38, 0.41, 0.41] },
   { h: 18.6, sun: [3.1, 1.25, 0.45], sky: [0.34, 0.32, 0.43], ground: [0.12, 0.085, 0.07], zenith: [0.13, 0.17, 0.36], horizon: [1.05, 0.5, 0.28], fog: [0.31, 0.27, 0.32] },
   { h: 20, sun: [0.32, 0.26, 0.4], sky: [0.13, 0.15, 0.26], ground: [0.04, 0.045, 0.06], zenith: [0.035, 0.055, 0.15], horizon: [0.26, 0.17, 0.25], fog: [0.12, 0.12, 0.19] },
-  { h: 21.5, sun: [0.2, 0.3, 0.52], sky: [0.06, 0.09, 0.17], ground: [0.018, 0.026, 0.04], zenith: [0.01, 0.018, 0.05], horizon: [0.045, 0.07, 0.13], fog: [0.045, 0.072, 0.12] },
-  { h: 24, sun: [0.2, 0.3, 0.52], sky: [0.055, 0.085, 0.16], ground: [0.018, 0.026, 0.04], zenith: [0.008, 0.014, 0.04], horizon: [0.035, 0.06, 0.115], fog: [0.04, 0.068, 0.115] },
+  { h: 21.5, sun: [0.2, 0.3, 0.52], sky: [0.09, 0.13, 0.22], ground: [0.032, 0.043, 0.06], zenith: [0.01, 0.018, 0.05], horizon: [0.045, 0.07, 0.13], fog: [0.045, 0.072, 0.12] },
+  { h: 24, sun: [0.2, 0.3, 0.52], sky: [0.085, 0.125, 0.215], ground: [0.032, 0.043, 0.06], zenith: [0.008, 0.014, 0.04], horizon: [0.035, 0.06, 0.115], fog: [0.04, 0.068, 0.115] },
 ];
 
 export const SUNRISE = 5.4;
@@ -37,6 +37,8 @@ export const skyUniforms = {
   /** Lit share of the moon, 0 to 1: one eighth for each shard. */
   uMoonFull: { value: 0 },
   uStars: { value: 0 },
+  /** Half the moon's width in radians. */
+  uMoonSize: { value: 0.062 },
   uTrueSun: { value: new THREE.Vector3() },
 };
 
@@ -78,7 +80,7 @@ export function setHour(hour: number, cloud: number, mist: number) {
 }
 
 export const SKY_GLSL = /* glsl */ `
-uniform float uCloud, uMoonFull, uStars;
+uniform float uCloud, uMoonFull, uStars, uMoonSize;
 uniform vec3 uMoonDir, uTrueSun;
 vec3 skyBase(vec3 d){
   float y=max(d.y,0.);
@@ -104,7 +106,7 @@ vec3 skyColor(vec3 d){
     float band=smoothstep(.45,.0,abs(dot(d,normalize(vec3(.5,.35,.8)))));
     c+=vec3(.045,.05,.085)*band*texture(uNoise,d.xz*.7+d.y).r*uStars;
   }
-  float moonD=acos(clamp(dot(d,uMoonDir),-1.,1.)), R=.062;
+  float moonD=acos(clamp(dot(d,uMoonDir),-1.,1.)), R=uMoonSize;
   float moonA=0.;
   if(moonD<R){
     vec3 mx=normalize(cross(vec3(0.,1.,0.),uMoonDir)), my=cross(uMoonDir,mx);

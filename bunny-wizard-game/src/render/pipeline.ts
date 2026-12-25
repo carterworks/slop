@@ -33,7 +33,7 @@ float mistAt(vec3 p){
   // Cloud that has caught on the shoulders of the mountains.
   float band=smoothstep(62.,8.,abs(p.y-(196.+a*42.)))*smoothstep(430.,760.,length(p.xz));
   d+=band*smoothstep(.45,.8,a*.5+b*.45+c*.12)*.017;
-  d=(d+.00023)*uFogAmount*dry+cov.g*.00012;
+  d=(d+.00042)*uFogAmount*dry+cov.g*.00012;
   float t=length((p-uThick.xyz)*vec3(1.,1.6,1.))/max(uThick.w,.1);
   d+=smoothstep(1.1,.55,t)*.34*(.6+b*.6);
   for(int i=0;i<${MAX_CLEARINGS};i++){ vec4 k=uClearing[i]; if(k.w>0.) d*=mix(.015,1.,smoothstep(k.w*.75,k.w*1.1,distance(p,k.xyz)+(b-.5)*k.w*.3)); }
@@ -84,13 +84,9 @@ ${SKY_GLSL}
 uniform sampler2D uColor,uFog; uniform vec2 uFogSize; uniform float uNear,uFar;
 in vec2 vUv; out vec4 outColor;
 float lin(float z){ return uNear*uFar/(uFar-z*(uFar-uNear)); }
-void main(){
-  float z=textureLod(uDepth,vUv,0.).r;
-  vec3 c;
-  if(z>=1.){ vec3 d=normalize(worldAt(vUv,1.)-uEye); c=skyColor(d); vec4 over=textureLod(uColor,vUv,0.); c=c*(1.-over.a)+over.rgb; }
-  else c=textureLod(uColor,vUv,0.).rgb;
+vec4 fogFor(float here){
   vec2 g=vUv*uFogSize-.5, f=fract(g); g=floor(g);
-  float here=lin(z); vec4 sum=vec4(0.); float all=0.;
+  vec4 sum=vec4(0.); float all=0.;
   for(int j=0;j<2;j++) for(int i=0;i<2;i++){
     vec2 uv=(g+vec2(i,j)+.5)/uFogSize;
     float w=(i==0?1.-f.x:f.x)*(j==0?1.-f.y:f.y)+.02;
@@ -98,8 +94,21 @@ void main(){
     w/=.03+abs(there-here)/here;
     sum+=textureLod(uFog,uv,0.)*w; all+=w;
   }
-  vec4 fog=sum/all;
-  outColor=vec4(c*fog.a+fog.rgb,1.);
+  return sum/all;
+}
+void main(){
+  float z=textureLod(uDepth,vUv,0.).r, near=z, far=z;
+  vec2 px=1./vec2(textureSize(uDepth,0));
+  for(int i=0;i<4;i++){ vec2 o=vec2(float(i&1)*2.-1.,float(i>>1)*2.-1.)*px; float q=textureLod(uDepth,vUv+o,0.).r; near=min(near,q); far=max(far,q); }
+  vec4 over=textureLod(uColor,vUv,0.);
+  if(far<1.){ vec4 fog=fogFor(lin(z)); outColor=vec4(over.rgb*fog.a+fog.rgb,1.); return; }
+  // A pixel on the skyline is part leaf, part sky, and the sky part has all the fog in front of it.
+  vec3 sky=skyColor(normalize(worldAt(vUv,1.)-uEye));
+  vec4 back=fogFor(lin(1.));
+  sky=sky*back.a+back.rgb;
+  if(near>=1.){ outColor=vec4(sky*(1.-over.a)+over.rgb,1.); return; }
+  vec4 fog=fogFor(lin(near));
+  outColor=vec4(over.rgb*fog.a+fog.rgb*over.a+sky*(1.-over.a),1.);
 }`;
 
 const DOWN_FRAG = /* glsl */ `
@@ -112,17 +121,32 @@ uniform sampler2D uSrc; uniform vec2 uTexel; in vec2 vUv; out vec4 outColor;
 void main(){ vec3 c=vec3(0.); for(int j=-1;j<=1;j++) for(int i=-1;i<=1;i++) c+=texture(uSrc,vUv+vec2(i,j)*uTexel).rgb*float((2-abs(i))*(2-abs(j))); outColor=vec4(c/16.,1.); }`;
 
 const FINAL_FRAG = /* glsl */ `
-uniform sampler2D uSrc,uBloom; uniform float uTime,uFade,uExposure,uSleepy; uniform vec3 uFadeCol; in vec2 vUv; out vec4 outColor;
+uniform sampler2D uSrc,uBloom; uniform float uTime,uFade,uExposure; uniform vec3 uFadeCol; in vec2 vUv; out vec4 outColor;
 vec3 film(vec3 x){ x*=.82; return clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.); }
+float luma(vec3 c){ float l=dot(c,vec3(.3,.55,.15)); return l/(l+.4); }
+// Fog is laid on after the scene's own antialiasing, which roughens edges again. This is FXAA, to settle them.
+vec3 settled(){
+  vec2 px=1./vec2(textureSize(uSrc,0));
+  vec3 m=texture(uSrc,vUv).rgb;
+  float a=luma(texture(uSrc,vUv+vec2(-.5,-.5)*px).rgb), b=luma(texture(uSrc,vUv+vec2(.5,-.5)*px).rgb);
+  float c=luma(texture(uSrc,vUv+vec2(-.5,.5)*px).rgb), d=luma(texture(uSrc,vUv+vec2(.5,.5)*px).rgb), e=luma(m);
+  float lo=min(e,min(min(a,b),min(c,d))), hi=max(e,max(max(a,b),max(c,d)));
+  if(hi-lo<max(.03,hi*.09)) return m;
+  vec2 dir=vec2((c+d)-(a+b),(a+c)-(b+d));
+  dir=clamp(dir/(min(abs(dir.x),abs(dir.y))+max((a+b+c+d)*.03,.008)),-8.,8.)*px;
+  vec3 A=.5*(texture(uSrc,vUv+dir*(1./3.-.5)).rgb+texture(uSrc,vUv+dir*(2./3.-.5)).rgb);
+  vec3 B=A*.5+.25*(texture(uSrc,vUv-dir*.5).rgb+texture(uSrc,vUv+dir*.5).rgb);
+  float l=luma(B); return l<lo||l>hi?A:B;
+}
 void main(){
-  vec3 c=texture(uSrc,vUv).rgb, b=texture(uBloom,vUv).rgb;
+  vec3 c=settled(), b=texture(uBloom,vUv).rgb;
   c=(c+b*.34)*uExposure;
   vec2 q=vUv-.5; c*=1.-dot(q,q)*.42;
   c=film(c);
   float l=dot(c,vec3(.3,.55,.15));
   // Cool, slightly green shadows and warm lights, like an old landscape painting under varnish.
   c=mix(c,c*mix(vec3(.93,1.01,1.05),vec3(1.05,1.01,.94),smoothstep(.08,.75,l)),.8);
-  c=mix(vec3(l),c,1.07);
+  c=mix(vec3(l),c,.97);
   c=pow(max(c,0.),vec3(1./2.2));
   c+=(fract(sin(dot(gl_FragCoord.xy+fract(uTime)*61.,vec2(12.9898,78.233)))*43758.5453)-.5)*.011;
   c=mix(c,uFadeCol,uFade);
@@ -144,7 +168,7 @@ export const QUALITY: Record<'low' | 'medium' | 'high', Quality> = {
 
 export class Pipeline {
   readonly renderer: THREE.WebGLRenderer;
-  readonly final = { uFade: { value: 1 }, uFadeCol: { value: new THREE.Color(0, 0, 0) }, uExposure: { value: 1 }, uSleepy: { value: 0 } };
+  readonly final = { uFade: { value: 1 }, uFadeCol: { value: new THREE.Color(0, 0, 0) }, uExposure: { value: 1 } };
   private quality: Quality = QUALITY.high;
   private readonly quad = new THREE.Mesh(new THREE.BufferGeometry(), undefined as unknown as THREE.Material);
   private readonly flat = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
@@ -245,7 +269,7 @@ export class Pipeline {
     const kept: [THREE.Mesh, THREE.Material | THREE.Material[], boolean][] = [];
     scene.traverseVisible((o) => {
       const m = o as THREE.Mesh;
-      if (!m.isMesh && !(o as THREE.Points).isPoints) return;
+      if (!m.isMesh && !(o as THREE.Points).isPoints && !(o as THREE.Line).isLine) return;
       const depth = m.isMesh && !Array.isArray(m.material) ? (m.material.userData.shadow as THREE.Material | undefined) : undefined;
       kept.push([m, m.material, m.visible]);
       if (depth && !m.userData.noShadow) m.material = depth;

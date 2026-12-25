@@ -90,13 +90,15 @@ export function leafSheet(): THREE.Texture {
       }
     },
     [LEAF.fern]: (c) => {
-      for (let i = 0; i < 44; i++) for (const s of [-1, 1]) {
-        const k = i / 44;
+      for (let i = 0; i < 25; i++) for (const s of [-1, 1]) {
+        const k = i / 25;
         const y = T - 6 - k * (T - 14);
         const len = T * 0.44 * Math.sin(Math.PI * Math.min(1, 0.16 + k * 0.92)) ** 0.8;
         const a = s * (1.36 - k * 0.55);
-        for (let q = 0.05; q < 1; q += 0.075) for (const e of [-1, 1])
-          blade(c, T / 2 + Math.sin(a) * len * q, y - Math.cos(a) * len * q, a + e * 1.05, 8.5 * (1 - q * 0.75), 2.1, 0, hsl(j(84, 106), j(44, 60), j(20, 34) + q * 9));
+        // A solid blade beneath the leaflets keeps the frond whole when it is seen small.
+        blade(c, T / 2, y, a, len, 9 * (1 - k * 0.6), 0, hsl(j(88, 104), 46, j(19, 25)));
+        for (let q = 0.05; q < 1; q += 0.085) for (const e of [-1, 1])
+          blade(c, T / 2 + Math.sin(a) * len * q, y - Math.cos(a) * len * q, a + e * 1.05, 15 * (1 - q * 0.75) * (1 - k * 0.5), 4.4, 0, hsl(j(84, 106), j(44, 60), j(20, 34) + q * 9));
       }
       c.fillStyle = hsl(70, 34, 26); c.fillRect(T / 2 - 1.5, 6, 3, T);
     },
@@ -130,7 +132,7 @@ export function leafSheet(): THREE.Texture {
     },
     [LEAF.reed]: (c) => {
       for (let i = 0; i < 26; i++) blade(c, j(T * 0.25, T * 0.75), T, j(-0.16, 0.16), T * j(0.55, 0.97), j(1.6, 2.8), j(-0.07, 0.07), hsl(j(46, 78), j(26, 40), j(26, 46)));
-      for (let i = 0; i < 5; i++) { const x = j(T * 0.3, T * 0.7); c.fillStyle = hsl(26, 42, 22); c.beginPath(); c.ellipse(x, j(20, 60), 4.5, 17, 0, 0, 6.3); c.fill(); }
+      for (let i = 0; i < 5; i++) { const x = j(T * 0.3, T * 0.7); c.fillStyle = hsl(26, 38, 30); c.beginPath(); c.ellipse(x, j(20, 60), 3, 13, 0, 0, 6.3); c.fill(); }
     },
     [LEAF.flower]: (c) => {
       for (let i = 0; i < 16; i++) {

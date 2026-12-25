@@ -15,6 +15,7 @@ export class Hands {
   private swing = 0;
   private bob = 0;
   private cast = 9;
+  private breath = 0;
   private shown = 0;
   private readonly lag = new THREE.Vector2();
   private last = { yaw: 0, pitch: 0 };
@@ -61,12 +62,12 @@ export class Hands {
     this.group.position.copy(cam.position);
     this.group.quaternion.copy(cam.quaternion);
     const k = Math.exp(-this.cast * 4.2) * Math.min(1, this.cast * 16);
-    const t = performance.now() / 1000;
+    this.breath += dt;
     this.arm.position.set(
-      0.235 + Math.sin(this.swing) * 0.012 * this.bob + this.lag.x * 0.006 - k * 0.07,
-      -0.235 + Math.abs(Math.cos(this.swing)) * 0.016 * this.bob + Math.sin(t * 1.1) * 0.003 - this.lag.y * 0.006 - (1 - this.shown) * 0.5 + k * 0.07,
-      -0.42 - k * 0.13,
+      0.37 + Math.sin(this.swing) * 0.012 * this.bob + this.lag.x * 0.006 - k * 0.07,
+      -0.3 + Math.abs(Math.cos(this.swing)) * 0.016 * this.bob + Math.sin(this.breath * 1.1) * 0.003 - this.lag.y * 0.006 - (1 - this.shown) * 0.5 + k * 0.07,
+      -0.52 - k * 0.13,
     );
-    this.arm.rotation.set(-0.16 - k * 0.55 + Math.cos(this.swing * 2) * 0.012 * this.bob, 0.12 - this.lag.x * 0.02, 0.13 + Math.sin(this.swing) * 0.02 * this.bob + k * 0.3);
+    this.arm.rotation.set(-0.16 - k * 0.55 + Math.cos(this.swing * 2) * 0.012 * this.bob, 0.12 - this.lag.x * 0.02, -0.03 + Math.sin(this.swing) * 0.02 * this.bob + k * 0.3);
   }
 }
