@@ -43,6 +43,8 @@ const build: Record<Material, () => THREE.BufferGeometry> = {
   slate: () => merge(Array.from({ length: 5 }, (_, i) => at(tinted(new THREE.CylinderGeometry(0.03 + hash2(i, 12) * 0.02, 0.07, 0.24 + hash2(i, 11) * 0.22, 5, 1).scale(1.5, 1, 0.5), [0.09, 0.115, 0.2]), (i - 2) * 0.07, 0.12, (hash2(i, 13) - 0.5) * 0.12, (hash2(i, 14) - 0.5) * 0.5, hash2(i, 15) * 1.4, (i - 2) * -0.17))),
 };
 
+const CAP = 260;
+
 /** Today's materials, each with a faint light of its own so a searching eye is rewarded. */
 export class Items {
   readonly group = new THREE.Group();
@@ -62,7 +64,7 @@ export class Items {
           thin=.5; gloss=${kind === 'dew' ? '.95' : '.15'};`,
       });
       mat.vertexColors = true;
-      const m = new THREE.InstancedMesh(build[kind](), mat, 200);
+      const m = new THREE.InstancedMesh(build[kind](), mat, CAP);
       m.frustumCulled = false;
       this.mesh[kind] = m;
       this.group.add(m);
@@ -77,7 +79,7 @@ export class Items {
     const n = Object.fromEntries(MATERIALS.map((k) => [k, 0])) as Record<Material, number>;
     const m = new THREE.Matrix4();
     for (const i of this.game.items) {
-      if (i.taken || n[i.kind] >= 200) continue;
+      if (i.taken || n[i.kind] >= CAP) continue;
       const s = 1 + hash2(i.at.x * 9, i.at.z * 9) * 0.5;
       m.makeRotationY(i.at.x * 7).scale(V(s, s, s)).setPosition(i.at.x, i.at.y - 0.01, i.at.z);
       this.mesh[i.kind].setMatrixAt(n[i.kind]++, m);

@@ -178,13 +178,13 @@ export class Game {
       const d = reach * r() ** 0.62;
       return [Math.sin(a) * d, Math.cos(a) * d];
     };
-    fill('moss', 120, () => { const p = anywhere(620); return this.forest.density(...p) > 0.75 ? p : null; });
+    fill('moss', 210, () => { const p = anywhere(620); return this.forest.density(...p) > 0.75 ? p : null; });
     const trees = this.forest.trees;
-    fill('ember', 110, () => {
+    fill('ember', 190, () => {
       const t = trees[Math.floor(r() * trees.length)];
       if (Math.hypot(t.x, t.z) > 640 || t.kind === 2 || r() > 1.15 - Math.hypot(t.x, t.z) / 700) return null;
       const a = r() * Math.PI * 2;
-      const d = TREE_SIZE[t.kind].trunk * t.scale * 1.5 + 0.35;
+      const d = TREE_SIZE[t.kind].trunk * t.scale * 2.3 + 0.35;
       return [t.x + Math.sin(a) * d, t.z + Math.cos(a) * d];
     });
     fill('dew', 95, () => {
@@ -197,8 +197,8 @@ export class Game {
       const l = Math.hypot(bx - ax, bz - az);
       return [mix(ax, bx, k) + ((bz - az) / l) * side, mix(az, bz, k) - ((bx - ax) / l) * side];
     });
-    fill('feather', 105, () => { const p = anywhere(860); return this.forest.density(...p) < 0.3 && this.land.slopeAt(...p) < 0.9 ? p : null; });
-    fill('slate', 135, () => {
+    fill('feather', 150, () => { const p = anywhere(860); return this.forest.density(...p) < 0.3 && this.land.slopeAt(...p) < 0.9 ? p : null; });
+    fill('slate', 160, () => {
       if (r() < 0.35) { const g = GORGE[1 + Math.floor(r() * (GORGE.length - 2))]; const p: [number, number] = [g[0] + (r() - 0.5) * 60, g[1] + (r() - 0.5) * 90]; return this.land.slopeAt(...p) < 0.6 ? p : null; }
       const p = anywhere(880);
       const s = this.land.slopeAt(...p);
