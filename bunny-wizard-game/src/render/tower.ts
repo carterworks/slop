@@ -59,7 +59,10 @@ export class Tower {
   }
 
   /** Lays the stones for the tower's height. */
+  built = 0;
+
   build(built: number) {
+    this.built = built;
     this.shape.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
     this.shape.clear();
     const roof = roofOf(built);

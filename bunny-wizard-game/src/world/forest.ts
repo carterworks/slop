@@ -1,5 +1,6 @@
 import { fbm, hash2, noise2, smooth } from '../core/math';
 import { BOG, DESERT, PASS_TRAIL, PLACES, SNOW_TRAIL } from './places';
+import { Spots } from './spots';
 import { CELL, ORIGIN_X, ORIGIN_Z, SIZE, SPAN, type Land } from './land';
 
 /** Giant fir, spreading maple, mountain spruce, bare snag. */
@@ -51,9 +52,11 @@ export class Forest {
   readonly trees: Tree[] = [];
   readonly rocks: Rock[] = [];
   readonly logs: Log[] = [];
+  readonly spots: Spots;
   private readonly buckets: Tree[][] = Array.from({ length: BUCKETS * BUCKETS }, () => []);
 
   constructor(private readonly land: Land) {
+    this.spots = new Spots(land);
     this.plant();
     this.strew();
     this.shade();
@@ -70,7 +73,7 @@ export class Forest {
     if (bog < BOG.r) d = 0.3 * smooth(30, 50, bog);
     d *= smooth(DESERT.r * 0.95, DESERT.r * 1.5, Math.hypot(x - DESERT.x, z - DESERT.z));
     d *= 1 - this.land.coverAt(x, z, 2);
-    return d;
+    return d * this.spots.room(x, z);
   }
 
   private onTrail(x: number, z: number) {
@@ -127,7 +130,7 @@ export class Forest {
         const x = ORIGIN_X + (i + hash2(i, j, 21) - 0.5) * step;
         const z = ORIGIN_Z + (j + hash2(i, j, 22) - 0.5) * step;
         if (Math.hypot(x, z) < 16 || Math.hypot(x, z) > 1500) continue;
-        if (PLACES.some((p) => Math.hypot(x - p.x, z - p.z) < p.clear * 0.8) || this.onTrail(x, z)) continue;
+        if (PLACES.some((p) => Math.hypot(x - p.x, z - p.z) < p.clear * 0.8) || this.onTrail(x, z) || !this.spots.room(x, z)) continue;
         const y = this.land.heightAt(x, z);
         const what = hash2(i, j, 23);
         const size = hash2(i, j, 24);

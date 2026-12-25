@@ -1,6 +1,6 @@
 import { clamp01, smooth } from '../core/math';
 import type { Game, GameEvent } from '../game/game';
-import type { SpellId } from '../game/spells';
+import type { Force } from '../game/runes';
 
 /** Semitones above the root. The moods share most notes, so one can melt into the next. */
 const MOODS = {
@@ -29,10 +29,10 @@ const LOOPS: readonly { every: number; first: number; degree: number; octave: nu
   { every: 37.1, first: 25, degree: 6, octave: 24, voice: 'bell', gain: 0.018 },
 ];
 
-const PHRASE: Record<SpellId, readonly number[]> = {
-  lantern: [12, 16, 19, 23], roots: [0, 4, 7, 12, 16], cap: [7, 12, 19, 24], part: [16, 14, 12, 19, 23], fog: [24, 19, 16, 12, 7],
-  kindle: [12, 19, 24], hearth: [0, 7, 12, 16], rain: [23, 19, 16, 14, 11, 7], stones: [-12, -5, 0, 7], lightfoot: [12, 14, 16, 19, 21, 24, 28],
+const PHRASE: Record<Force, readonly number[]> = {
+  push: [7, 0], pull: [0, 7], lift: [12, 16, 19, 23], bind: [4, 4, 11], heat: [12, 19, 24], chill: [24, 19, 16], grow: [0, 4, 7, 12], swap: [19, 7, 19],
 };
+const PICK: Record<string, number> = { moss: 0, ember: 4, dew: 7, feather: 12, slate: 9, amber: 16, frost: 19, sunstone: 14 };
 
 export class Sound {
   private ctx: AudioContext | null = null;
@@ -229,7 +229,7 @@ export class Sound {
     const inside = o.indoors ? 0.22 : 1;
     const river = land.riverDistance(pos.x, pos.z);
     const wild = pos.y < 140 && land.coverAt(pos.x, pos.z, 1) < 0.4;
-    const fire = g.effects.find((e) => e.kind === 'hearth');
+    const fire = g.effects.find((e) => e.kind === 'fire');
     const flame = o.indoors ? 0.7 : fire ? smooth(12, 1, Math.hypot(fire.at.x - pos.x, fire.at.z - pos.z)) : 0;
     const set = (b: keyof Sound['beds'], gain: number, f?: number) => {
       this.beds[b].gain.gain.setTargetAtTime(gain, now, 0.35);
@@ -240,7 +240,7 @@ export class Sound {
     set('wind', (0.1 + high * 0.17) * gust * inside * (1 - wood * 0.35), 240 + gust * 210 + high * 170);
     set('air', flying ? 0.05 + smooth(9, 30, g.speed) * 0.34 : 0, 420 + g.speed * 42);
     set('stream', (river < 90 ? smooth(70, 3, river) ** 2 * 0.24 : 0) * inside * clamp01(1 - up / 40), 950 + Math.sin(t * 2.1) * 90);
-    set('rain', g.raining ? (g.rain > 0 ? 0.13 : 0.055) * inside : 0);
+    set('rain', g.raining ? 0.08 * inside : 0);
     set('fire', flame * (0.2 + Math.random() * 0.12));
     set('crickets', wild && !flying ? night * 0.2 * inside * (0.6 + 0.4 * Math.sin(t * 38)) : 0);
     if (flame > 0.2 && Math.random() < 0.05) this.hiss({ f: 1800 + Math.random() * 2500, q: 3, length: 0.03 + Math.random() * 0.03, gain: 0.12 * flame });
@@ -302,22 +302,24 @@ export class Sound {
       case 'land': if (e.glided || e.speed > 4) this.hiss({ f: 260, type: 'lowpass', length: 0.28, gain: 0.3 }); break;
       case 'bonk': this.hiss({ f: 700, to: 250, length: 0.5, gain: 0.24 }); this.tone({ f: 170, slide: 80, at: now, attack: 0.005, hold: 0, release: 0.2, gain: 0.2 }); break;
       case 'splash': this.hiss({ f: 500, to: 2300, length: 0.7, gain: 0.35, wet: 0.4 }); break;
-      case 'bounce': this.tone({ f: 130, slide: 420, at: now, attack: 0.01, hold: 0.02, release: 0.32, gain: 0.2, type: 'triangle' }); this.chime([12, 19], 0.06, 0.03, 1); break;
-      case 'pick': this.chime([{ moss: 0, ember: 4, dew: 7, feather: 12, slate: 9 }[e.item.kind] + 7, { moss: 0, ember: 4, dew: 7, feather: 12, slate: 9 }[e.item.kind] + 12], 0.07, 0.05, 1.3); break;
-      case 'cast': this.hiss({ f: 500, to: 2600, length: 0.6, attack: 0.1, gain: 0.09, wet: 0.6 }); this.chime(PHRASE[e.spell]); break;
-      case 'brew': this.chime(e.fresh ? [...PHRASE[e.spell], 24, 28] : PHRASE[e.spell], 0.11, 0.07, 3); for (let i = 0; i < 7; i++) this.tone({ f: 180 + Math.random() * 200, slide: 520, at: now + i * 0.09, attack: 0.01, hold: 0, release: 0.09, gain: 0.07, dry: 0.6, wet: 0.1 }); break;
-      case 'light': this.hiss({ f: 400, to: 1200, length: 0.6, gain: 0.2 }); this.chime([12, 16, 19].slice(0, 3 - e.left), 0.14, 0.07, 4); break;
-      case 'thorns': this.hiss({ f: 1600, to: 500, length: 1.5, attack: 0.2, gain: 0.16 }); this.chime([4, 7, 11, 16], 0.2, 0.05, 4); break;
+      case 'pick': this.chime([PICK[e.item.kind] + 7, PICK[e.item.kind] + 12], 0.07, 0.05, 1.3); break;
+      case 'cast': this.hiss({ f: 500, to: 2600, length: 0.35, attack: 0.03, gain: 0.1, wet: 0.5 }); this.chime(PHRASE[e.force], 0.06, 0.05, 1.4); break;
+      case 'hit': this.hiss({ f: 900, to: 260, length: 0.22, gain: 0.12, wet: 0.4 }); break;
+      case 'hook': this.hiss({ f: 700, to: 2400, length: 0.5, attack: 0.05, gain: 0.14 }); break;
+      case 'thud': if (e.speed > 5) this.hiss({ f: 200, type: 'lowpass', length: 0.3, gain: Math.min(0.4, e.speed * 0.03), wet: 0.3 }); break;
+      case 'burn': this.hiss({ f: 400, to: 1200, length: 0.7, gain: 0.2 }); this.chime([12, 16], 0.14, 0.05, 3); break;
+      case 'freeze': this.chime([31, 28, 24], 0.05, 0.03, 2); break;
       case 'melt': this.chime([28, 24, 23, 19, 16, 12], 0.12, 0.05, 4); break;
-      case 'font': this.chime([0, 1, 5, 7, 12, 17], 0.24, 0.06, 6); break;
-      case 'shard': this.chime([0, 7, 12, 16, 19, 23, 28, 31], 0.15, 0.12, 6.5); for (const n of [-12, 0, 7, 11]) this.tone({ f: hz(n), at: now, attack: 1.2, hold: 1.5, release: 6, gain: 0.07, type: 'triangle', cut: 900, wet: 0.9 }); break;
-      case 'found': this.chime([7, 14, 11], 0.3, 0.035, 5); break;
+      case 'hoop': this.chime([24 - e.left * 3, 28 - e.left * 3], 0.06, 0.07, 2); break;
+      case 'open': this.hiss({ f: 260, q: 2, length: 0.8, attack: 0.1, gain: 0.25 }); this.chime([7, 12, 16], 0.12, 0.06, 3); break;
+      case 'loot': this.chime([12, 16, 19, 24], 0.08, 0.07, 2.5); break;
+      case 'craft': this.hiss({ f: 1200, q: 4, length: 0.08, gain: 0.2 }); this.chime([7, 14, 19], 0.1, 0.06, 3); break;
+      case 'banked': this.chime([0, 7, 12, 16], 0.1, 0.05, 3); break;
+      case 'lost': this.chime([7, 3, 0, -5], 0.35, 0.06, 4); break;
+      case 'rune': this.chime([0, 7, 12, 16, 19, 23, 28, 31], 0.15, 0.12, 6.5); for (const n of [-12, 0, 7, 11]) this.tone({ f: hz(n), at: now, attack: 1.2, hold: 1.5, release: 6, gain: 0.07, type: 'triangle', cut: 900, wet: 0.9 }); break;
       case 'fizzle': this.hiss({ f: 1500, to: 300, length: 0.3, gain: 0.08 }); break;
       case 'climb': for (let i = 0; i < 4; i++) this.hiss({ f: 340, q: 3, at: now + i * 0.13, length: 0.07, gain: 0.16 }); break;
       case 'wake': this.chime([0, 4, 7, 11, 14], 0.3, 0.04, 5); break;
-      case 'moon': this.chime([24, 19, 16, 23, 28], 0.5, 0.05, 8); break;
-      case 'end': this.chime([0, 7, 12, 16, 19, 24, 28, 31, 36], 0.4, 0.06, 9); break;
-      case 'rainstart': this.tone({ f: 60, slide: 34, at: now + 0.6, attack: 0.4, hold: 0.5, release: 3.5, gain: 0.2, wet: 1 }); break;
     }
   }
 

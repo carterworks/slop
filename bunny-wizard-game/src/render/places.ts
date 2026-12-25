@@ -211,17 +211,17 @@ export class Places {
   update(dt: number, time: number) {
     const g = this.game;
     this.wicks.forEach((w, i) => {
-      w.visible = g.lit[i];
+      w.visible = g.marks.lamps[i].state > 0;
       w.scale.setScalar(1 + Math.sin(time * 11 + i) * 0.07);
     });
-    this.thorn.value = mix(this.thorn.value, g.open.has('barrow') ? 1 : 0, ease(1.3, dt));
-    this.iceMelt.value = mix(this.iceMelt.value, g.open.has('ice') ? 1 : 0, ease(0.9, dt));
+    this.thorn.value = mix(this.thorn.value, g.marks.thorns.gone ? 1 : 0, ease(1.3, dt));
+    this.iceMelt.value = mix(this.iceMelt.value, g.marks.ice.gone ? 1 : 0, ease(0.9, dt));
     this.ice.visible = this.iceMelt.value < 0.97;
-    this.fontWater.visible = g.open.has('font');
-    U.uBloomed.value = mix(U.uBloomed.value, g.open.has('font') ? 1 : 0, ease(0.22, dt));
+    this.fontWater.visible = g.marks.font.state > 0;
+    U.uBloomed.value = mix(U.uBloomed.value, (g.marks.font.state === 2) ? 1 : 0, ease(0.22, dt));
     for (const s of this.stones) {
-      const ready = g.shardReady(s.id);
-      const taken = g.shards.has(s.id);
+      const ready = g.runeReady(s.id);
+      const taken = g.found.has(s.id);
       // Stones under ice show through it; the others hide until their riddle is answered.
       const show = taken ? 0 : ready || s.id === 'ice' ? 1 : 0;
       s.shown = mix(s.shown, show, ease(2.2, dt));

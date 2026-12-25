@@ -2,19 +2,23 @@ import * as THREE from 'three';
 import { clamp, clamp01, ease, mix, smooth } from './core/math';
 import { EYE, Game, NO_INPUT, type Input, type Saved } from './game/game';
 import { FLOOR, roofOf } from './game/sites';
-import { SPELLS, type SpellId } from './game/spells';
+import { MATERIALS } from './game/craft';
+import { aim } from './game/magic';
+import { RUNES, type Rune } from './game/runes';
 import { PLACES, place, type PlaceId } from './world/places';
 import { Sound } from './audio/sound';
 import { Bunny } from './render/bunny';
 import { Creatures } from './render/creatures';
-import { Effects, SPELL_COLOR } from './render/effects';
+import { Effects } from './render/effects';
+import { Greybox } from './render/greybox';
 import { Hands } from './render/hands';
 import { Items } from './render/items';
 import { leafSheet } from './render/leaves';
 import { Pipeline, QUALITY } from './render/pipeline';
 import { Places } from './render/places';
+import { RUNE_COLOR } from './render/runes';
 import { landTextures, U } from './render/shared';
-import { setHour, skyUniforms } from './render/sky';
+import { setHour } from './render/sky';
 import { Terrain } from './render/terrain';
 import { Tower } from './render/tower';
 import { Trees } from './render/trees';
@@ -51,6 +55,7 @@ async function main() {
   let saved = agent ? null : recall<Saved>(SAVE);
 
   const game = new Game();
+  if (saved?.v !== 2) saved = null;
   if (saved) game.load(saved);
   const { land, forest } = game;
   const sound = new Sound();
@@ -71,9 +76,10 @@ async function main() {
   const items = new Items(game);
   const bunny = new Bunny();
   const hands = new Hands();
-  const effects = new Effects(game, trees.leafMat, tower);
+  const effects = new Effects(game, tower);
+  const greybox = new Greybox(game);
   const creatures = new Creatures(game, trees.leafMat, (at) => sound.thump(Math.hypot(at.x - game.pos.x, at.y - game.pos.y, at.z - game.pos.z)));
-  scene.add(terrain.mesh, trees.group, under.group, water(), tower.group, places.group, items.group, bunny.root, hands.group, creatures.group, effects.group);
+  scene.add(terrain.mesh, trees.group, under.group, water(), tower.group, places.group, items.group, bunny.root, hands.group, creatures.group, effects.group, greybox.group);
 
   let grade: 'low' | 'medium' | 'high' = settings.quality === 'auto' ? 'high' : settings.quality;
   const resize = () => {
@@ -105,16 +111,7 @@ async function main() {
   };
   const NIGHT = new THREE.Color(0.01, 0.014, 0.022);
   const remember = () => { if (!agent) keep(SAVE, game.save()); };
-  const wakeUp = (where: 'bed' | 'camp') => through(NIGHT, () => {
-    const before = game.built;
-    game.sleep(where);
-    if (game.built !== before) {
-      tower.build(game.built);
-      ui.say('The tower is taller than it was last night. I shall pretend that is normal.');
-    }
-    ui.morning();
-    remember();
-  });
+  const morrow = (act: () => void) => through(NIGHT, act);
 
   const ui = new Ui(document.querySelector('#ui')!, game, {
     start(fresh) {
@@ -128,11 +125,7 @@ async function main() {
       third = 1;
       ui.begin();
       grab();
-      if (!saved) {
-        ui.chapter('Day 1', 'The first morning.');
-        ui.say('Well. It is short, and it is grey, and it is mine.');
-        ui.say('The last wizard left a cauldron, and a few things to put in it. Any two should make something.');
-      } else ui.morning();
+      ui.show(`<strong>Day ${game.day}</strong>`, 3.4);
       saved = null;
     },
     settings(s) {
@@ -147,13 +140,8 @@ async function main() {
       if (on) document.exitPointerLock();
       else { grab(); remember(); }
     },
-    home: () => wakeUp('bed'),
-    again() {
-      game.sleep('bed');
-      remember();
-      fadeTo = 0;
-    },
-    page: () => sound.page(),
+    giveUp: () => morrow(() => game.lose()),
+    made: () => drain(),
   }, settings, !!saved);
 
   // ---- Paws on the keys -----------------------------------------------------------------------
@@ -165,7 +153,6 @@ async function main() {
     void Promise.resolve(canvas.requestPointerLock()).catch(() => {});
   };
   let airHold = 0;
-  let doze = 0;
   const look = (dx: number, dy: number) => {
     const k = 0.0021 * settings.look;
     game.yaw -= dx * k;
@@ -179,10 +166,9 @@ async function main() {
     if (e.code === 'KeyE') tapped.use = true;
     if (e.code === 'KeyF') tapped.cast = true;
     if (e.code === 'KeyQ') game.cycle(1);
-    if (e.code === 'Tab' || e.code === 'KeyB' || e.code === 'KeyJ') ui.showBook(false);
     if (e.code === 'KeyP' || (e.code === 'Escape' && !document.pointerLockElement)) ui.showPause();
     const n = /^Digit(\d)$/.exec(e.code);
-    if (n) { const s = game.ready[(Number(n[1]) + 9) % 10]; if (s) game.chosen = s; }
+    if (n && game.held[+n[1] - 1] !== undefined) game.holding = +n[1] - 1;
   });
   addEventListener('keyup', (e) => held.delete(e.code));
   addEventListener('blur', () => held.clear());
@@ -208,7 +194,6 @@ async function main() {
     if (hit(7)) tapped.cast = true;
     if (hit(5)) game.cycle(1);
     if (hit(4)) game.cycle(-1);
-    if (hit(3)) ui.showBook(false);
     if (hit(9)) ui.showPause();
     return { x: dead(p.axes[0]), y: -dead(p.axes[1]), run: p.buttons[10].pressed || p.buttons[6].pressed, jump: p.buttons[0].pressed };
   };
@@ -280,11 +265,8 @@ async function main() {
     time += dt;
     U.uTime.value = time;
     const w = game.weather;
-    const wet = game.rain > 0 ? 0.36 : 0;
     mist = mix(mist, w.mist, ease(0.4, dt));
-    cloud = mix(cloud, Math.min(0.97, w.cloud + wet), ease(0.35, dt));
-    skyUniforms.uMoonFull.value = mix(skyUniforms.uMoonFull.value, 0.05 + (game.shards.size / PLACES.length) * 0.95, ease(0.7, dt));
-    skyUniforms.uMoonSize.value = game.mode === 'ascend' ? 0.062 + smooth(6, 34, game.ascent) ** 2 * 0.62 : 0.062;
+    cloud = mix(cloud, w.cloud, ease(0.35, dt));
     U.uGust.value = 0.42 + 0.3 * Math.sin(time * 0.17) + smooth(90, 200, cam.position.y) * 0.4;
     setHour(playing ? game.hour : 7.1, cloud, mist * mix(1, 0.75, smooth(8, 13, game.hour) - smooth(16, 19.5, game.hour)));
 
@@ -303,12 +285,14 @@ async function main() {
       bunny.update(dt, { mode: 'walk', grounded: true, velocity: velocity.set(0, 0, 0), yaw: Math.PI + 0.62, path: 0, bank: 0, speed: 0 });
     }
     hands.update(dt, cam, { visible: playing && third < 0.3, speed: Math.hypot(game.vel.x, game.vel.z), grounded: game.grounded, yaw: game.yaw, pitch: game.pitch });
-    const c = game.chosen ? SPELL_COLOR[game.chosen] : ([0.45, 0.5, 0.6] as const);
+    const rune = game.wand?.slots.find((r) => r !== null);
+    const charged = (game.wand?.charge ?? 0) >= 1;
+    const c = rune ? RUNE_COLOR[rune] : ([0.45, 0.5, 0.6] as const);
     crystal.lerp(new THREE.Color(c[0], c[1], c[2]), ease(6, dt));
     for (const m of [hands.crystal, bunny.crystal]) {
       const mat = m.material as THREE.ShaderMaterial;
       mat.uniforms.uTint.value.copy(crystal);
-      mat.userData.glow.value = (game.chosen ? 1.3 : 0.35) + Math.sin(time * 2.2) * 0.15;
+      mat.userData.glow.value = (rune && charged ? 1.3 : 0.2) + Math.sin(time * 2.2) * 0.15;
     }
 
     terrain.update(cam.position, frustum);
@@ -317,6 +301,7 @@ async function main() {
     tower.update(time, broth);
     places.update(dt, time);
     items.update();
+    greybox.update(time, cam.position);
     creatures.update(dt, time);
     effects.update(dt, time, cam.position, pipe.size.y * QUALITY[grade].scale);
     fade = fadeTo > fade ? Math.min(1, fade + dt * 1.5) : Math.max(0, fade - dt * 0.75);
@@ -331,48 +316,27 @@ async function main() {
 
   // ---- Living ---------------------------------------------------------------------------------
   let stepsTaken = 0;
-  let told = { roof: false, brew: false, glide: false, home: false, dusk: false };
-  const live = (dt: number, input: Input) => {
-    if (then || busy) input = { ...NO_INPUT };
-    if (input.use && game.prompt) {
-      const what = game.prompt.do;
-      if (what === 'brew') ui.showBook(true);
-      else if (what === 'rest') wakeUp('camp');
-      else if (what === 'sleep') {
-        if (game.shards.size === PLACES.length && game.hour < 20) through(NIGHT, () => { tower.build((game.sleep('bed'), game.built)); game.waitForMoon(); ui.chapter('Night', 'The moon is whole.'); });
-        else wakeUp('bed');
-      }
-    }
-    game.step(dt, input);
-    stepsTaken += Math.hypot(game.vel.x, game.vel.z) * dt;
+  /** Tells the ears, the eyes and the page what just happened. */
+  const drain = () => {
     for (const e of game.events) {
       sound.on(e);
       effects.on(e);
       ui.event(e);
       if (e.kind === 'cast') hands.thrust();
-      if (e.kind === 'brew') { const c = SPELL_COLOR[e.spell]; broth.setRGB(c[0], c[1], c[2]); }
       if (e.kind === 'land') bunny.land();
       if (e.kind === 'climb') { third = 0; eyeY = game.pos.y + EYE; }
-      if (e.kind === 'pick' || e.kind === 'shard') remember();
-      if (e.kind === 'end') { light = new THREE.Color(0.86, 0.89, 0.93); fadeTo = 1; ui.showEnding(); document.exitPointerLock(); }
+      if (e.kind === 'wake') { third = 0; eyeY = game.pos.y + EYE; fade = 1; fadeTo = 0; light = NIGHT; if (tower.built !== game.built) tower.build(game.built); }
+      if (['wake', 'banked', 'rune', 'craft'].includes(e.kind)) remember();
     }
     game.events.length = 0;
-    guide();
-    const h = held.has('KeyH') && !then && !busy && game.mode === 'walk';
-    doze = h ? doze + dt / 1.6 : 0;
-    if (doze >= 1) { doze = 0; held.delete('KeyH'); wakeUp('bed'); }
-    ui.doze(doze);
   };
-
-  /** A word at the right moment on the first days, and then never again. */
-  const guide = () => {
-    if (game.day > 2) return;
-    const roof = roofOf(game.built);
-    if (!told.brew && game.known.size && inside()) { told.brew = true; ui.say('Now, up the ladder. A wizard ought to leave by the roof.'); }
-    if (!told.roof && game.pos.y > roof - 0.5 && Math.hypot(game.pos.x, game.pos.z) < 4) { told.roof = true; ui.say('Out along the plank, jump, and jump again to open the glider. It only goes down, but it goes down a long way.'); }
-    if (!told.glide && game.mode === 'glide') { told.glide = true; ui.say('Look down to go fast, up to float. The lights are what I am after.'); }
-    if (!told.home && told.glide && game.mode === 'walk' && game.grounded && Math.hypot(game.pos.x, game.pos.z) > 60) { told.home = true; ui.say('And now I walk home, with my eyes open. Things to gather glow a little, if you look low.'); }
-    if (!told.dusk && game.hour > 18.4 && game.hour < 21 && game.mode === 'walk') { told.dusk = true; ui.say('It is getting late. Home is under the smoke, or I could hold H and just doze off.'); }
+  const live = (dt: number, input: Input) => {
+    if (then || busy) input = { ...NO_INPUT };
+    if (input.use && game.prompt?.do === 'craft') ui.showBench();
+    else if (input.use && game.prompt?.do === 'sleep') morrow(() => game.sleep());
+    game.step(dt, input);
+    stepsTaken += Math.hypot(game.vel.x, game.vel.z) * dt;
+    drain();
   };
 
   let slow = 0;
@@ -386,7 +350,7 @@ async function main() {
 
   let left = 0;
   const advance = (dt: number) => {
-    if (then && fade >= 1) { const act = then; then = null; act(); fadeTo = 0; third = 0; eyeY = game.pos.y + EYE; }
+    if (then && fade >= 1) { const act = then; then = null; act(); drain(); fadeTo = 0; third = 0; eyeY = game.pos.y + EYE; }
     if (playing && !busy) {
       left = Math.min(left + dt, 0.1);
       let input = read(dt);
@@ -401,9 +365,9 @@ async function main() {
       if (input.cast) tapped.cast = true;
     }
     const roof = roofOf(game.built);
-    const hint = playing && game.mode === 'walk' && !game.grounded && game.vel.y < 0 && game.pos.y - game.floorAt(game.pos.x, game.pos.z, game.pos.y) > 3 ? '<kbd>Space</kbd>&ensp;Open the glider' : '';
+    const hint = playing && game.mode === 'walk' && !game.grounded && game.vel.y < 0 && game.pos.y - game.floorAt(game.pos.x, game.pos.z, game.pos.y) > 3 ? '<kbd>Space</kbd>&ensp;Glide' : '';
     ui.prompt(playing && !busy ? game.prompt : null, hint);
-    ui.frame(dt, { firstPerson: third < 0.2 && !busy, keys: game.day === 1 && stepsTaken < 260 && game.pos.y < roof + 1 });
+    ui.frame(dt, { firstPerson: third < 0.2 && !busy, keys: game.day === 1 && stepsTaken < 130 && game.pos.y < roof + 1, aimed: third < 0.2 && aim(game, 34)?.what === 'body' });
     sound.update(game, { indoors: inside(), title: !playing });
   };
 
@@ -424,12 +388,16 @@ async function main() {
     look: (yaw: number, pitch: number) => { game.yaw = yaw; game.pitch = pitch; },
     face: (x: number, z: number, pitch = 0) => wizard.look(Math.atan2(-(x - game.pos.x), -(z - game.pos.z)), pitch),
     put(x: number, z: number, y = land.heightAt(x, z)) { game.pos = { x, y, z }; game.vel = { x: 0, y: 0, z: 0 }; game.mode = 'walk'; game.grounded = true; third = 0; },
-    give: (id: SpellId, n = 3) => { game.spells[id] = n; game.known.add(id); game.chosen = id; },
+    /** Fills the wand in his paw with these runes, found or not. */
+    wand: (...slots: Rune[]) => { const w = game.wand!; w.slots = slots; w.charge = 9; },
+    /** Everything found, and plenty of everything to make things from. */
+    rich: () => { for (const p of PLACES) game.found.add(p.id); for (const m of MATERIALS) game.store[m] = 50; },
+    trials: (kind: string) => game.trials.filter((t) => t.kind === kind).map((t) => ({ id: t.id, x: t.at.x, z: t.at.z, open: t.open, taken: t.taken })).sort((a, b) => Math.hypot(a.x - game.pos.x, a.z - game.pos.z) - Math.hypot(b.x - game.pos.x, b.z - game.pos.z)),
     place: (id: PlaceId) => place(id),
-    spells: SPELLS,
+    runes: RUNES,
     state: () => ({
-      pos: game.pos, yaw: game.yaw, pitch: game.pitch, mode: game.mode, grounded: game.grounded, day: game.day, hour: game.hour, bag: game.bag, spells: game.spells,
-      chosen: game.chosen, shards: [...game.shards], prompt: game.prompt?.text ?? null, busy, playing, grade, said: document.querySelector('.say')!.textContent,
+      pos: game.pos, yaw: game.yaw, pitch: game.pitch, mode: game.mode, grounded: game.grounded, day: game.day, hour: game.hour, haul: game.haul, store: game.store, gear: game.gear,
+      wands: game.wands.map((w) => ({ slots: w.slots, charge: w.charge, held: game.held.includes(w.id) })), found: [...game.found], prompt: game.prompt?.do ?? null, busy, playing, grade,
     }),
     /** Draws frames as fast as the GPU can, waiting for each, and reports the milliseconds. */
     bench(frames = 120) {

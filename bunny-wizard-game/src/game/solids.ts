@@ -9,7 +9,6 @@ export interface Solid {
   y1: number;
   /** Seconds until it is solid, for things that are still growing. */
   wait?: number;
-  bouncy?: boolean;
 }
 
 const BUCKET = 8;
@@ -17,24 +16,37 @@ const N = Math.ceil(SPAN / BUCKET);
 
 export class Solids {
   private readonly still = new Map<number, Solid[]>();
-  /** Spells and doors: few enough to check one by one. */
+  /** Things that move or come and go: few enough to check one by one. */
   moving: Solid[] = [];
 
-  add(s: Solid) {
-    for (let j = this.cell(s.z - s.r - ORIGIN_Z); j <= this.cell(s.z + s.r - ORIGIN_Z); j++)
-      for (let i = this.cell(s.x - s.r - ORIGIN_X); i <= this.cell(s.x + s.r - ORIGIN_X); i++) {
-        const key = j * N + i;
-        const list = this.still.get(key);
-        if (list) list.push(s);
-        else this.still.set(key, [s]);
-      }
+  private keys(s: Solid) {
+    const out: number[] = [];
+    for (let j = this.cell(s.z - s.r - ORIGIN_Z - 1); j <= this.cell(s.z + s.r - ORIGIN_Z + 1); j++)
+      for (let i = this.cell(s.x - s.r - ORIGIN_X - 1); i <= this.cell(s.x + s.r - ORIGIN_X + 1); i++) out.push(j * N + i);
+    return out;
+  }
+
+  add(...all: Solid[]) {
+    for (const s of all) for (const key of this.keys(s)) {
+      const list = this.still.get(key);
+      if (list) list.push(s);
+      else this.still.set(key, [s]);
+    }
+  }
+
+  remove(...all: Solid[]) {
+    for (const s of all) for (const key of this.keys(s)) {
+      const list = this.still.get(key);
+      const i = list?.indexOf(s) ?? -1;
+      if (i >= 0) list!.splice(i, 1);
+    }
   }
 
   private cell(v: number) {
     return Math.floor(v / BUCKET);
   }
 
-  /** Visits everything within a bunny's reach of the point. A large solid may be visited more than once. */
+  /** Visits everything within a metre of the point. */
   near(x: number, z: number, visit: (s: Solid) => void) {
     const list = this.still.get(this.cell(z - ORIGIN_Z) * N + this.cell(x - ORIGIN_X));
     if (list) for (const s of list) visit(s);

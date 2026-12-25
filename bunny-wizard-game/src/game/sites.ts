@@ -3,7 +3,7 @@ import { TREE_SIZE } from '../world/forest';
 import { CRAG_TOP, type Land } from '../world/land';
 import { PLACES, TOWER, place, type PlaceId } from '../world/places';
 import type { V3 } from '../core/math';
-import { Solids } from './solids';
+import { Solids, type Solid } from './solids';
 
 export const FLOOR = CRAG_TOP + 0.12;
 export const DOOR_YAW = Math.PI;
@@ -29,8 +29,8 @@ export const ROOM = {
   hatch: { x: -1.7, z: 0.9 },
 };
 
-/** Where each moonstone waits. */
-export function shardSpots(land: Land): Record<PlaceId, V3> {
+/** Where each rune waits. */
+export function runeSpots(land: Land): Record<PlaceId, V3> {
   const out = {} as Record<PlaceId, V3>;
   for (const p of PLACES) out[p.id] = { x: p.x, y: land.heightAt(p.x, p.z) + 1.35, z: p.z };
   out.stump.y += STUMP.height - 0.1;
@@ -82,9 +82,9 @@ export function stillSolids(land: Land, forest: Forest): Solids {
 }
 
 /** The tower, which changes as it grows. */
-export function towerSolids(built: number): Solids['moving'] {
+export function towerSolids(built: number): Solid[] {
   const roof = roofOf(built);
-  const out: Solids['moving'] = [{ x: TOWER.x, z: TOWER.z, r: 2.95, y0: CRAG_TOP - 1, y1: FLOOR }];
+  const out: Solid[] = [{ x: TOWER.x, z: TOWER.z, r: 2.95, y0: CRAG_TOP - 1, y1: FLOOR }];
   ring(40, 3.28, (x, z, a) => {
     if (Math.min(a, Math.PI * 2 - a) > 0.24) out.push({ x, z, r: 0.33, y0: CRAG_TOP - 1, y1: roof - 0.05 });
     else out.push({ x, z, r: 0.33, y0: FLOOR + 1.9, y1: roof - 0.05 });
@@ -99,10 +99,3 @@ export function towerSolids(built: number): Solids['moving'] {
   out.push({ x: ROOM.bed.x, z: ROOM.bed.z, r: 0.62, y0: FLOOR, y1: FLOOR + 0.4 }, { x: ROOM.bed.x, z: ROOM.bed.z + 0.7, r: 0.55, y0: FLOOR, y1: FLOOR + 0.4 });
   return out;
 }
-
-/** The thorns across the barrow's door. */
-export const thornSolids = (land: Land): Solids['moving'] =>
-  [-0.9, 0, 0.9].map((dz) => {
-    const y = land.heightAt(BARROW_DOOR.x, BARROW_DOOR.z);
-    return { x: BARROW_DOOR.x - 0.7, z: BARROW_DOOR.z + dz, r: 0.75, y0: y - 1, y1: y + 2.9 };
-  });

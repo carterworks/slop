@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import type { Game, Item } from '../game/game';
-import type { Material } from '../game/spells';
-import { MATERIALS } from '../game/spells';
+import { MATERIALS, type Material } from '../game/craft';
 import { hash2 } from '../core/math';
 import { at, loft, merge, tinted, tube, type Rgb } from './kit';
 import { litMaterial } from './shared';
@@ -10,6 +9,7 @@ const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 
 export const MATERIAL_COLOR: Record<Material, Rgb> = {
   moss: [0.42, 0.85, 0.22], ember: [1, 0.42, 0.1], dew: [0.25, 0.85, 0.85], feather: [0.95, 0.88, 0.7], slate: [0.45, 0.55, 1],
+  amber: [1, 0.62, 0.16], frost: [0.7, 0.92, 1], sunstone: [1, 0.86, 0.35],
 };
 
 const mushroom = (x: number, z: number, h: number, r: number) => [
@@ -17,7 +17,7 @@ const mushroom = (x: number, z: number, h: number, r: number) => [
   at(loft([{ y: -0.012, rx: r * 0.25, color: [1, 0.55, 0.15] }, { y: -0.016, rx: r, color: [1, 0.42, 0.08] }, { y: r * 0.35, rx: r * 0.86, color: [0.75, 0.16, 0.03] }, { y: r * 0.85, rx: r * 0.3, color: [0.55, 0.08, 0.02] }, { y: r * 0.92, rx: 0.002, color: [0.55, 0.08, 0.02] }], 16, { smooth: 3 }), x, h, z, 0.1, x * 40, 0),
 ];
 
-const build: Record<Material, () => THREE.BufferGeometry> = {
+const build = {
   moss: () => merge(Array.from({ length: 7 }, (_, i) => {
     const g = new THREE.SphereGeometry(0.1 + hash2(i, 1) * 0.08, 14, 10);
     return at(tinted(g, [0.16 + hash2(i, 2) * 0.1, 0.27 + hash2(i, 3) * 0.12, 0.04]), (hash2(i, 4) - 0.5) * 0.36, 0.02, (hash2(i, 5) - 0.5) * 0.36);
@@ -41,7 +41,12 @@ const build: Record<Material, () => THREE.BufferGeometry> = {
     return merge([at(g, 0, 0.03, 0, 0.3, 0, 0.12), at(tube([V(0, -0.08, 0), V(0, 0.2, 0.02), V(0.05, 0.5, 0.15)], 0.006, 0.002, 5, 8, [1, 1], [0.8, 0.74, 0.62]), 0, 0.03, 0, 0.3, 0, 0.12)]);
   },
   slate: () => merge(Array.from({ length: 5 }, (_, i) => at(tinted(new THREE.CylinderGeometry(0.03 + hash2(i, 12) * 0.02, 0.07, 0.24 + hash2(i, 11) * 0.22, 5, 1).scale(1.5, 1, 0.5), [0.09, 0.115, 0.2]), (i - 2) * 0.07, 0.12, (hash2(i, 13) - 0.5) * 0.12, (hash2(i, 14) - 0.5) * 0.5, hash2(i, 15) * 1.4, (i - 2) * -0.17))),
-};
+} as Record<Material, () => THREE.BufferGeometry>;
+
+const shards = (c: Rgb, tall: number) => () => merge(Array.from({ length: 5 }, (_, i) => at(tinted(new THREE.OctahedronGeometry(0.06 + hash2(i, 21) * 0.04, 0).scale(1, tall, 1), c), (hash2(i, 22) - 0.5) * 0.3, 0.08 * tall, (hash2(i, 23) - 0.5) * 0.3, 0.3 * hash2(i, 24), i, 0.2)));
+build.amber = shards([0.8, 0.4, 0.08], 1);
+build.frost = shards([0.5, 0.75, 0.9], 2.4);
+build.sunstone = shards([0.85, 0.6, 0.15], 1.2);
 
 const CAP = 260;
 

@@ -8,42 +8,32 @@ export interface Place {
   z: number;
   /** Radius kept clear of trees. */
   clear: number;
-  /** Written in the journal once the place has been seen. */
-  note: string;
 }
 
 export const PLACES: readonly Place[] = [
   {
     id: 'stump', name: 'The King Stump', x: 96, z: 196, clear: 20,
-    note: 'A tree older than the valley, broken off far above my ears. Something shines on top. I need more spring in my step.',
   },
   {
     id: 'lanterns', name: 'The Cold Lanterns', x: 150, z: -262, clear: 21,
-    note: 'Three stone lanterns, long unlit, around an empty plinth. They want a flame, and I cannot reach the wicks.',
   },
   {
     id: 'barrow', name: 'The Bramble Barrow', x: -176, z: -258, clear: 17,
-    note: 'A little barrow, knotted shut with thorns as thick as my arm. They will not be pushed. Perhaps they can be asked.',
   },
   {
     id: 'bog', name: 'The Drowned Shrine', x: -300, z: 330, clear: 34,
-    note: 'A shrine on an island in the black water. I do not swim. Something would have to stand up out of the bog for me.',
   },
   {
     id: 'gorge', name: 'The Lonely Pillar', x: 344, z: 40, clear: 16,
-    note: 'A pillar of rock alone in the middle of the gorge, and a bridge that fell a hundred years ago. Roots would hold.',
   },
   {
     id: 'hollow', name: 'The Blind Hollow', x: 40, z: 452, clear: 24,
-    note: 'Fog so thick I lost my own paws. There is a thing in there that will not be found until it can be seen.',
   },
   {
     id: 'ice', name: 'The Frozen Bell', x: -70, z: -800, clear: 26,
-    note: 'High in the snow, a bell of blue ice with a light asleep inside. It wants warming.',
   },
   {
     id: 'font', name: 'The Dry Font', x: 1190, z: 10, clear: 60,
-    note: 'Over the mountain, where nothing grows, a great stone bowl waits with its mouth open. It has not rained here in an age.',
   },
 ];
 
