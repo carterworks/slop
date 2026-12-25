@@ -11,6 +11,7 @@
     "play": "node tools/play.mjs"
   },
   "dependencies": {
+    "@fontsource/im-fell-english": "^5.3.1",
     "three": "0.187.0"
   },
   "devDependencies": {
