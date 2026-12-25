@@ -7,6 +7,8 @@ them aside a little.
 Babesia is a parasite of penguins, and this is a Linux port of [Leech](https://github.com/cyriltovena/leech)
 by Cyril Tovena. It is written in [Blood](https://blood-lang.org).
 
+![Going into a folder, up into 3D and back through the snapshots](docs/demo.webp)
+
 ![Files](docs/files.webp)
 ![The 3D view](docs/solid.webp)
 ![Pools](docs/pools.webp)
@@ -19,7 +21,8 @@ nix run . -- nas:/mnt/tank       # another machine, by its SSH name
 nix run . -- nas: --pools        # its pools
 ```
 
-It needs Wayland or X11 and a Vulkan driver. `--time` and `--zfs` print to the terminal instead.
+It needs Wayland or X11 and a Vulkan driver. From a terminal outside the desktop session, name the
+display: `WAYLAND_DISPLAY=wayland-1`. `--time` and `--zfs` print to the terminal instead.
 
 ## Files
 
