@@ -100,7 +100,9 @@ function rawHeight(x: number, z: number): number {
   if (nearRiver(x, z)) {
     const p = nearLine(RIVER, x, z);
     const w = riverWidth(p.t);
-    const bed = p.y - 0.95 + fbm(x * 0.11, z * 0.11, 2, 51) * 0.75;
+    // Riffles every sixty metres or so, shallow enough for a bunny to wade.
+    const ford = smooth(0.55, 0.95, Math.sin(p.t * 108));
+    const bed = p.y - mix(1.05, 0.36, ford) + fbm(x * 0.11, z * 0.11, 2, 51) * 0.4;
     if (p.d < w + 46) h = mix(bed, Math.max(h, mix(p.y + 0.5, h, smooth(w, w + 40, p.d))), smooth(w * 0.55, w + 3.5, p.d));
   }
 
