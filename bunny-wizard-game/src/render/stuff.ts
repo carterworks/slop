@@ -41,12 +41,13 @@ void iron(vec3 L,vec3 Ln,inout vec3 albedo,inout vec3 n,inout float rough,inout 
   rough=mix(.42+a.b*.2,.86,rust); metal=mix(.9,.05,rust); n=turned(s.n); open=.9;
   soak(albedo,rough,uWet*.8,rust*.7);
 }
-/** Cushions of moss where k says, standing a little proud of what they grow on. */
+/** Moss where k says: a thin film that stains the stone first, then cushions standing a little proud of it. */
 void moss(float k,vec3 L,vec3 Ln,inout vec3 albedo,inout vec3 n,inout float rough,inout float thin){
   if(k<=.01) return;
   vec4 a=noise3(L,.42,Ln), b=noise3(L,1.9,Ln), c=noise3(L,6.,Ln);
-  float lump=clamp((1.-a.a)*.45+(1.-b.a)*.4+c.b*.25-.05,0.,1.), on=smoothstep(.3,.6,k+(lump-.5)*.55);
-  albedo=mix(albedo,mossOf(lump,c.g*.7+b.b*.3,a.g)*.95,on); rough=mix(rough,.92,on); thin=mix(thin,.35,on);
+  float lump=clamp((1.-a.a)*.45+(1.-b.a)*.4+c.b*.25-.05,0.,1.), grown=k+(b.a-.5)*.3+(c.b-.5)*.22, film=smoothstep(.12,.62,grown), on=smoothstep(.4,.78,grown+(lump-.5)*.2);
+  vec3 green=mossOf(lump,c.g*.7+b.b*.3,a.g)*vec3(1.02,.84,.9);
+  albedo=mix(albedo,albedo*.45+green*.4,film*.75); albedo=mix(albedo,green,on); rough=mix(rough,.92,on); thin=mix(thin,.35,on);
   n=normalize(mix(n,normalize(n+turned(vec3(b.g,c.b,b.b)-.5)*1.1+vec3(0.,.25,0.)),on));
 }
 /** How the dials show in the matter itself. height is the relief of its surface, 0 to 1. */
@@ -68,8 +69,8 @@ void spelled(vec4 dial,vec3 L,vec3 Ln,float height,vec3 p,inout vec3 albedo,inou
   }
   if(dense>0.){ float d=min(1.,dense); albedo=mix(albedo,albedo*vec3(.42,.36,.32)+vec3(.012,.008,.005),d); metal=mix(metal,.55,d*.8); rough=mix(rough,.36+b.g*.2,d*.8); }
   if(airy>0.){ albedo=mix(albedo,mix(albedo,vec3(dot(albedo,vec3(.4,.45,.15))),.5)*1.25+vec3(.05,.052,.05),airy*.8); glow+=vec3(1.,.95,.82)*rim*(.12+.05*sin(uTime*1.3))*airy; }
-  if(quick>0.){ float run=fract(a.r*5.+L.y*.6-uTime*.55), line=smoothstep(.0,.1,run)*smoothstep(.34,.1,run)*smoothstep(.45,.7,b.g); glow+=vec3(.42,.95,.3)*(line*.42+rim*.09)*quick; }
-  if(still>0.){ float ring=abs(fract((a.r+a.g*.4)*6.-uTime*.035)-.5); albedo=mix(albedo,albedo*vec3(.72,.98,.95),still*.7); rough=mix(rough,.24,still*.5); glow+=vec3(.16,.62,.54)*(smoothstep(.07,.0,ring)*.22+rim*.14)*still; }
+  if(quick>0.){ vec4 s=noise3(vec3(L.x,L.y*.1-uTime*.075,L.z),1.5,Ln); float line=smoothstep(.56,.86,s.g)*(.35+smoothstep(.4,.7,a.b)); glow+=vec3(.36,.8,.26)*(line*.2+rim*.12)*(.5+height)*quick; }
+  if(still>0.){ float ring=abs(fract((a.r+a.g*.4)*6.-uTime*.035)-.5); albedo=mix(albedo,albedo*vec3(.72,.98,.95),still*.7); rough=mix(rough,.24,still*.5); glow+=vec3(.16,.62,.54)*(smoothstep(.16,.0,ring)*smoothstep(.42,.68,b.g)*(1.3-height)*.14+rim*.16)*still; }
 }
 `;
 
@@ -198,12 +199,14 @@ const runed = () => {
 const PLATE = `
   float pressed=dial.x, rings=dial.y;
   ${STONE(0.55).replace(/dial\.x/g, '0.')}
-  float r=length(L.xz)/dial.z, a=atan(L.x,L.z), top=smoothstep(.6,.9,Ln.y), near=1.;
-  for(float i=0.;i<rings;i++) near=min(near,abs(r-(.86-i*.21)));
-  float worn=(broad.b-.4)*.02, cut=smoothstep(.026,.009,near+worn)*top, joint=smoothstep(.016,.004,abs(abs(fract(a/PI*3.)-.5)-.5)/3.*PI*r)*smoothstep(.88,.9,r);
-  albedo*=1.-.6*max(cut,joint); open*=1.-.6*max(cut,joint); vec3 out3=normalize(vec3(L.x,0.001,L.z)); n=normalize(n+turned(out3)*cut*(fract(r*30.)-.5)*.5);
-  float breath=.75+.25*sin(uTime*1.2-r*3.), spill=exp(-near*22.)*top;
-  glow=vec3(1.,.6,.2)*breath*(.35+pressed*1.5)*(cut*cut*1.1+spill*.1);`;
+  float r=length(L.xz)/dial.z, a=atan(L.x,L.z), top=smoothstep(.6,.9,Ln.y), off=1.;
+  vec3 out3=normalize(vec3(L.x,0.001,L.z)), V=unturned(normalize(uEye-p)); r-=dot(V,out3)/max(V.y,.25)*.012*top;
+  for(float i=0.;i<rings;i++){ float o=r-(.86-i*.21); if(abs(o)<abs(off)) off=o; }
+  vec4 fine=noise3(L,1.3,Ln); float worn=(broad.b*.6+fine.g*.7-.62)*.03, near=abs(off), cut=smoothstep(.03,.012,near+worn)*top, wall=cut*(1.-cut)*4., choked=smoothstep(.5,.66,broad.r*.55+fine.b*.5), joint=smoothstep(.016,.004,abs(abs(fract(a/PI*3.)-.5)-.5)/3.*PI*r)*smoothstep(.88,.9,r);
+  albedo*=1.-.6*max(cut,joint); open*=1.-.6*max(cut,joint); n=normalize(n-turned(out3)*sign(off)*wall*.95);
+  moss(cut*choked*1.2,L,Ln,albedo,n,rough,thin);
+  float breath=.75+.25*sin(uTime*1.2-r*3.), spill=exp(-near*20.)*top*(1.-cut), heart=smoothstep(.011,.0,near+worn*.4)*top*(1.-choked*.92);
+  glow=vec3(1.,.55,.18)*breath*(.3+pressed*1.5)*(heart*(.45+fine.r*.6)+cut*.05+spill*albedo*1.3);`;
 
 const BRAZIER = `
   if(vPart.x>1.5){
@@ -256,8 +259,8 @@ const FLAME = {
   fragment: /* glsl */ `
     float seed=vLook.x, y=vUv.y*.5+.5, t=uTime*(1.+fract(seed*3.7)*.25)+seed*17.;
     float a=texture(uNoise,vec2(vUv.x*.16+seed,y*.26-t*.42)).g-.5, b=texture(uNoise,vec2(vUv.x*.4-seed*2.,y*.52-t*.8)).b-.5;
-    float x=vUv.x+(a*1.5+b*.55)*y*(1.1-y*.3), wide=.66*pow(max(0.,1.-y),.62)*smoothstep(-.06,.2,y);
-    float f=1.-abs(x)/max(wide,.03)-y*.22+(a+b)*1.5, body=smoothstep(.0,.6,f)*smoothstep(1.,.6,y)*smoothstep(0.,.1,y), core=smoothstep(.45,1.25,f+.25*(1.-y));
+    float x=vUv.x+(a*1.5+b*.55)*y*(1.1-y*.3), wide=.66*pow(max(0.,1.-y),.62)*smoothstep(-.03,.34,y);
+    float foot=1.-smoothstep(0.,.3,y+b*.25), f=1.-abs(x)/max(wide,.03)-y*.22+(a+b)*1.5-foot*.55, body=smoothstep(.0,.6,f)*smoothstep(1.,.6,y)*smoothstep(0.,.24,y)*smoothstep(1.,.8,abs(vUv.x)), core=smoothstep(.45,1.25,f+.25*(1.-y));
     vec3 c=mix(vec3(.5,.05,.004),vec3(1.,.29,.035),smoothstep(.1,.85,body))+vec3(.55,.42,.16)*core*core;
     light=c*body*(.75+core*.6)*vLook.y; cover=body*.8*vLook.y;`,
   soft: 0.18,

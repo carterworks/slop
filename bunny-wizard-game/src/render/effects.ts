@@ -150,11 +150,12 @@ const WEATHER = {
     light: 'cover=.8*smoothstep(1.,.25,r)*vShow; light=(uSkyCol*1.3+uSunCol*.2)*cover;',
   },
   splash: {
-    n: 700, box: [15, 1, 15], size: '.024', soft: 0.02,
+    n: 700, box: [15, 1, 15], size: '.05', soft: 0.02,
     move: 'vec3(0.)',
-    light: `float t=vAge, y=vUv.y*.5+.5, x=vUv.x, rise=max(.03,4.*t*(1.02-t)), wide=.16+t*.5;
-      float rim=smoothstep(.2,.0,abs(abs(x)-wide*(.5+y*.6)))*smoothstep(rise*.75,rise*.2,y), mist=max(0.,1.-length(vec2(x/(wide+.12),(y-.1)*2.4))), bead=smoothstep(.09,.0,length(vec2(x-(fract(vSunny*9.)-.5)*.7,(y-rise*.8)*1.5)));
-      float k=(rim*.7+mist*.35+bead)*(1.-t)*vShow; cover=k*.25; light=(uSkyCol*1.5+uSunCol*.2+vLamp)*k*.42;`,
+    light: `float t=vAge, y=vUv.y*.5+.5, wide=.18+t*.75, beads=0.;
+      float mist=max(0.,1.-length(vec2(vUv.x/wide,(y-.06)*(2.6+t*2.)))); mist*=mist;
+      for(int i=0;i<4;i++){ float h=fract(vSunny*(7.3+float(i)*5.1)), up=3.4*t*(.55+h*.4-t); vec2 q=vec2(vUv.x-(float(i)-1.5+h-.5)*t*.5,y-up); beads+=step(0.,up)*smoothstep(.07,.015,length(q)); }
+      float k=(mist*.6+beads*.6)*(1.-t)*(1.-t)*vShow; cover=k*.2; light=(uSkyCol*1.3+uSunCol*.2+vLamp)*k*.4;`,
   },
 } as const;
 
