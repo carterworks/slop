@@ -3,6 +3,10 @@
 - `src/world/` and `src/game/` never import Three.js or touch the page, so tests run the whole game in Node.
 - All shaders share the uniforms in `src/render/shared.ts`. Build lit things with `litMaterial()`, which also
   makes the shadow-map version. Fog is a raymarched pass over everything, so materials never fog themselves.
+- Transparent things are drawn after the fog. `src/render/veil.ts` wraps their shaders by itself to fog them and hide
+  them behind solid ones, so give them one `out vec4` and one `main()`.
+- Frames are averaged over time. Dither with `grain()`, and expect anything thinner than a pixel that moves fast to
+  fade: draw it as `src/render/falling.ts` does, after the averaging.
 - The world is generated from fixed seeds. Never use `Math.random` in `world/` or `game/`.
 - Surfaces and natural models are CC0 scans from Poly Haven or ambientCG, named in `assets.json`. To add one, name it there and
   run `node tools/assets.mjs`, which packs it into `public/scans`. Commit what it makes. A new surface goes at the end
