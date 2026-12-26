@@ -83,7 +83,7 @@ export const LIGHTING = /* glsl */ `
 float sunSeen(vec3 p){
   vec4 q=uShadowMat*vec4(p,1.); vec3 s=q.xyz/q.w;
   vec2 e=abs(s.xy-.5); float edge=smoothstep(.5,.42,max(e.x,e.y));
-  float canopy=1.-texture(uCover,landUv(p.xz)).a*.8;
+  float canopy=1.-texture(uCover,landUv(p.xz)).a*.8*mix(.45,1.,smoothstep(30.,10.,p.y-landHeight(p.xz)));
   if(edge<=0.||s.z>1.) return canopy;
   float lit=0.,a=ign(gl_FragCoord.xy)*6.283;
   for(int i=0;i<8;i++){
