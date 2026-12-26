@@ -3,6 +3,7 @@ import { clamp01, dist3, hash2, mix, smooth, type V3 } from '../core/math';
 import type { Game, GameEvent } from '../game/game';
 import { LANE_LAMPS, LANE_LAMP_HEIGHT } from '../game/sites';
 import { place } from '../world/places';
+import { falling } from './falling';
 import type { Rgb } from './kit';
 import { MATERIAL_COLOR } from './items';
 import { RUNE_COLOR } from './runes';
@@ -72,50 +73,38 @@ class Motes {
   }
 }
 
-/** Fireflies, pollen and falling rain or snow, kept in a box that travels with the eye. */
-function drifting(kind: 'fly' | 'dust' | 'rain' | 'snow', n: number, box: [number, number, number]) {
+/** Fireflies and pollen, kept in a box that travels with the eye. */
+function drifting(kind: 'fly' | 'dust', n: number, box: [number, number, number]) {
   const g = new THREE.BufferGeometry();
-  const seed = new Float32Array(n * 3 * (kind === 'rain' ? 2 : 1));
-  const end = new Float32Array(n * (kind === 'rain' ? 2 : 1));
-  for (let i = 0; i < n; i++) {
-    const s = [hash2(i, 1, 7), hash2(i, 2, 7), hash2(i, 3, 7)];
-    if (kind === 'rain') { seed.set([...s, ...s], i * 6); end.set([0, 1], i * 2); } else seed.set(s, i * 3);
-  }
+  const seed = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) seed.set([hash2(i, 1, 7), hash2(i, 2, 7), hash2(i, 3, 7)], i * 3);
   g.setAttribute('position', new THREE.BufferAttribute(seed, 3));
-  g.setAttribute('aEnd', new THREE.BufferAttribute(end, 1));
   const uAmount = { value: 0 };
   const move = {
     fly: 'vec3 w=vec3(sin(uTime*.5+position.y*40.)*1.2+sin(uTime*1.3+position.x*70.)*.4,sin(uTime*.7+position.z*50.)*.6,cos(uTime*.44+position.x*60.)*1.2);',
     dust: 'vec3 w=vec3(uTime*.1+sin(uTime*.3+position.y*30.)*.5,sin(uTime*.2+position.x*30.)*.4,uTime*.05);',
-    rain: 'vec3 w=vec3(uTime*1.4,-uTime*(15.+position.x*4.),uTime*.4);',
-    snow: 'vec3 w=vec3(uTime*.7+sin(uTime+position.y*30.)*.5,-uTime*(1.1+position.x*.6),uTime*.3+cos(uTime*.8+position.x*30.)*.5);',
   }[kind];
   const mat = new THREE.ShaderMaterial({
-    // A firefly must leave its depth, or the fog pass hides it behind all the mist in front of the trees.
-    glslVersion: THREE.GLSL3, transparent: true, depthWrite: kind === 'fly', blending: THREE.CustomBlending, blendSrc: THREE.OneFactor,
-    blendDst: kind === 'rain' || kind === 'snow' ? THREE.OneMinusSrcAlphaFactor : THREE.OneFactor,
+    glslVersion: THREE.GLSL3, transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor,
     uniforms: { uTime: U.uTime, uEye: U.uEye, uAmount, uTall: { value: 720 }, uSunCol: U.uSunCol, uSkyCol: U.uSkyCol, uShadow: U.uShadow, uShadowMat: U.uShadowMat },
     vertexShader: /* glsl */ `
-      in float aEnd; uniform float uTime,uTall,uAmount; uniform vec3 uEye; out vec4 vC; out vec3 vP;
+      uniform float uTime,uTall,uAmount; uniform vec3 uEye; out vec4 vC; out vec3 vP;
       void main(){ vec3 B=vec3(${box.map((b) => b.toFixed(1)).join(',')}); ${move}
         vec3 p=mod(position*B+w-uEye,B)-B*.5+uEye; float d=length((p-uEye)/B*2.);
-        ${kind === 'rain' ? 'p+=aEnd*vec3(-.05,.55,-.015);' : ''}
         float id=fract(position.x*91.7+position.z*37.3), on=step(id,uAmount); vP=p;
         vC=vec4(1.)*on*smoothstep(1.,.7,d);
         ${kind === 'fly' ? 'float b=sin(uTime*(.8+id)+id*80.); vC*=smoothstep(.1,.9,b);' : ''}
         vec4 q=viewMatrix*vec4(p,1.); gl_Position=projectionMatrix*q;
-        gl_PointSize=clamp(${{ fly: '.095', dust: '.022', rain: '1.', snow: '.035' }[kind]}*uTall*projectionMatrix[1][1]*.5/max(.1,-q.z),1.,60.); if(on<.5) gl_Position=vec4(2.,2.,2.,1.); }`,
+        gl_PointSize=clamp(${{ fly: '.095', dust: '.022' }[kind]}*uTall*projectionMatrix[1][1]*.5/max(.1,-q.z),1.,uTall*.022); if(on<.5) gl_Position=vec4(2.,2.,2.,1.); }`,
     fragmentShader: /* glsl */ `
       in vec4 vC; in vec3 vP; out vec4 o; uniform vec3 uSunCol,uSkyCol; uniform sampler2D uShadow; uniform mat4 uShadowMat;
       void main(){ float r=length(gl_PointCoord-.5)*2.;
         ${{
           fly: 'if(r>1.||vC.a<.02) discard; o=vec4(vec3(.8,1.,.2)*(exp(-r*r*3.)*7.)*vC.a,0.);',
           dust: 'vec4 s=uShadowMat*vec4(vP,1.); float lit=step(s.z-.001,texture(uShadow,s.xy).r); o=vec4((uSunCol*lit*.32+uSkyCol*.02)*smoothstep(1.,.2,r)*vC.a,0.);',
-          rain: 'float a=.13*vC.a; o=vec4((uSkyCol*1.5+uSunCol*.12)*a,a);',
-          snow: 'float a=.8*smoothstep(1.,.3,r)*vC.a; o=vec4((uSkyCol*1.3+uSunCol*.2)*a,a);',
         }[kind]} }`,
   });
-  const o = kind === 'rain' ? new THREE.LineSegments(g, mat) : new THREE.Points(g, mat);
+  const o = new THREE.Points(g, mat);
   o.frustumCulled = false;
   return { o, uAmount, mat };
 }
@@ -125,8 +114,8 @@ export class Effects {
   readonly motes = new Motes();
   private readonly fly = drifting('fly', 700, [40, 8, 40]);
   private readonly dust = drifting('dust', 900, [22, 10, 22]);
-  private readonly rain = drifting('rain', 2600, [26, 16, 26]);
-  private readonly snow = drifting('snow', 1500, [30, 16, 30]);
+  private readonly rain = falling('rain');
+  private readonly snow = falling('snow');
   private readonly flash = { at: V(0, 0, 0), color: [1, 1, 1] as Rgb, left: 0 };
   private wet = 0;
 
@@ -223,7 +212,7 @@ export class Effects {
     const low = 1 - smooth(12, 30, up);
     this.fly.uAmount.value = indoors ? 0 : low * smooth(0.25, 0.8, U.uNight.value + wood * 0.3) * (1 - cold) * (1 - land.coverAt(eye.x, eye.z, 1)) * (land.waterAt(eye.x, eye.z) > 0 ? 1 : 0.75);
     this.dust.uAmount.value = indoors ? 0.25 : low * (1 - U.uNight.value) * (1 - this.wet);
-    for (const d of [this.fly, this.dust, this.snow]) d.mat.uniforms.uTall.value = tall;
+    for (const d of [this.fly, this.dust, this.rain, this.snow]) d.mat.uniforms.uTall.value = tall;
     this.motes.update(dt, tall);
     this.lights(dt, time, eye);
   }

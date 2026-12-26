@@ -1,11 +1,12 @@
 import * as THREE from 'three';
 import { ORIGIN_X, ORIGIN_Z, SIZE, SPAN, type Land } from '../world/land';
-import { hash2 } from '../core/math';
+import { clamp, hash2 } from '../core/math';
 import { MOSS_GLSL } from './moss';
 import { SCAN_GLSL, SCAN_NAMES } from './surfaces';
 
 export const MAX_LIGHTS = 10;
 export const MAX_CLEARINGS = 3;
+export const CASCADES = 3;
 
 const u = <T>(value: T) => ({ value });
 
@@ -28,9 +29,18 @@ export const U = {
   uLandNormal: u<THREE.Texture | null>(null),
   uHeight: u<THREE.Texture | null>(null),
   uShadow: u<THREE.Texture | null>(null),
+  /** Straight into the atlas, from the middle cascade: enough for motes and mist. */
   uShadowMat: u(new THREE.Matrix4()),
-  uShadowTexel: u(1 / 2048),
-  uShadowBox: u(100),
+  /** Each cascade's own square, 0 to 1, and how deep. They lie side by side in the atlas, the sharpest first. */
+  uShadowMats: u(Array.from({ length: CASCADES }, () => new THREE.Matrix4())),
+  /** Metres across, metres deep, texels across. */
+  uShadowSize: u(Array.from({ length: CASCADES }, () => new THREE.Vector3(1, 1, 1))),
+  /** How fast a shadow's edge widens with the distance from what throws it. */
+  uShadowSoft: u(0.05),
+  /** Moves the dither every frame, for the antialiasing to average away. */
+  uDither: u(0),
+  /** Where fog gathers: how far below its surroundings the land lies, and how near water is. */
+  uBasin: u<THREE.Texture | null>(null),
   uWind: u(new THREE.Vector2(1, 0.3)),
   uGust: u(0.5),
   uWet: u(0),
@@ -53,11 +63,12 @@ export type Uniforms = Record<string, THREE.IUniform>;
 
 export const COMMON = /* glsl */ `
 #define PI 3.14159265
-uniform float uTime, uShadowTexel, uShadowBox, uGust, uWet, uNight, uBloomed;
+uniform float uTime, uShadowSoft, uDither, uGust, uWet, uNight, uBloomed;
 uniform vec3 uEye, uSunDir, uSunCol, uSkyCol, uGroundCol, uZenith, uHorizon, uFogCol;
 uniform sampler2D uNoise, uCover, uLandNormal, uShadow;
 uniform highp sampler2D uHeight;
-uniform mat4 uShadowMat;
+uniform mat4 uShadowMat, uShadowMats[${CASCADES}];
+uniform vec3 uShadowSize[${CASCADES}];
 uniform vec2 uWind, uTrenchSize;
 uniform vec4 uTrench;
 uniform vec4 uLightAt[${MAX_LIGHTS}];
@@ -80,17 +91,36 @@ ${MOSS_GLSL}
 ${SCAN_NAMES}`;
 
 export const LIGHTING = /* glsl */ `
-float sunSeen(vec3 p){
-  vec4 q=uShadowMat*vec4(p,1.); vec3 s=q.xyz/q.w;
-  vec2 e=abs(s.xy-.5); float edge=smoothstep(.5,.42,max(e.x,e.y));
-  float canopy=1.-texture(uCover,landUv(p.xz)).a*.8;
-  if(edge<=0.||s.z>1.) return canopy;
-  float lit=0.,a=ign(gl_FragCoord.xy)*6.283;
-  for(int i=0;i<8;i++){
-    vec2 o=vec2(cos(a),sin(a))*(.4+float(i)*.36)*uShadowTexel; a+=2.4;
-    lit+=step(s.z-.0009,texture(uShadow,s.xy+o).r);
+float grain(){ return ign(gl_FragCoord.xy+uDither); }
+float cascadeSeen(int c,vec3 s,float turn){
+  vec3 z=uShadowSize[c]; float texel=1./z.z, bias=(.02+z.x*texel*1.6)/z.y, here=s.z-bias;
+  // Never so wide that the taps come apart into dots, nor so narrow that the texels show.
+  float widest=min(z.x*.018,1.6)/z.x, gap=0., found=0., a=turn;
+  vec2 lo=vec2(texel*1.5), hi=1.-lo;
+  for(int i=0;i<5;i++){
+    vec2 q=clamp(s.xy+vec2(cos(a),sin(a))*widest*sqrt((float(i)+.5)*.2),lo,hi); a+=2.39996;
+    float d=textureLod(uShadow,vec2((q.x+float(c))/${CASCADES}.,q.y),0.).r;
+    if(d<here){ gap+=here-d; found++; }
   }
-  return mix(canopy,lit*.125,edge);
+  if(found<.5) return 1.;
+  float wide=clamp(gap/found*z.y*uShadowSoft/z.x,texel*1.1,widest), lit=0.;
+  for(int i=0;i<9;i++){
+    vec2 q=clamp(s.xy+vec2(cos(a),sin(a))*wide*sqrt((float(i)+.5)/9.),lo,hi); a+=2.39996;
+    lit+=step(here-wide*z.x*.7/z.y,textureLod(uShadow,vec2((q.x+float(c))/${CASCADES}.,q.y),0.).r);
+  }
+  return lit/9.;
+}
+float sunSeen(vec3 p){
+  float canopy=1.-textureLod(uCover,landUv(p.xz),1.).a*.8, g=grain();
+  for(int c=0;c<${CASCADES};c++){
+    vec3 s=(uShadowMats[c]*vec4(p,1.)).xyz; vec2 e=abs(s.xy-.5);
+    // The seam between two cascades is dithered across a band.
+    if(max(e.x,e.y)>.485-g*.05||s.z>1.||s.z<0.) continue;
+    float lit=cascadeSeen(c,s,g*6.283);
+    // Far off, trees are too thin to throw all of their shade.
+    return c==${CASCADES - 1}?lit*mix(1.,canopy,smoothstep(40.,130.,distance(p,uEye))):lit;
+  }
+  return canopy;
 }
 float ggx(vec3 n,vec3 v,vec3 l,float a){
   vec3 h=normalize(v+l); float nl=max(0.,dot(n,l)), nv=max(.02,dot(n,v)), nh=max(0.,dot(n,h)), a2=a*a, d=nh*nh*(a2-1.)+1.;
@@ -106,29 +136,50 @@ void lamps(vec3 p,vec3 n,vec3 v,float wrap,float a,inout vec3 soft,inout vec3 ha
   }
 }
 vec3 lamps(vec3 p,vec3 n,float wrap){ vec3 a=vec3(0.), b=vec3(0.); lamps(p,n,n,wrap,1.,a,b); return a; }
+/** What a surface facing n gets from an overcast sky and the ground, before anything stands in the way. */
+vec3 skyLight(vec3 n,vec3 bounce){
+  float up=clamp(n.y*.5+.5,0.,1.);
+  vec2 s=uSunDir.xz/max(.05,length(uSunDir.xz));
+  // Cloud is brightest overhead and toward the sun, and that is all the shape an overcast day has.
+  float side=dot(n.xz,s);
+  vec3 c=mix(bounce,uSkyCol,up*sqrt(up));
+  return c*(1.+side*.26)+uSunCol*max(0.,side)*.035;
+}
+vec3 skyMirror(vec3 r){
+  vec3 c=mix(uHorizon,uZenith,sqrt(clamp(r.y,0.,1.)));
+  c+=uSunCol*(.1*pow(max(0.,dot(r,uSunDir)),6.));
+  return mix(c,uGroundCol*.8,smoothstep(.06,-.3,r.y));
+}
 // thin: sun glows through, as in leaves. open: how much ambient light reaches the surface. metal: albedo is its shine.
 vec3 lightUp(vec3 albedo,vec3 n,vec3 p,float thin,float open,float rough,float metal){
   vec3 v=normalize(uEye-p);
-  float seen=sunSeen(p+n*.12);
+  float far=distance(uEye,p);
   float ndl=dot(n,uSunDir);
+  float seen=max(ndl,thin)>0.?sunSeen(p+n*mix(.03,.12,smoothstep(8.,24.,far))):0.;
   float lit=max(0.,mix(ndl,ndl*.5+.5,thin*.55));
   float back=pow(max(0.,dot(-v,uSunDir)),4.)*thin;
+  float high=max(0.,p.y-landHeight(p.xz));
   vec4 cov=texture(uCover,landUv(p.xz));
-  float under=cov.a*smoothstep(26.,0.,p.y-landHeight(p.xz));
-  vec3 bounce=mix(uGroundCol,uSkyCol*.8+uSunCol*.1,cov.r*.8);
-  vec3 amb=mix(bounce,uSkyCol,n.y*.5+.5)*open*mix(1.,.62,under);
+  // Looking a few metres the way the surface faces finds the clearing or the thicket that it looks into.
+  float roof=mix(cov.a,textureLod(uCover,landUv(p.xz+n.xz*7.),1.).a,.65);
+  float under=roof*smoothstep(26.,0.,high);
+  vec3 bounce=mix(uGroundCol*1.5,uSkyCol*.8+uSunCol*.1,cov.r*.8);
+  // A leaf is lit from behind too, and hands some of that on.
+  vec3 amb=(skyLight(n,bounce)+skyLight(-n,bounce)*thin*.35)*open*mix(vec3(1.),vec3(.56,.62,.56),under);
   // Bumps too small for the pixel would sparkle, so they count as roughness instead.
   vec3 nx=dFdx(n), ny=dFdy(n); float a=max(.03,rough*rough); a=sqrt(min(1.,a*a+min(.18,.25*(dot(nx,nx)+dot(ny,ny)))));
   vec3 f0=mix(vec3(.04),albedo,metal), body=albedo*(1.-metal);
   vec3 soft=vec3(0.), hard=vec3(0.); lamps(p,n,v,.35+thin,a,soft,hard);
   vec3 col=body*(uSunCol*seen*(lit+back*1.15*(albedo*.6+.7))+amb+soft);
-  float nv=max(0.,dot(n,v));
-  col+=(uSunCol*seen*ggx(n,v,uSunDir,a)*PI+hard*PI)*fresnel(f0,dot(v,normalize(v+uSunDir)));
+  float nv=clamp(dot(n,v),0.,1.);
+  vec3 hv=v+uSunDir; hv/=max(length(hv),.001);
+  col+=(uSunCol*seen*ggx(n,v,uSunDir,a)*PI+hard*PI)*fresnel(f0,dot(v,hv));
   vec3 r=reflect(-v,n); r=normalize(mix(r,n,a*a));
   vec4 c=rough*vec4(-1.,-.0275,-.572,.022)+vec4(1.,.0425,1.04,-.04);
   vec2 ab=vec2(-1.04,1.04)*(min(c.x*c.x,exp2(-9.28*nv))*c.x+c.y)+c.zw;
-  float hid=clamp(pow(nv+open,exp2(-16.*a-1.))-1.+open,0.,1.)*smoothstep(-.25,.35,r.y);
-  col+=mix(uHorizon,uZenith,clamp(r.y,0.,1.))*(f0*ab.x+ab.y)*hid*mix(1.,.45,under);
+  float hid=clamp(pow(max(nv+open,.0001),exp2(-16.*a-1.))-1.+open,0.,1.);
+  float shade=textureLod(uCover,landUv(p.xz+r.xz*9.),2.).a*smoothstep(26.,0.,high)*smoothstep(1.,.3,r.y);
+  col+=skyMirror(r)*max(vec3(0.),f0*ab.x+ab.y)*hid*mix(1.,.3,shade);
   return col;
 }
 `;
@@ -194,7 +245,7 @@ export function litMaterial(o: MatOptions): THREE.ShaderMaterial {
     /* glsl */ `out vec4 outColor;
     ${LIGHTING}
     void main(){ ${body}
-      ${o.cutout ? 'alpha=clamp((alpha-.5)/max(fwidth(alpha),.0001)+.5,0.,1.); if(alpha<.02) discard;' : ''}
+      ${o.cutout ? 'alpha=clamp((alpha-.5)/max(fwidth(alpha),.0001)+.25+grain()*.5,0.,1.); if(alpha<.02) discard;' : ''}
       outColor=vec4(lightUp(albedo,normalize(n),p,thin,open,clamp(rough,.04,1.),metal)+glow,alpha);
     }`,
     { alphaToCoverage: o.cutout ?? false, transparent: o.transparent ?? false },
@@ -273,4 +324,45 @@ export function landTextures(land: Land) {
   U.uCover.value = map(land.cover);
   U.uLandNormal.value = map(land.normal);
   U.uNoise.value = noiseTexture();
+  U.uBasin.value = basinTexture(land);
+}
+
+function basinTexture(land: Land) {
+  const n = 256;
+  const cell = (SPAN + SPAN / (SIZE - 1)) / n;
+  const at = (i: number) => (i + 0.5) * cell;
+  const height = new Float32Array(n * n);
+  const water = new Float32Array(n * n);
+  for (let j = 0; j < n; j++)
+    for (let i = 0; i < n; i++) {
+      const x = ORIGIN_X + at(i);
+      const z = ORIGIN_Z + at(j);
+      height[j * n + i] = land.heightAt(x, z);
+      water[j * n + i] = land.riverDistance(x, z) < 14 ? 1 : 0;
+    }
+  const blurred = (from: Float32Array, reach: number) => {
+    let a = from;
+    for (const step of [1, n]) {
+      const b = new Float32Array(n * n);
+      for (let k = 0; k < n * n; k++) {
+        const along = step === 1 ? k % n : Math.floor(k / n);
+        let sum = 0;
+        for (let q = -reach; q <= reach; q++) sum += a[k + (clamp(along + q, 0, n - 1) - along) * step];
+        b[k] = sum / (reach * 2 + 1);
+      }
+      a = b;
+    }
+    return a;
+  };
+  const around = blurred(height, 6);
+  const damp = blurred(water, 2);
+  const data = new Uint8Array(n * n * 4);
+  for (let k = 0; k < n * n; k++) {
+    data[k * 4] = clamp((around[k] - height[k]) / 9, 0, 1) * 255;
+    data[k * 4 + 1] = clamp(damp[k] * 2, 0, 1) * 255;
+  }
+  const t = new THREE.DataTexture(data, n, n);
+  t.magFilter = t.minFilter = THREE.LinearFilter;
+  t.needsUpdate = true;
+  return t;
 }
