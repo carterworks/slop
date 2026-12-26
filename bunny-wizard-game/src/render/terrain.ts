@@ -1,11 +1,14 @@
 import * as THREE from 'three';
-import { ORIGIN_X, ORIGIN_Z, SPAN, CELL } from '../world/land';
+import { ORIGIN_X, ORIGIN_Z, SPAN, CELL, type Land } from '../world/land';
+import { LIE_GLSL, lieOfLand } from './lie';
 import { litMaterial } from './shared';
 
 const QUADS = 32;
-const LEVELS = 6;
+const LEVELS = 12;
+/** Below this the patches are finer than the land's own grid, and only carry stones, ruts and cushions. */
 const LEAF = QUADS * CELL;
-const MAX = 700;
+const FINEST = LEAF / 2 ** 6;
+const MAX = 1000;
 
 const rangeOf = (size: number) => size * 2.1;
 
@@ -16,8 +19,9 @@ export class Terrain {
   private readonly attr: THREE.InstancedBufferAttribute;
   private readonly box = new THREE.Box3();
   private count = 0;
+  private aloft = 0;
 
-  constructor() {
+  constructor(private readonly land: Land) {
     const geo = new THREE.PlaneGeometry(1, 1, QUADS, QUADS);
     geo.rotateX(-Math.PI / 2);
     geo.translate(0.5, 0, 0.5);
@@ -26,7 +30,9 @@ export class Terrain {
     geo.setAttribute('aNode', this.attr);
     const mat = litMaterial({
       shadow: false,
-      head: '',
+      uniforms: { uLie: { value: lieOfLand(land) } },
+      head: GROUND_GLSL,
+      fragmentHead: LAYERS_GLSL,
       vertex: /* glsl */ `
         float size=aNode.z, cell=size/${QUADS}.;
         vec2 g=position.xz*${QUADS}.;
@@ -34,7 +40,8 @@ export class Terrain {
         float d=distance(uEye,vec3(xz.x,landHeight(xz),xz.y));
         float k=smoothstep(.72,.96,d/(size*2.1));
         xz=aNode.xy+(g-fract(g*.5)*2.*k)*cell;
-        p=vec3(xz.x,landHeight(xz),xz.y);`,
+        p=vec3(xz.x,landHeight(xz),xz.y);
+        ${RELIEF_VERTEX}`,
       fragment: TERRAIN_FRAGMENT,
     });
     mat.vertexShader = mat.vertexShader.replace('void main(){', 'in vec3 aNode;\nvoid main(){');
@@ -44,7 +51,8 @@ export class Terrain {
 
   update(eye: THREE.Vector3, frustum: THREE.Frustum) {
     this.count = 0;
-    const top = LEAF * 2 ** (LEVELS - 1);
+    const top = FINEST * 2 ** (LEVELS - 1);
+    this.aloft = Math.max(0, eye.y - this.land.heightAt(eye.x, eye.z)) * 0.7;
     for (let z = 0; z < SPAN; z += top) for (let x = 0; x < SPAN; x += top) this.visit(ORIGIN_X + x, ORIGIN_Z + z, top, eye, frustum);
     this.mesh.count = this.count;
     this.attr.needsUpdate = true;
@@ -56,7 +64,7 @@ export class Terrain {
     if (!frustum.intersectsBox(this.box)) return;
     const dx = Math.max(x - eye.x, 0, eye.x - x - size);
     const dz = Math.max(z - eye.z, 0, eye.z - z - size);
-    if (size > LEAF && Math.hypot(dx, dz) < rangeOf(size / 2)) {
+    if (size > FINEST && Math.hypot(dx, dz, size > LEAF ? 0 : this.aloft) < rangeOf(size / 2)) {
       const h = size / 2;
       this.visit(x, z, h, eye, frustum);
       this.visit(x + h, z, h, eye, frustum);
@@ -72,62 +80,228 @@ export class Terrain {
   }
 }
 
+
+const PILLOW = 0.23;
+const MOUND = 0.062;
+const STONES = 0.52;
+
+/** For both stages, so that the geometry and its paint agree on where every rut, stone and cushion is. */
+const GROUND_GLSL = /* glsl */ `
+${LIE_GLSL}
+/** How p.xz runs from pixel to pixel. A vertex leaves these at nothing, and so reads everything at its sharpest. */
+vec2 PX=vec2(0.), PY=vec2(0.);
+vec4 noise(vec2 xz,float k){ return textureGrad(uNoise,xz*k,PX*k,PY*k); }
+struct Ground{ vec4 broad, mid, fine; float lane, wheel, rut, trodden, moss, stony, pool; };
+Ground groundAt(vec3 p,float up,vec4 cov,Lie lie){
+  Ground g;
+  g.broad=noise(p.xz,.0061); g.mid=noise(p.xz,.047); g.fine=noise(p.xz,.31);
+  float ragged=(g.mid.g-.5)*.9+(g.fine.b-.5)*.6;
+  g.lane=smoothstep(2.5,1.5,abs(lie.side)+ragged*1.3);
+  g.wheel=lie.side+(g.mid.r-.5)*.7;
+  float off=abs(g.wheel)-.66;
+  g.rut=g.lane*exp(-off*off*22.);
+  // The river counts as trodden too, but only its own gravel is bare.
+  g.trodden=max(g.lane,smoothstep(.3,.8,cov.b+ragged*.8)*(lie.above<2.9?.3:1.));
+  float shore=smoothstep(.85,.2,lie.above+ragged*.8);
+  g.stony=max(max(g.trodden*(1.-smoothstep(.55,.8,g.mid.b*.5+g.fine.g*.5)*.35),shore),smoothstep(.62,.78,g.mid.b*.6+g.broad.g*.4)*.55);
+  float damp=clamp(lie.hollow*.25,-.25,.3);
+  float moss=cov.a*.55+.62+(g.broad.r-.5)*1.1+ragged*.75+damp;
+  moss-=g.lane*(.35+g.rut*1.6)+(g.trodden-g.lane)*.5+shore*1.2;
+  moss*=smoothstep(200.,110.,p.y+(g.broad.g-.5)*90.)*(1.-cov.g)*(1.-smoothstep(.1,.5,cov.r));
+  g.moss=smoothstep(.12,.88,moss);
+  g.pool=smoothstep(.36,.54,noise(p.xz+5.,.083).g*.75+g.broad.b*.25)*g.lane*smoothstep(.93,.975,up)*(1.-cov.r)*(1.-cov.g);
+  return g;
+}
+const mat2 TURN=mat2(.8,.6,-.6,.8), BACK=mat2(.8,-.6,.6,.8);
+vec2 pillowUv(vec2 xz,Ground g){ return TURN*xz*${PILLOW}+(g.mid.rg-.5)*.12; }
+/** Moss grows as cushions upon cushions, so the same scan serves for both. */
+float cushion(float mound,float pillow){ return smoothstep(.2,1.,mound*.42+pillow*.6); }
+/** Centimetres of ground over the smooth land the feet stand on. */
+float reliefOf(Ground g,float cushion_,float stone){
+  float bare=1.-g.moss;
+  return g.moss*(cushion_-.45)*.15+bare*(stone-.5)*mix(.018,.05,g.stony)-g.rut*.075-g.lane*.015;
+}
+float poolLevel(Ground g){ return mix(-.3,-.036,g.pool); }
+vec2 shuffle(float i){ return sin(vec2(3.,7.)*i); }
+float shuffled(vec2 xz,float k){ return noise(xz,k*.043).g*8.; }
+float laidHeight(int s,vec2 xz,float tiles,float lod){
+  vec2 uv=xz*tiles; float l=shuffled(xz,tiles), i=floor(l), k=smoothstep(.3,.7,l-i);
+  return mix(textureLod(uScanA,vec3(uv+shuffle(i),s),lod).a,textureLod(uScanA,vec3(uv+shuffle(i+1.),s),lod).a,k);
+}
+`;
+
+const RELIEF_REACH = 26;
+
+const RELIEF_VERTEX = /* glsl */ `
+  // From the place alone, never from the patch, or patches would not meet.
+  d=distance(uEye,p);
+  float fade=smoothstep(${RELIEF_REACH.toFixed(1)},${(RELIEF_REACH * 0.45).toFixed(1)},d);
+  if(fade>0.){
+    vec2 luv=landUv(xz); vec4 cov=textureLod(uCover,luv,0.);
+    n=normalize(textureLod(uLandNormal,luv,0.).xyz*vec3(2.,1.,2.)-vec3(1.004,0.,1.004));
+    Ground g=groundAt(p,n.y,cov,lieAt(xz,PX,PY));
+    float lod=log2(max(1.,d*${((1.5 / QUADS) * 1024 * 0.5).toFixed(1)}));
+    float pillow=cushion(textureLod(uScanA,vec3(xz*${MOUND},S_MOSS),max(0.,lod-3.)).a,textureLod(uScanA,vec3(pillowUv(xz,g),S_MOSS),max(0.,lod-1.1)).a);
+    float stone=laidHeight(S_TRAIL,xz,${STONES},lod);
+    p.y+=max(reliefOf(g,pillow,stone),poolLevel(g))*fade*smoothstep(.6,.8,n.y)*(1.-cov.g)*(1.-cov.r);
+  }`;
+
+const LAYERS_GLSL = /* glsl */ `
+vec3 QX, QY;
+/** A scan laid flat over the land at so many tiles a metre, shuffled so that it is never seen to repeat. */
+Scan laid(int s,vec2 xz,float k){
+  vec2 uv=xz*k, dx=PX*k, dy=PY*k;
+  float l=shuffled(xz,k), i=floor(l), t=smoothstep(.3,.7,l-i);
+  if(t<=0.) return scanGrad(s,uv+shuffle(i),dx,dy);
+  if(t>=1.) return scanGrad(s,uv+shuffle(i+1.),dx,dy);
+  return scanMix(scanGrad(s,uv+shuffle(i),dx,dy),scanGrad(s,uv+shuffle(i+1.),dx,dy),t);
+}
+/** A scan stood up against a face, from its two sides. The beds dip a little, as the hills' own rock does. */
+Scan faced(int s,vec3 p,vec3 n,float k){
+  vec2 w=n.xz*n.xz+.0001; w/=w.x+w.y; w=smoothstep(.2,.8,w); w/=w.x+w.y;
+  vec2 sx=vec2(-p.z,p.y+p.z*.17)*k+.37, sz=vec2(p.x,p.y+p.x*.12)*k+.71;
+  Scan r=Scan(vec3(0.),0.,vec3(0.),0.,0.);
+  if(w.x>0.){ Scan q=scanGrad(s,sx,vec2(-QX.z,QX.y+QX.z*.17)*k,vec2(-QY.z,QY.y+QY.z*.17)*k);
+    r.albedo+=q.albedo*w.x; r.height+=q.height*w.x; r.rough+=q.rough*w.x; r.open+=q.open*w.x; r.n+=vec3(0.,q.n.y,-q.n.x)*w.x; }
+  if(w.y>0.){ Scan q=scanGrad(s,sz,vec2(QX.x,QX.y+QX.x*.12)*k,vec2(QY.x,QY.y+QY.x*.12)*k);
+    r.albedo+=q.albedo*w.y; r.height+=q.height*w.y; r.rough+=q.rough*w.y; r.open+=q.open*w.y; r.n+=vec3(q.n.x,q.n.y,0.)*w.y; }
+  return r;
+}
+/** Repaints a scan so that it averages a colour of the valley's palette, and keeps this much of its own hues. */
+void tone(inout Scan q,int s,vec3 to,float own){
+  vec3 k=q.albedo/max(textureLod(uScanA,vec3(.5,.5,s),10.).rgb,vec3(.002));
+  q.albedo=to*mix(vec3(dot(k,vec3(.3,.55,.15))),k,own);
+}
+`;
+
 const TERRAIN_FRAGMENT = /* glsl */ `
   vec2 luv=landUv(p.xz);
   vec4 cov=texture(uCover,luv);
-  n=normalize(texture(uLandNormal,luv).xyz*vec3(2.,1.,2.)-vec3(1.004,0.,1.004));
-  vec4 n0=texture(uNoise,p.xz*.0061), n1=texture(uNoise,p.xz*.047), n2=texture(uNoise,p.xz*.31);
-  float dist=distance(uEye,p), close=smoothstep(60.,8.,dist);
-  float up=n.y;
-  float broad=n0.r, mid=n1.g, fine=mix(.5,n2.b,smoothstep(120.,20.,dist));
-  float lump=mossLump(p.xz), lumpX=mossLump(p.xz+vec2(.12,0.)), lumpZ=mossLump(p.xz+vec2(0.,.12));
-  float farLump=mix(lump,.55,smoothstep(25.,110.,dist));
-  vec3 moss=mossOf(farLump,fine*.7+mid*.2,n1.r);
-  vec3 grass=mix(vec3(.042,.058,.03),vec3(.15,.15,.085),mid*.55+fine*.5);
-  vec3 litter=mix(vec3(.02,.016,.013),vec3(.085,.06,.044),fine*.8+mid*.3);
-  float mossy=clamp(cov.a*1.9+broad*1.3-.1+(mid-.5)*.8,0.,1.);
-  vec3 col=mix(grass,moss,mossy);
-  float bare=smoothstep(.66,.86,mid*.6+broad*.35+cov.a*.12)*.75; mossy*=1.-bare;
-  col=mix(col,litter,bare);
-  vec3 dirt=mix(vec3(.026,.023,.021),vec3(.105,.092,.08),fine*.7+mid*.35);
-  float pebble=smoothstep(.35,.1,texture(uNoise,p.xz*.12).a);
-  dirt=mix(dirt,vec3(.11,.12,.128)*(.6+fine*.7),pebble*.75);
-  float trodden=smoothstep(.3,.8,cov.b+(mid-.5)*.7); mossy*=1.-trodden;
-  col=mix(col,dirt,trodden);
-  // Rock faces use the noise on their own plane, so cliffs do not smear.
-  vec3 w=pow(abs(n),vec3(4.)); w/=w.x+w.y+w.z;
-  vec4 rx=texture(uNoise,p.zy*vec2(.045,.09)), rz=texture(uNoise,p.xy*vec2(.045,.09)), ry=texture(uNoise,p.xz*.05);
-  vec4 fx=texture(uNoise,p.zy*vec2(.0067,.0131)+.3), fz=texture(uNoise,p.xy*vec2(.0067,.0131)+.7);
-  // From afar the fine rock would show its tiles, so broad strata take over.
-  float away=smoothstep(30.,190.,dist);
-  vec4 r4=mix(rx*w.x+rz*w.z+ry*w.y,fx*(w.x+w.y*.5)+fz*(w.z+w.y*.5),away*.86);
-  float crack=texture(uNoise,p.xz*.017+p.y*.021).g;
-  vec3 rock=mix(vec3(.034,.04,.048),vec3(.175,.19,.205),r4.g*.65+r4.b*.4-.05)*mix(.6,1.1,smoothstep(.2,.6,crack));
-  rock=mix(rock,mossOf(r4.g,fine,r4.r)*1.1,smoothstep(.4,.66,r4.r*.6+up*.5)*(1.-smoothstep(120.,200.,p.y))*.92);
-  float cliff=smoothstep(.8,.64,up+(mid-.5)*.2); mossy*=1.-cliff;
-  col=mix(col,rock,cliff);
-  vec3 redrock=mix(vec3(.26,.12,.065),vec3(.55,.31,.17),r4.g*.65+.32*(.5+.5*sin(p.y*.33+r4.r*9.+n0.g*7.))+.05);
-  float ripple=sin(p.x*2.1+p.z*4.2+n1.r*9.+n0.g*30.)*.5+.5;
-  vec3 sand=mix(vec3(.36,.24,.13),vec3(.55,.4,.235),broad*.5+fine*.25+ripple*.18*close+.1);
-  sand=mix(sand,mix(vec3(.09,.17,.04),vec3(.22,.3,.09),fine),uBloomed*smoothstep(150.,20.,distance(p.xz,vec2(1190.,10.))+mid*70.));
-  col=mix(col,mix(sand,redrock,cliff),cov.g);
-  float s=smoothstep(.25,.6,cov.r+(mid-.5)*.3);
-  col=mix(col,vec3(.46,.53,.62)*(.88+fine*.18),s);
-  n=normalize(n-vec3(lumpX-lump,0.,lumpZ-lump)*3.4*mossy*(1.-s)*smoothstep(70.,6.,dist));
-  n=normalize(n+(vec3(n2.b,0.,n2.g)-vec3(.5,0.,.5))*(.5*close)*(1.-s*.7)+(vec3(n1.g,0.,n1.b)-vec3(.5,0.,.5))*.28*(1.-s*.6));
-  // Close to, the floor is made of small things: needles, sprigs and grit.
-  vec4 d1=texture(uNoise,p.xz*1.35), d2=texture(uNoise,p.zx*3.1+.5);
-  float grit=(d1.g*.5+d2.b*.5), sprig=smoothstep(.42,.12,d1.a)*smoothstep(.35,.7,d2.g);
-  float near=smoothstep(26.,3.,dist);
-  col*=mix(1.,.38+grit*1.25,near*(1.-s*.8)*(1.-cov.g*.7));
-  col=mix(col,mix(vec3(.11,.16,.04),vec3(.12,.08,.045),step(.62,d1.r)),sprig*near*.55*(1.-cliff)*(1.-s)*(1.-cov.g));
-  n=normalize(n+(vec3(d1.g,0.,d1.b)+vec3(d2.b,0.,d2.g)-vec3(1.,0.,1.))*.55*near*(1.-s*.8));
-  Scan floor_=scanOver(scanWide(S_SOIL,p.xz*.5),scanWide(S_MOSS,p.xz*.45),mossy);
-  floor_=scanOver(floor_,scanWide(S_PEBBLES,p.xz*.55),trodden*(1.-cliff));
-  if(cliff>0.) { Scan face=scan3(S_CLIFF,p*.22,n); floor_=scanOn(floor_,n); floor_=scanMix(floor_,face,cliff); } else floor_=scanOn(floor_,n);
-  float real=(1.-s)*(1.-cov.g);
-  col=mix(col,floor_.albedo,real*.85); n=normalize(mix(n,floor_.n,real)); rough=mix(.8,floor_.rough,real);
-  float wet=max(uWet,smoothstep(.2,.7,cov.b)*.55)*(1.-cov.g);
-  albedo=col; soak(albedo,rough,wet*(1.-s),mix(.35,.9,mossy)); gloss=wet*mix(.26,.08,mossy)*(1.-s)+s*.2+wet*trodden*pebble*.25+wet*cliff*.3;
-  thin=mossy*.4*(1.-s); open=mix(1.,floor_.open,real)*mix(1.,.72+fine*.4,close)*mix(1.,.45+lump*.75,mossy*close);
+  vec3 land=normalize(texture(uLandNormal,luv).xyz*vec3(2.,1.,2.)-vec3(1.004,0.,1.004));
+  QX=dFdx(p); QY=dFdy(p); PX=QX.xz; PY=QY.xz;
+  Lie lie=lieAt(p.xz,PX,PY);
+  Ground g=groundAt(p,land.y,cov,lie);
+  float dist=distance(uEye,p), near=smoothstep(34.,9.,dist), far=smoothstep(45.,190.,dist);
+  float bedLod=log2(max(1.,max(length(QX),length(QY))*5.4));
+  float under=cov.a, patchy=g.mid.g*.6+g.fine.b*.4;
+
+  // From the bottom up: earth, what fell on it, what grows on it, stones, and moss over all of them.
+  Scan s=Scan(vec3(0.),.5,vec3(0.,0.,1.),1.,1.); float stony=g.stony*(1.-g.rut*.35);
+  if(g.moss<1.){
+    s=laid(S_SOIL,p.xz,.43); tone(s,S_SOIL,vec3(.04,.033,.027),.55);
+    float litter=smoothstep(.3,.6,under*.7+g.mid.r*.5+(g.fine.g-.5)*.4-g.trodden*.6);
+    if(litter>0.){ Scan q=laid(S_LITTER,p.xz,.47); tone(q,S_LITTER,mix(vec3(.052,.036,.024),vec3(.078,.05,.03),g.mid.b),.8); s=scanOver(s,q,litter*.8); }
+    float turf=smoothstep(.35,.65,(1.-under)*.75+(g.broad.g-.5)*.8+(patchy-.5)*.6-g.trodden*.7);
+    if(turf>0.){ Scan q=laid(S_TURF,p.xz,.5); tone(q,S_TURF,mix(vec3(.036,.05,.018),vec3(.062,.06,.028),g.mid.r),.7); s=scanOver(s,q,turf); }
+    if(stony>0.){
+      Scan q=laid(S_TRAIL,p.xz,${STONES}); tone(q,S_TRAIL,mix(vec3(.066,.06,.053),vec3(.1,.106,.11),smoothstep(.3,.6,q.height*.6+g.mid.b*.4)),.55);
+      s=scanOver(s,q,stony*.85);
+      float washed=smoothstep(.75,.2,lie.above+(g.mid.g-.5)*.6);
+      if(washed>0.){ Scan w=laid(S_PEBBLES,p.xz,.5); tone(w,S_PEBBLES,vec3(.19,.185,.17),1.); s=scanOver(s,w,washed); }
+    }
+  }
+  float stone=s.height;
+  Scan pillow=scanGrad(S_MOSS,pillowUv(p.xz,g),TURN*PX*${PILLOW},TURN*PY*${PILLOW}), mound=scanGrad(S_MOSS,p.xz*${MOUND},PX*${MOUND},PY*${MOUND});
+  float soft=cushion(mound.height,pillow.height);
+  float mossy=0.;
+  if(g.moss>0.){
+    Scan q=laid(S_MOSS,p.xz,.83);
+    vec3 lush=mix(vec3(.03,.06,.021),vec3(.06,.096,.026),smoothstep(.35,.75,g.mid.r*.45+g.broad.b*.3+g.fine.g*.25));
+    tone(q,S_MOSS,lush,.7);
+    q.albedo*=mix(1.,.3+soft*soft*1.75,mix(.55,1.,near));
+    q.open*=mix(1.,.15+soft*1.05,mix(.4,1.,near));
+    q.n=normalize(vec3(q.n.xy*.45+BACK*pillow.n.xy*1.5+mound.n.xy*.6,q.n.z));
+    q.height=mix(q.height,soft,.6);
+    mossy=smoothstep(-.16,.16,g.moss-.5+(q.height-stone)*.75*(1.-abs(g.moss*2.-1.)));
+    s=scanMix(s,q,mossy);
+    // What the wind and the trees have let fall since: single leaves, not a layer of them.
+    float strewn=mossy*near*smoothstep(.5,.75,under*.45+g.mid.b*.55)*.3;
+    if(strewn>0.){ Scan f=laid(S_LITTER,p.xz+7.,.55); tone(f,S_LITTER,vec3(.075,.05,.03),1.);
+      float leaf=smoothstep(0.,.08,f.height-1.+strewn); s=scanMix(s,f,leaf); mossy*=1.-leaf; }
+  }
+
+  // Hillsides too far off to show a leaf still show their boulders, hollows and bald places.
+  if(far>0.){
+    Scan q=laid(S_HEATH,p.xz,.017); tone(q,S_HEATH,mix(vec3(.05,.062,.034),vec3(.075,.08,.055),g.broad.b),.45);
+    float bald=smoothstep(110.,185.,p.y+(g.broad.g-.5)*70.); q.albedo=mix(q.albedo,vec3(.085,.09,.092)*(.4+q.height*1.2),bald*.7);
+    s=scanMix(s,q,far*.8);
+  }
+  n=scanOn(s,land).n;
+
+  // Bare rock where it is too steep for anything to stay.
+  float cliff=smoothstep(.84,.68,land.y+(g.mid.g-.5)*.16+(s.height-.5)*.1);
+  if(cliff>0.){
+    Scan face=faced(S_SCARP,p,land,mix(.062,.0145,smoothstep(.35,.65,far)));
+    tone(face,S_SCARP,mix(vec3(.052,.058,.066),vec3(.1,.11,.12),g.mid.r)*(.62+.5*smoothstep(.2,.75,textureLod(uNoise,vec2(p.y*.021+g.broad.g*.5,(p.x+p.z)*.0016),bedLod).g)),.3);
+    vec3 bump=face.n*mix(1.1,1.7,far);
+    if(near>0.){
+      Scan close=faced(S_CLIFF,p,land,.36); tone(close,S_CLIFF,vec3(1.),.35);
+      face.albedo*=mix(vec3(1.),close.albedo,near*.75); face.open*=mix(1.,close.open,near); bump+=close.n*near;
+    }
+    face.n=normalize(land+bump);
+    float held=smoothstep(.42,.62,face.n.y*.75+(g.mid.r-.5)*.8+(1.-face.height)*.25)*smoothstep(210.,120.,p.y)*(1.-cov.g);
+    face.albedo=mix(face.albedo,s.albedo,held); face.rough=mix(face.rough,s.rough,held); mossy*=mix(1.,held,cliff);
+    float edge=smoothstep(.0,.35,cliff-.35+(face.height-.5)*.4);
+    s.albedo=mix(s.albedo,face.albedo,edge); s.rough=mix(s.rough,face.rough,edge); s.open=mix(s.open,face.open,edge);
+    s.height=mix(s.height,face.height,edge); n=normalize(mix(n,face.n,edge)); cliff=edge;
+  }
+
+  float relief=reliefOf(g,soft,stone), wet=max(uWet,.35);
+  // Rut walls, from how the lane's own distance runs.
+  if(g.rut>.01&&near>0.){
+    vec2 out_=vec2(lieAt(p.xz+vec2(.6,0.),PX,PY).side,lieAt(p.xz+vec2(0.,.6),PX,PY).side)-lie.side;
+    float run=g.rut*44.*(abs(g.wheel)-.66)*sign(g.wheel)*.075;
+    n=normalize(n-vec3(out_.x,0.,out_.y)/.6*run*near);
+  }
+  albedo=s.albedo; rough=s.rough; open=s.open;
+  float shore=smoothstep(.7,.05,lie.above+(g.fine.g-.5)*.35);
+  float hard=max(cliff,stony*(1.-mossy));
+  soak(albedo,rough,max(wet,shore)*(1.-cov.g),mix(.45,.3,mossy)); albedo*=1.-shore*.2; rough=max(rough,mix(.74,.42,hard));
+  float mud=g.trodden*(1.-mossy)*smoothstep(.55,.3,stone); albedo=mix(albedo,vec3(.03,.023,.017),mud*.6); rough=mix(rough,.32,mud*.7);
+
+  // Sand, combed by the wind, and red rock standing out of it.
+  if(cov.g>0.){
+    float bend=g.mid.r*9.+g.broad.g*30., comb=p.x*2.1+p.z*4.2+bend;
+    Scan q=laid(S_GRIT,p.xz,.4); tone(q,S_GRIT,mix(vec3(.36,.24,.13),vec3(.53,.385,.225),g.broad.r*.6+g.mid.g*.3),.25);
+    q.albedo*=.93+sin(comb)*.07*near;
+    vec3 sn=normalize(land+vec3(.45,0.,.9)*cos(comb)*.16*smoothstep(60.,8.,dist)+vec3(q.n.x,0.,-q.n.y)*.35);
+    vec4 beds=textureLod(uNoise,vec2(p.y*.037+(p.x+p.z)*.004+g.broad.g*.3,(p.x-p.z)*.0011),bedLod+.8);
+    vec3 red=mix(vec3(.2,.088,.05),vec3(.5,.28,.155),smoothstep(.25,.75,beds.g*.7+beds.b*.3))*(.4+s.height*.9);
+    float bloom=uBloomed*smoothstep(150.,20.,distance(p.xz,vec2(1190.,10.))+g.mid.g*70.);
+    if(bloom>0.){ Scan t=laid(S_TURF,p.xz,.5); tone(t,S_TURF,vec3(.13,.21,.06),.3); q=scanOver(q,t,bloom); }
+    albedo=mix(albedo,mix(q.albedo,red,cliff),cov.g); n=normalize(mix(n,mix(sn,n,cliff),cov.g)); rough=mix(rough,.9,cov.g); open=mix(open,mix(1.,open,cliff),cov.g);
+  }
+
+  // Snow stays where the rock is flat enough to hold it, and lies longest in the gullies.
+  float cold=smoothstep(150.,192.,p.y+(g.broad.r-.5)*34.)*(1.-cov.g);
+  float snow=0.;
+  if(max(cold,cov.r)>0.){
+    float lies=mix(land.y,n.y,.6)+clamp(lie.hollow*.05,-.1,.14)+(g.mid.g-.5)*.2-(s.height-.5)*.4;
+    // The higher, the steeper the ledge that keeps its snow.
+    float steep=mix(.68,.5,smoothstep(180.,360.,p.y));
+    snow=max(smoothstep(steep,steep+.2,lies)*cold,smoothstep(.35,.65,cov.r+(patchy-.5)*.3-(s.height-.5)*smoothstep(.95,.8,land.y)*.9));
+    snow*=1.-g.lane*.55*smoothstep(.4,.6,s.height);
+    Scan q=laid(S_GRIT,p.xz,.23);
+    vec3 crust=vec3(.42,.485,.57)*(.86+q.height*.2);
+    albedo=mix(albedo,crust,snow); rough=mix(rough,.62,snow); open=mix(open,1.,snow);
+    n=normalize(mix(n,land+vec3(q.n.x,0.,-q.n.y)*.3+vec3(g.mid.g-.5,0.,g.mid.b-.5)*.4+vec3(g.fine.g-.5,0.,g.fine.b-.5)*.2,snow));
+  }
+  mossy*=(1.-snow)*(1.-cov.g);
+
+  // A lit fuzz: seen along its tips, moss is all sprigs that hold the light.
+  float graze=1.-clamp(dot(land,normalize(uEye-p)),0.,1.);
+  albedo*=1.+mossy*graze*graze*1.1; thin=max(mossy*.45,snow*.25); rough=mix(rough,.85,mossy*.7);
+  open*=1.-clamp(lie.basin*.02,0.,.3);
+
+  float pool=smoothstep(.0,.014,poolLevel(g)-relief)*smoothstep(60.,30.,dist);
+  if(pool>0.){
+    float deep=smoothstep(.0,.05,poolLevel(g)-relief);
+    vec4 a=noise(p.xz+uTime*vec2(.033,-.022),.9), b=noise(p.xz-uTime*vec2(.016,.026),1.3);
+    vec3 film_=vec3((a.g-b.b)*.05,1.,(a.b-b.g)*.05);
+    if(uWet>.7){ vec2 q=p.xz*4., c=floor(q); float h=hash12(c), k=fract(uTime*1.1+h);
+      vec2 o=fract(q)-.5-(vec2(hash12(c+7.),hash12(c+3.))-.5)*.5; float r=length(o);
+      film_.xz+=o/max(r,.02)*smoothstep(.06,0.,abs(r-k*.4))*(1.-k)*.35; }
+    albedo=mix(albedo,mix(albedo*.5,vec3(.012,.012,.01),deep),pool);
+    rough=mix(rough,.05,pool); n=normalize(mix(n,film_,pool)); open=mix(open,.8,pool); thin*=1.-pool;
+  }
 `;

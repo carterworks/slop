@@ -19,6 +19,7 @@
             pkgs.nodejs_24
             pkgs.pnpm
             pkgs.ffmpeg
+            pkgs.unzip
           ]
           ++ pkgs.lib.optional pkgs.stdenv.isLinux pkgs.chromium;
           # tools/play.mjs drives this browser; elsewhere it looks for an installed Chrome.

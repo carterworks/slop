@@ -1,5 +1,6 @@
 /**
  * Fetches the CC0 scans named in assets.json from Poly Haven and packs them for the game into public/scans.
+ * A surface written as "ambientcg:<id>" comes from ambientCG instead.
  *   node tools/assets.mjs [name ...]     only these; without names, whatever is missing
  * A surface becomes <name>.webp, its colour, and <name>.data.webp, five grey squares one under another: normal x,
  * normal y (up), roughness, occlusion, height. They are grey because webp halves the resolution of colour.
@@ -34,13 +35,27 @@ const save = async (url, to) => {
 const ffmpeg = (...args) => execFileSync('ffmpeg', ['-v', 'error', '-y', ...args]);
 const todo = (kind, made) => Object.entries(list[kind]).filter(([name]) => (wanted.length ? wanted.includes(name) : !existsSync(made(name))));
 
-async function surface([name, id]) {
+async function fromPolyHaven(name, id) {
   const f = await files(id);
   const at = (map) => save((f[map]['1k'].jpg ?? f[map]['1k'].png).url, join(tmp, `${name}-${map}`));
   const [color, normal, arm, height] = await Promise.all(['Diffuse', 'nor_gl', 'arm', 'Displacement'].map(at));
+  return { color, normal, height, rough: [arm, 'g'], occlusion: [arm, 'r'] };
+}
+
+async function fromAmbientCG(name, id) {
+  const zip = await save(`https://ambientcg.com/get?file=${id}_1K-JPG.zip`, join(tmp, `${name}.zip`));
+  execFileSync('unzip', ['-qo', zip, '*.jpg', '-d', join(tmp, name)]);
+  const at = (map) => join(tmp, name, `${id}_1K-JPG_${map}.jpg`);
+  return { color: at('Color'), normal: at('NormalGL'), height: at('Displacement'), rough: [at('Roughness'), 'r'], occlusion: [at('AmbientOcclusion'), 'r'] };
+}
+
+async function surface([name, id]) {
+  const [, other] = /^ambientcg:(.*)$/.exec(id) ?? [];
+  const { color, normal, height, rough, occlusion } = await (other ? fromAmbientCG(name, other) : fromPolyHaven(name, id));
   ffmpeg('-i', color, '-vf', 'scale=1024:1024', '-c:v', 'libwebp', '-quality', '84', `${OUT}/${name}.webp`);
-  ffmpeg('-i', normal, '-i', arm, '-i', height, '-filter_complex',
-    `[0]scale=1024:1024,format=gbrp,extractplanes=r+g[x][y];[1]scale=1024:1024,format=gbrp,extractplanes=g+r[r][o];[2]scale=1024:1024,format=gray,normalize[h];[x][y][r][o][h]vstack=5`,
+  const plane = (i, p, out) => `[${i}]scale=1024:1024,format=gbrp,extractplanes=${p}${out}`;
+  ffmpeg('-i', normal, '-i', rough[0], '-i', occlusion[0], '-i', height, '-filter_complex',
+    `${plane(0, 'r+g', '[x][y]')};${plane(1, rough[1], '[r]')};${plane(2, occlusion[1], '[o]')};[3]scale=1024:1024,format=gray,normalize[h];[x][y][r][o][h]vstack=5`,
     '-c:v', 'libwebp', '-quality', '68', `${OUT}/${name}.data.webp`);
 }
 

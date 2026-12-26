@@ -1,6 +1,6 @@
 {
   "surfaces": {
-    "moss": "aerial_grass_rock",
+    "moss": "ambientcg:Moss002",
     "turf": "sparse_grass",
     "litter": "forest_leaves_03",
     "soil": "mud_forest",
@@ -15,7 +15,10 @@
     "wall": "rustic_stone_wall",
     "planks": "wood_planks_grey",
     "wood": "rough_wood",
-    "metal": "rusty_metal_02"
+    "metal": "rusty_metal_02",
+    "trail": "rocky_trail",
+    "scarp": "marble_cliff_05",
+    "heath": "aerial_rocks_01"
   },
   "models": {
     "mossy_rocks": { "from": "rock_moss_set_01", "size": 1024, "lods": [0.35, 0.09, 0.02] }

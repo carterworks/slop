@@ -137,6 +137,8 @@ export interface MatOptions {
   uniforms?: Uniforms;
   /** Declarations for both stages. */
   head?: string;
+  /** Declarations for the fragment alone, after those that read the scans. */
+  fragmentHead?: string;
   /** Runs with `p` (world position), `n` (world normal), `uv` and `color`; may move `p`. */
   vertex?: string;
   /** Must set `albedo`; may set `n`, `thin`, `open`, `rough`, `metal`, `glow`, `alpha`.
@@ -186,6 +188,7 @@ export function litMaterial(o: MatOptions): THREE.ShaderMaterial {
         ${SCAN_GLSL}
         in vec3 vP; in vec3 vN; in vec2 vUv; in vec3 vColor; in vec4 vMisc;
         ${o.head ?? ''}
+        ${o.fragmentHead ?? ''}
         ${main}`,
       glslVersion: THREE.GLSL3,
       ...extra,

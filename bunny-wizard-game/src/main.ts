@@ -69,7 +69,7 @@ async function main() {
   const scene = new THREE.Scene();
   const cam = new THREE.PerspectiveCamera(68, 1, 0.07, 3400);
   const sheet = leafSheet();
-  const terrain = new Terrain();
+  const terrain = new Terrain(land);
   const trees = new Trees(forest, sheet, pipe.renderer);
   const under = new Undergrowth(land, forest, sheet);
   const tower = new Tower();
