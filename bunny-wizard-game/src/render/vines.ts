@@ -28,6 +28,7 @@ export class Vines {
       this.g.setAttribute(name, new THREE.BufferAttribute(a, size).setUsage(THREE.DynamicDrawUsage));
     this.g.setIndex(new THREE.BufferAttribute(this.index, 1).setUsage(THREE.DynamicDrawUsage));
     this.mesh = new THREE.Mesh(this.g, limbMaterial());
+    this.mesh.visible = false;
     this.mesh.frustumCulled = false;
   }
 

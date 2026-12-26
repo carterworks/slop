@@ -252,6 +252,8 @@ const material = (kind: Material) => {
 
 const CAP = 260;
 const NEAR = 24;
+/** Past this they are smaller than a pixel. */
+const FAR = 130;
 
 /** Today's materials, each with a faint light of its own so a searching eye is rewarded. */
 export class Items {
@@ -269,6 +271,7 @@ export class Items {
         const m = new THREE.InstancedMesh(BUILD[kind](fine), mat, CAP);
         m.frustumCulled = false;
         m.count = 0;
+        m.userData.noShadow = !fine;
         this.group.add(m);
         return m;
       });
@@ -288,12 +291,13 @@ export class Items {
     for (const i of items) {
       if (i.taken) continue;
       const { near, far } = this.mesh[i.kind];
-      const m = Math.hypot(i.at.x - pos.x, i.at.y - pos.y, i.at.z - pos.z) < NEAR ? near : far;
-      if (m.count >= CAP) continue;
+      const d = Math.hypot(i.at.x - pos.x, i.at.y - pos.y, i.at.z - pos.z);
+      const m = d < NEAR ? near : far;
+      if (d > FAR || m.count >= CAP) continue;
       const s = 1 + hash2(i.at.x * 9, i.at.z * 9) * 0.5;
       matrix.makeRotationY(i.at.x * 7).scale(V(s, s, s)).setPosition(i.at.x, i.at.y - 0.01, i.at.z);
       m.setMatrixAt(m.count++, matrix);
     }
-    for (const k of MATERIALS) for (const m of [this.mesh[k].near, this.mesh[k].far]) m.instanceMatrix.needsUpdate = true;
+    for (const k of MATERIALS) for (const m of [this.mesh[k].near, this.mesh[k].far]) { m.instanceMatrix.needsUpdate = true; m.visible = m.count > 0; }
   }
 }

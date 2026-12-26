@@ -85,7 +85,7 @@ export class Hands {
     this.staff = staff;
     this.crystal = crystal;
     this.string = string;
-    const coat = new THREE.Mesh(paw(ELBOW, SHELLS, 0.0031), furMaterial({ shells: SHELLS, fine: 540, ticked: 0.6, sheen: 0.4 }));
+    const coat = new THREE.Mesh(paw(ELBOW, SHELLS, 0.0042), furMaterial({ shells: SHELLS, fine: 540, ticked: 0.6, sheen: 0.4 }));
     const { cuff, arm } = sleeve();
     const wear = new THREE.Group();
     const cloth = clothMaterial({ weave: 3.3, lining: '.115,.062,.03' });
