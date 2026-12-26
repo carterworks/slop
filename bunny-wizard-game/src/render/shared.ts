@@ -165,7 +165,7 @@ vec3 lightUp(vec3 albedo,vec3 n,vec3 p,float thin,float open,float rough,float m
   float under=roof*smoothstep(26.,0.,high);
   vec3 bounce=mix(uGroundCol*1.5,uSkyCol*.8+uSunCol*.1,cov.r*.8);
   // A leaf is lit from behind too, and hands some of that on.
-  vec3 amb=(skyLight(n,bounce)+skyLight(-n,bounce)*thin*.35)*open*mix(vec3(1.),vec3(.56,.62,.56),under);
+  vec3 amb=(skyLight(n,bounce)+skyLight(-n,bounce)*thin*.55)*open*mix(vec3(1.),vec3(.72,.78,.7),under);
   // Bumps too small for the pixel would sparkle, so they count as roughness instead.
   vec3 nx=dFdx(n), ny=dFdy(n); float a=max(.03,rough*rough); a=sqrt(min(1.,a*a+min(.18,.25*(dot(nx,nx)+dot(ny,ny)))));
   vec3 f0=mix(vec3(.04),albedo,metal), body=albedo*(1.-metal);

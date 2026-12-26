@@ -131,7 +131,7 @@ void main(){
   vec4 b=mix(texture(uNoise,(lie-slide*ph)*.53-drift),texture(uNoise,(lie-slide*ph2)*.53+.61-drift),swap);
   vec4 c=texture(uNoise,p.xz*1.7+drift*3.-go*t*.12);
   float gust=smoothstep(.3,.75,texture(uNoise,p.xz*.011-uWind*t*.02).g);
-  float chop=mix(mix(.34,.55,pace),.05+.13*gust,still)*mix(1.,.45,smoothstep(10.,90.,far))+fall*1.2;
+  float chop=mix(mix(.34,.55,pace),.05+.13*gust,still)*mix(1.,.24,smoothstep(4.,45.,far))+fall*1.2;
   vec2 slope=((a.gb-.5)*.75+(b.gb-.5)*.45+(c.gb-.5)*.16)*chop;
   float raining=smoothstep(.7,1.,uWet)*smoothstep(26.,6.,far);
   if(raining>0.) slope+=(drops(p.xz*2.3,t*1.1)+drops(p.xz*3.7+5.3,t*1.3+.4)*.7+drops(p.xz*1.3+9.1,t*.8+.7))*.3*raining;
@@ -174,7 +174,7 @@ void main(){
   float lace=mix(a.b,b.g,.5)*.45+c.b*.3+e.g*.25;
   float bubbles=smoothstep(.13,.03,abs(texture(uNoise,p.xz*1.1-go*t*.1).a-.36))*.5+.5;
   float foam=smoothstep(.2,.03,edge)*smoothstep(.5,.6,lace+.09*smoothstep(.2,0.,edge))*(.3+pace)*(1.-still);
-  foam+=smoothstep(.66,.8,a.g*.5+b.b*.3+e.r*.2+fall*.8)*pace*.4;
+  foam+=smoothstep(.68,.84,a.g*.4+b.b*.3+e.r*.3+fall*.8)*pace*.35;
   // Falling water draws out into threads that all go at one speed, and tears as it steepens.
   vec2 lane=vec2(dot(p.xz,across),vUv.x);
   float thread=texture(uNoise,lane*vec2(.31,.07)-vec2(0.,t*.31)).b*.3+texture(uNoise,lane*vec2(.83,.21)-vec2(.3,t*.94)).g*.34+texture(uNoise,lane*vec2(2.1,.62)-vec2(.7,t*2.8)).r*.36;

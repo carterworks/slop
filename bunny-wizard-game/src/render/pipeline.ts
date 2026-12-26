@@ -9,6 +9,15 @@ const BLOOMS = 5;
 
 const VERT = /* glsl */ `out vec2 vUv; void main(){ vUv=position.xy*.5+.5; gl_Position=vec4(position.xy,0.,1.); }`;
 
+/** The eye opens a little in a dark wood and narrows under a white sky. The broad blur holds how bright each part is. */
+const FINAL_VERT = /* glsl */ `
+uniform sampler2D uBroad; out vec2 vUv; flat out float vOpen;
+void main(){
+  vUv=position.xy*.5+.5; gl_Position=vec4(position.xy,0.,1.);
+  float sum=0.; for(int j=0;j<4;j++) for(int i=0;i<4;i++) sum+=textureLod(uBroad,(vec2(i,j)+.5)*.25,0.).a;
+  vOpen=clamp(pow(.17/exp2(sum/16.),.32),.86,1.42);
+}`;
+
 const RAY = /* glsl */ `
 uniform mat4 uInvViewProj; uniform highp sampler2D uDepth;
 vec3 worldAt(vec2 uv,float z){ vec4 w=uInvViewProj*vec4(vec3(uv,z)*2.-1.,1.); return w.xyz/w.w; }
@@ -86,7 +95,8 @@ void main(){
   if(q.w>0.&&all(greaterThan(was,vec2(0.)))&&all(lessThan(was,vec2(1.)))){
     vec4 old=textureLod(uHistory,was,0.);
     float gap=abs(old.a-now.a);
-    if(!any(isnan(old))) now=mix(now,old,uKeep*smoothstep(.45,.1,gap));
+    // What is held in the hand would take on the mist that was behind it a moment ago.
+    if(!any(isnan(old))) now=mix(now,old,uKeep*smoothstep(.45,.1,gap)*smoothstep(1.5,9.,far));
   }
   outColor=clamp(now,0.,64.);
 }`;
@@ -195,7 +205,7 @@ void main(){
     fogFor(lin(z),shade); float share=sunShare(worldAt(vUv,z));
     // Light that has bounced about in a crease comes out warmer than it went in.
     vec3 ao=mix(vec3(shade.r),pow(vec3(max(shade.r,.001)),vec3(.86,.95,1.04)),.8);
-    over.rgb*=mix(ao*mix(ao,vec3(1.),.45),vec3(1.),share*.4)*(1.-(1.-shade.g)*share*.85);
+    over.rgb*=mix(ao*mix(ao,vec3(1.),.7),vec3(1.),share*.4)*(1.-(1.-shade.g)*share*.85);
   }
   if(far<1.){ vec4 fog=fogFor(lin(z),shade); outColor=vec4(over.rgb*fog.a+fog.rgb,1.); return; }
   // A pixel on the skyline is part leaf, part sky, and the sky part has all the fog in front of it.
@@ -264,7 +274,7 @@ uniform sampler2D uSrc; uniform vec2 uTexel; in vec2 vUv; out vec4 outColor;
 void main(){ vec3 c=vec3(0.); for(int j=-1;j<=1;j++) for(int i=-1;i<=1;i++) c+=textureLod(uSrc,vUv+vec2(i,j)*uTexel,0.).rgb*float((2-abs(i))*(2-abs(j))); outColor=vec4(c/16.,0.); }`;
 
 const FINAL_FRAG = /* glsl */ `
-uniform sampler2D uSrc,uBloom,uBroad; uniform float uTime,uFade,uExposure; uniform vec3 uFadeCol; in vec2 vUv; out vec4 outColor;
+uniform sampler2D uSrc,uBloom,uBroad; uniform float uTime,uFade,uExposure; uniform vec3 uFadeCol; in vec2 vUv; flat in float vOpen; out vec4 outColor;
 float luma(vec3 c){ return dot(c,vec3(.3,.55,.15)); }
 // Hill's fit of the ACES film stock.
 vec3 film(vec3 c){
@@ -286,11 +296,11 @@ void main(){
   vec3 c=sharp(); vec4 b=textureLod(uBloom,vUv,0.);
   // Lifts each thing away from the light around it, as the eye does. This is what fog takes from a picture.
   float around=exp2(textureLod(uBroad,vUv,0.).a);
-  c*=clamp(pow((luma(c)+.004)/max(around,.004),.13),.72,1.22);
+  c*=clamp(pow((luma(c)+.004)/max(around,.004),.13),.84,1.2);
   // Bright light scatters back through the film and comes out red.
-  c=(c+b.rgb*vec3(.33,.3,.31)+vec3(1.,.28,.08)*max(0.,luma(b.rgb)-.06)*.05)*uExposure;
+  c=(c+b.rgb*vec3(.33,.3,.31)+vec3(1.,.28,.08)*max(0.,luma(b.rgb)-.06)*.05)*uExposure*vOpen;
   vec2 q=vUv-.5; c*=1.-dot(q,q)*.5;
-  c=film(c*1.4); c=mix(c,c*c*(3.-2.*c),.24);
+  c=film(c*1.4); c=mix(c,c*c*(3.-2.*c),.16);
   float l=luma(c);
   // Slate-blue shadows and bare, pale lights. Whatever is truly warm keeps all of its warmth, and so stands out.
   float warm=smoothstep(.02,.22,c.r-c.b);
@@ -403,7 +413,7 @@ export class Pipeline {
     this.steadyMat = pass(STEADY_FRAG, { uSrc: tex(), uHistory: tex(), uDepth: tex(), uInvStill: this.invStill, uPrevViewProj: this.prevViewProj, uPlanes, uFresh: { value: 1 } });
     this.downMat = pass(DOWN_FRAG, { uSrc: tex(), uTexel: { value: new THREE.Vector2() }, uFirst: { value: 0 } });
     this.upMat = pass(UP_FRAG, { uSrc: tex(), uTexel: { value: new THREE.Vector2() } }, { blending: THREE.AdditiveBlending, transparent: true, premultipliedAlpha: true });
-    this.finalMat = pass(FINAL_FRAG, { ...this.final, uTime: U.uTime, uSrc: tex(), uBloom: tex(), uBroad: tex() });
+    this.finalMat = pass(FINAL_FRAG, { ...this.final, uTime: U.uTime, uSrc: tex(), uBloom: tex(), uBroad: tex() }, { vertexShader: FINAL_VERT });
   }
 
   resize(width: number, height: number, quality: Quality) {
