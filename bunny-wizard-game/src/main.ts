@@ -403,6 +403,8 @@ async function main() {
   // ---- For whoever tests this -----------------------------------------------------------------
   const wizard = {
     game,
+    scene,
+    air: pipe.air,
     creatures,
     sound,
     start: () => { document.querySelector<HTMLButtonElement>('.title button')!.click(); },
@@ -441,9 +443,10 @@ async function main() {
       const gl = pipe.renderer.getContext();
       const px = new Uint8Array(4);
       const times: number[] = [];
-      for (let i = 0; i < frames; i++) { const t = performance.now(); draw(STEP); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); times.push(performance.now() - t); }
+      let triangles = 0;
+      for (let i = 0; i < frames; i++) { const t = performance.now(); draw(STEP); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); times.push(performance.now() - t); triangles += pipe.renderer.info.render.triangles / frames; }
       times.sort((a, b) => a - b);
-      return { median: times[frames >> 1], p95: times[Math.floor(frames * 0.95)], calls: pipe.renderer.info.render.calls, triangles: pipe.renderer.info.render.triangles, size: pipe.size.toArray(), grade };
+      return { median: times[frames >> 1], p95: times[Math.floor(frames * 0.95)], calls: pipe.renderer.info.render.calls, triangles, size: pipe.size.toArray(), grade };
     },
   };
   Object.assign(window, { wizard });

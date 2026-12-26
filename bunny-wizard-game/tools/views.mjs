@@ -106,7 +106,7 @@ for (const name of wanted) {
     await look([at.x + 5, at.z + 5], [at.x, at.z], -0.05, 10);
   }
   await page.screenshot({ path: `${out}/${name}.png` });
-  const b = await wizard('bench()');
+  const b = await wizard(`bench(${process.env.FRAMES ?? 120})`);
   console.log(name.padEnd(9), `${b.median.toFixed(1)} ms, p95 ${b.p95.toFixed(1)}, ${b.calls} calls, ${(b.triangles / 1e6).toFixed(2)}M triangles`);
 }
 await close();
