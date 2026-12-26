@@ -1,5 +1,5 @@
 import { fbm, hash2, noise2, smooth } from '../core/math';
-import { BOG, DESERT, PASS_TRAIL, PLACES, SNOW_TRAIL } from './places';
+import { BOG, DESERT, HOME_TRAIL, PASS_TRAIL, PLACES, SNOW_TRAIL } from './places';
 import { Spots } from './spots';
 import { CELL, ORIGIN_X, ORIGIN_Z, SIZE, SPAN, type Land } from './land';
 
@@ -77,7 +77,7 @@ export class Forest {
   }
 
   private onTrail(x: number, z: number) {
-    for (const line of [SNOW_TRAIL, PASS_TRAIL])
+    for (const line of [SNOW_TRAIL, PASS_TRAIL, HOME_TRAIL])
       for (let i = 1; i < line.length; i++) {
         const [ax, az] = line[i - 1];
         const [bx, bz] = line[i];

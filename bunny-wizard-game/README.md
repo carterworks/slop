@@ -3,7 +3,10 @@
 A cozy hiking and wandcraft game for the browser, in Three.js, with the bunny from
 [`bunny-stealth-game`](../bunny-stealth-game). (The name is a placeholder.)
 
-Each day he glides off the roof of his tower and walks home through the forest. Hundreds of small things
+Each day he glides off the roof of his tower and walks home through the forest. Out there stand three great
+**stones**, each with a rune inside and a pillar of light over it. They will not go in a bag. He has to roll,
+throw, float or ride one home, up the sunken lane to his door, and then the rune is his. One left out
+overnight stays where it lies. Hundreds of small things
 to try are scattered about, and they are laid out afresh every morning. What he gathers counts only once
 he is through the door. At midnight he falls asleep wherever he is, and loses what he carried.
 
@@ -31,7 +34,13 @@ whatever it is turned on:
 - Pushing something slowed adds to the motion it kept, and turns all of it the new way.
 - Heat with speed is ash in a moment. Cool, cool and light is a step of ice that hangs in the air.
 
-He has every rune from the start. Materials make longer wands, boots, a sail, a belt that carries more
+Each stone is already under the spell of its rune, so he meets it before he owns it. Light drifts. Hot skips over
+water on its own steam. Slow keeps its motion, so that pushes add up, and he can ride it. Cool skates, and
+freezes the water it comes to. Speed will not lie still, and Heavy will hardly move. Once he knows every rune,
+the stones are under two spells at once and hold rarer things.
+
+He starts with Push and Pull. He can throw himself once for each landing, and moving air gives out some way above
+the ground, so there is no flying all the way home. Materials make longer wands, boots, a sail, a belt that carries more
 wands, and gloves for steep ground. Eight places in the valley hold gifts, and each makes his tower taller.
 
 New things are drawn as plain shapes (`src/render/greybox.ts`) until the game is settled.

@@ -55,7 +55,7 @@ async function main() {
   let saved = agent ? null : recall<Saved>(SAVE);
 
   const game = new Game();
-  if (saved?.v !== 4) saved = null;
+  if (saved?.v !== 5) saved = null;
   if (saved) game.load(saved);
   const { land, forest } = game;
   const sound = new Sound();
@@ -338,7 +338,7 @@ async function main() {
       if (e.kind === 'land') bunny.land();
       if (e.kind === 'climb') { third = 0; eyeY = game.pos.y + EYE; }
       if (e.kind === 'wake') { third = 0; eyeY = game.pos.y + EYE; fade = 1; fadeTo = 0; light = NIGHT; if (tower.built !== game.built) tower.build(game.built); }
-      if (['wake', 'banked', 'gift', 'craft'].includes(e.kind)) remember();
+      if (['wake', 'banked', 'gift', 'craft', 'home'].includes(e.kind)) remember();
     }
     game.events.length = 0;
   };
@@ -407,11 +407,14 @@ async function main() {
     /** Everything found, and plenty of everything to make things from. */
     rich: () => { for (const p of PLACES) game.found.add(p.id); for (const m of MATERIALS) game.store[m] = 50; },
     trials: (kind: string) => game.trials.filter((t) => t.kind === kind).map((t) => ({ id: t.id, x: t.at.x, z: t.at.z, open: t.open, taken: t.taken })).sort((a, b) => Math.hypot(a.x - game.pos.x, a.z - game.pos.z) - Math.hypot(b.x - game.pos.x, b.z - game.pos.z)),
+    treasures: () => game.treasures.map((b) => ({ ...b.treasure!, at: b.at, vel: b.vel, home: Math.hypot(b.at.x, b.at.z) })),
+    /** Knows every rune. */
+    learned: () => { for (const r of RUNES) game.runes.add(r); },
     place: (id: PlaceId) => place(id),
     runes: RUNES,
     state: () => ({
       pos: game.pos, yaw: game.yaw, pitch: game.pitch, mode: game.mode, grounded: game.grounded, day: game.day, hour: game.hour, haul: game.haul, store: game.store, gear: game.gear,
-      wands: game.wands.map((w) => ({ slots: w.slots, charge: w.charge, held: game.held.includes(w.id) })), found: [...game.found], dials: { tempo: game.tempo, temp: game.temp, weigh: game.weigh }, prompt: game.prompt?.do ?? null, busy, playing, grade,
+      wands: game.wands.map((w) => ({ slots: w.slots, charge: w.charge, held: game.held.includes(w.id) })), runes: [...game.runes], found: [...game.found], dials: { tempo: game.tempo, temp: game.temp, weigh: game.weigh }, prompt: game.prompt?.do ?? null, busy, playing, grade,
     }),
     /** Draws frames as fast as the GPU can, waiting for each, and reports the milliseconds. */
     bench(frames = 120) {

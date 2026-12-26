@@ -1,6 +1,7 @@
 import '../ui/style.css';
 import { GEAR, GIFT, GEARS, MATERIALS, WANDS, affords, type Cost } from '../game/craft';
 import type { Game, GameEvent, Prompt, Wand } from '../game/game';
+import { PRIZE } from '../game/treasures';
 import { PAIRS, sum, type Rune } from '../game/runes';
 import { MATERIAL_COLOR } from '../render/items';
 import { RUNE_COLOR } from '../render/runes';
@@ -140,7 +141,8 @@ export class Ui {
     const g = this.game;
     const glyph = (r: Rune | null) => (r ? `<i style="--c:${css(RUNE_COLOR[r])}">${icon(r)}</i>` : '');
     const wand = (w: Wand) => `<div class="wand" ${g.held.includes(w.id) ? 'data-held' : ''}>${w.slots.map((r, i) => `<button class="slot" data-wand="${w.id}" data-at="${i}" aria-pressed="${this.slot.wand === w.id && this.slot.at === i}" aria-label="Slot ${i + 1}, ${r ?? 'empty'}">${glyph(r)}</button>`).join('')}<button class="stow" data-stow="${w.id}">${g.held.includes(w.id) ? 'Put away' : 'Carry'}</button></div>`;
-    const rune = (r: Rune) => `<button class="rune" data-set="${r}">${glyph(r)}<b>${name(r)}</b></button>`;
+    // A gap says that there is something there to find, and not what.
+    const rune = (r: Rune) => !g.runes.has(r) ? '<button class="rune" disabled aria-label="Not found"></button>' : `<button class="rune" data-set="${r}">${glyph(r)}<b>${name(r)}</b></button>`;
     const make = (what: string, id: string, cost: Cost | undefined, level: string) =>
       `<button class="make" data-make="${id}" ${cost && affords(g.store, cost) ? '' : 'disabled'}><b>${what}</b><small>${level}</small><span class="cost">${cost ? this.cost(cost) : ''}</span></button>`;
     const held = g.held.map((id) => g.wands.find((w) => w.id === id)!);
@@ -235,6 +237,7 @@ export class Ui {
     if (e.kind === 'gift') this.show(MATERIALS.filter((m) => GIFT[m]).map((m) => orb(m, GIFT[m]!)).join(''), 4);
     else if (e.kind === 'land' && e.glided && e.far > 40) this.show(`<strong>${Math.round(e.far)} m</strong>`);
     else if (e.kind === 'loot') this.show(MATERIALS.filter((m) => e.trial.loot[m]).map((m) => orb(m, e.trial.loot[m]!)).join(''), 1.8);
+    else if (e.kind === 'home') this.show(e.rune ? `<strong class="found" style="--c:${css(RUNE_COLOR[e.rune])}">${icon(e.rune)}${name(e.rune)}</strong>` : MATERIALS.filter((m) => PRIZE[m]).map((m) => orb(m, PRIZE[m]!)).join(''), 5);
     else if (e.kind === 'wake') this.show(`<strong>Day ${this.game.day}</strong>`, 3.4);
   }
 }

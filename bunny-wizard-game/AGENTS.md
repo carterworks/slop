@@ -8,6 +8,7 @@
 - Every kind of trial has a test that solves it with a wand. A new kind or rune needs one too.
 - `tests/sweep.test.ts` casts every three runes at each material. A new rune joins it by itself.
 - `src/game/magic.ts` has one function for each material. Add reactions there, never special spells.
+- `src/game/treasures.ts` has the great stones. One is a body whose dials rest somewhere other than nothing.
 - Keep words on screen to labels. No narration.
 
 ## Playing it yourself
@@ -28,6 +29,6 @@ nix develop -c node tools/play.mjs "
 - `wizard('wand(...runes)')` sets the held wand. `KeyF` casts it at what he looks at and `KeyR` at himself, forward.
 - `wizard('aim(who, swing, tilt)')` casts with the arrow turned: tilt 0 is away, a quarter turn up, a half turn back.
 - `wizard` is defined at the end of `src/main.ts`: `state`, `look`, `face`, `put`, `wand`, `rich`, `trials`,
-  `place`, `game`, `bench`. `trials('perch')` lists that kind, nearest first.
+  `treasures`, `learned` (every rune), `place`, `game`, `bench`. `trials('perch')` lists that kind, nearest first.
 - `bench()` waits for the GPU on every frame. Frame times taken without that only measure submission.
 - Captions and dialogs fade on the real clock, so they look stale in pictures taken right after a long `step`.

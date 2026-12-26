@@ -119,6 +119,7 @@ export class Greybox {
   private body(b: Body, time: number) {
     const { at, r, h } = b;
     if (b.kind === 'chest') return this.chest(at, true);
+    if (b.kind === 'treasure') return this.treasure(b, time);
     let c = b.kind === 'crate' ? WOOD : b.kind === 'ice' ? ICE : STONE;
     let glow = b.kind === 'ice' ? 0.12 : 0;
     const toward = (to: Rgb, k: number) => { c = [c[0] + (to[0] - c[0]) * k, c[1] + (to[1] - c[1]) * k, c[2] + (to[2] - c[2]) * k]; };
@@ -132,6 +133,27 @@ export class Greybox {
     else if (b.kind === 'crate') this.put('box', at.x, y, at.z, r * 1.55, h, r * 1.55, c, glow, 0, b.id);
     else this.put('ball', at.x, at.y + h * 0.47, at.z, r, h * 0.56, r, c, glow, at.z * 0.6, 0, at.x * 0.6);
     if (b.burn) for (let i = 0; i < 4; i++) this.flame(at.x + Math.sin(i * 1.7) * r * 0.6, at.y + h * 0.9, at.z + Math.cos(i * 1.7) * r * 0.6, 0.3, time + i);
+  }
+
+  private treasure(b: Body, time: number) {
+    const { at, r, h } = b;
+    const y = at.y + h / 2;
+    this.put('ball', at.x, y, at.z, r, h / 2, r, STONE, 0, at.z / r, 0, -at.x / r);
+    b.treasure!.natures.forEach((n, i) => {
+      const c = RUNE_COLOR[n];
+      for (const k of [0, 1.571]) this.put('hoop', at.x, y, at.z, r * 1.01, r * 1.01, r * 1.6, c, 1.3 + Math.sin(time * 1.7 + i) * 0.3, at.z / r, k + i * 0.6, -at.x / r);
+    });
+  }
+
+  /** Stands over it so that it can be found from the roof, and grows with distance as the fog eats it. */
+  private beacon(b: Body, eye: THREE.Vector3) {
+    const far = Math.hypot(b.at.x - eye.x, b.at.z - eye.z);
+    const { natures } = b.treasure!;
+    natures.forEach((n, i) => {
+      const tall = 70;
+      const wide = Math.min(1.1, 0.02 + far * 0.0032);
+      this.put('post', b.at.x + i * wide * 2.4, b.at.y + b.h + 0.6 + tall / 2, b.at.z, wide, tall, wide, RUNE_COLOR[n], 1.5 + far * 0.02);
+    });
   }
 
   private flame(x: number, y: number, z: number, r: number, time: number) {
@@ -223,6 +245,7 @@ export class Greybox {
       this.put('ball', t.chest.x, over + up + Math.sin(time * 1.3 + t.id) * 0.12, t.chest.z, s, s * 1.5, s, AMBER, 4);
     }
     for (const b of g.bodies) if (near(b.at)) this.body(b, time);
+    for (const b of g.treasures) if (near(b.at, 700)) this.beacon(b, eye);
     for (const p of g.plants) if (near(p.nodes[0].at, 190)) this.plant(p, time);
     for (const e of g.effects) this.effect(e);
     this.arrow(eye);

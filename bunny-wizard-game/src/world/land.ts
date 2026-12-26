@@ -1,5 +1,5 @@
 import { clamp, clamp01, fbm, mix, noise2, ridged, smooth } from '../core/math';
-import { BOG, DESERT, GORGE, PASS_TRAIL, PILLAR_R, RIVER, SNOW_TRAIL, TOWER, place, type Pt } from './places';
+import { BOG, DESERT, GORGE, HOME_TRAIL, PASS_TRAIL, PILLAR_R, RIVER, SNOW_TRAIL, TOWER, place, type Pt } from './places';
 
 export const CELL = 2.5;
 export const SIZE = 1025;
@@ -43,9 +43,12 @@ const inBox = (line: readonly Pt[], pad: number) => {
 const nearRiver = inBox(RIVER, 60);
 const nearSnowTrail = inBox(SNOW_TRAIL, 50);
 const nearPass = inBox(PASS_TRAIL, 90);
+const nearHome = inBox(HOME_TRAIL, 34);
 const nearGorge = inBox(GORGE, 50);
 const ice = place('ice');
 const pillar = place('gorge');
+
+export const pathDistance = (x: number, z: number) => (nearHome(x, z) ? nearLine(HOME_TRAIL, x, z).d : Infinity);
 
 export const CRAG_TOP = 100;
 export const riverWidth = (t: number) => 3.2 + t * 3.6;
@@ -83,8 +86,14 @@ function rawHeight(x: number, z: number): number {
 
   const crag = Math.hypot(x, z);
   if (crag < 150) {
-    const lumps = fbm(x * 0.05, z * 0.05, 3, 13) * 9 * smooth(14, 40, crag) * (1 - smooth(90, 140, crag));
+    const lumps = fbm(x * 0.05, z * 0.05, 3, 13) * 6 * smooth(14, 40, crag) * (1 - smooth(90, 140, crag));
     h = mix(CRAG_TOP, h, smooth(13, 128, crag)) + lumps;
+    if (nearHome(x, z)) {
+      const p = nearLine(HOME_TRAIL, x, z);
+      // An old sunken lane: its banks turn back whatever rolls against them.
+      const banks = 1.5 * smooth(2.5, 7, p.d) * smooth(0, 0.06, p.t) * smooth(1, 0.94, p.t);
+      h = mix(p.y + rough * 0.3, h, smooth(7, 30, p.d)) + banks * (1 - smooth(8, 16, p.d));
+    }
     if (crag < 13) h = CRAG_TOP;
   }
 
@@ -156,6 +165,7 @@ export class Land {
         const snow = smooth(150, 190, h + patchy * 34) * smooth(0.55, 0.78, up) * (1 - sand);
         let earth = 0;
         if (nearSnowTrail(x, z)) earth = Math.max(earth, 1 - smooth(1.2, 3.4, nearLine(SNOW_TRAIL, x, z).d + patchy * 2));
+        if (nearHome(x, z)) earth = Math.max(earth, 1 - smooth(1.4, 4, nearLine(HOME_TRAIL, x, z).d + patchy * 2));
         if (nearPass(x, z)) earth = Math.max(earth, 1 - smooth(1.6, 4.2, nearLine(PASS_TRAIL, x, z).d + patchy * 2));
         if (nearRiver(x, z)) {
           const p = nearLine(RIVER, x, z);

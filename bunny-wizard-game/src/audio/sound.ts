@@ -315,7 +315,7 @@ export class Sound {
       case 'craft': this.hiss({ f: 1200, q: 4, length: 0.08, gain: 0.2 }); this.chime([7, 14, 19], 0.1, 0.06, 3); break;
       case 'banked': this.chime([0, 7, 12, 16], 0.1, 0.05, 3); break;
       case 'lost': this.chime([7, 3, 0, -5], 0.35, 0.06, 4); break;
-      case 'gift': this.chime([0, 7, 12, 16, 19, 23, 28, 31], 0.15, 0.12, 6.5); for (const n of [-12, 0, 7, 11]) this.tone({ f: hz(n), at: now, attack: 1.2, hold: 1.5, release: 6, gain: 0.07, type: 'triangle', cut: 900, wet: 0.9 }); break;
+      case 'home': case 'gift': this.chime([0, 7, 12, 16, 19, 23, 28, 31], 0.15, 0.12, 6.5); for (const n of [-12, 0, 7, 11]) this.tone({ f: hz(n), at: now, attack: 1.2, hold: 1.5, release: 6, gain: 0.07, type: 'triangle', cut: 900, wet: 0.9 }); break;
       case 'fizzle': this.hiss({ f: 1500, to: 300, length: 0.3, gain: 0.08 }); break;
       case 'climb': for (let i = 0; i < 4; i++) this.hiss({ f: 340, q: 3, at: now + i * 0.13, length: 0.07, gain: 0.16 }); break;
       case 'wake': this.chime([0, 4, 7, 11, 14], 0.3, 0.04, 5); break;

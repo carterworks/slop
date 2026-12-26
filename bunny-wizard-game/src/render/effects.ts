@@ -165,6 +165,9 @@ export class Effects {
     else if (e.kind === 'gift') {
       burst(e.at, [0.6, 0.8, 1], 130, 4.2, 0.1, 2.6, -0.3);
       this.light(e.at, [0.6, 0.8, 1], 2.5);
+    } else if (e.kind === 'home') {
+      for (const n of e.natures) { burst({ ...e.at, y: e.at.y + 0.7 }, RUNE_COLOR[n], 160, 5, 0.12, 3, -0.4); this.light({ ...e.at, y: e.at.y + 1 }, RUNE_COLOR[n], 3); }
+      puff(e.at, 16, 2, dust);
     } else if (e.kind === 'burn') {
       burst(e.at, [1, 0.55, 0.15], 60, 2.8, 0.09, 1.8);
       this.light(e.at, [1, 0.6, 0.2], 1.5);

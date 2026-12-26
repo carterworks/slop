@@ -1,11 +1,16 @@
-import { clamp, ease, mix, v3, type V3 } from '../core/math';
+import { clamp, ease, hash2, mix, v3, type V3 } from '../core/math';
 import type { Game } from './game';
+import type { Rune } from './runes';
 import type { Solid } from './solids';
 
 /** Anything loose. `at` is the middle of its underside. */
 export interface Body {
   id: number;
-  kind: 'boulder' | 'crate' | 'chest' | 'ice';
+  kind: 'boulder' | 'crate' | 'chest' | 'ice' | 'treasure';
+  /** What a treasure holds, and how that turns its dials when nobody else has. */
+  treasure: { natures: Rune[]; gives: Rune | null; base: { tempo: number; temp: number; weigh: number } } | null;
+  /** Seconds since a restless one last moved off by itself. */
+  idle: number;
   at: V3;
   vel: V3;
   r: number;
@@ -42,12 +47,14 @@ export interface Orbit {
   turn: number;
 }
 
-const DENSITY = { boulder: 1, crate: 0.35, chest: 0.5, ice: 0.3 };
+const DENSITY = { boulder: 1, crate: 0.35, chest: 0.5, ice: 0.3, treasure: 1.03 };
+/** Air that is always a little on the move, for whatever drifts by nature. */
+const BREEZE = 0.9;
 const FLOATS = 0.7;
 
 export function makeBody(id: number, kind: Body['kind'], at: V3, r: number, h = r * (kind === 'boulder' ? 1.7 : 1.6)): Body {
   return {
-    id, kind, at: { ...at }, vel: v3(), r, h, mass: r * r * (kind === 'boulder' ? r : h / 1.6) * DENSITY[kind],
+    id, kind, treasure: null, idle: 0, at: { ...at }, vel: v3(), r, h, mass: r * r * (kind === 'boulder' ? r : h / 1.6) * DENSITY[kind],
     tempo: 1, tempoLeft: 0, temp: 0, tempLeft: 0, weigh: 0, weighLeft: 0, down: null, top: 0, burn: 0, quick: false, flat: false, orbit: null, phase: 0, asleep: false,
     solid: { x: at.x, z: at.z, r, y0: at.y, y1: at.y + h },
   };
@@ -57,6 +64,10 @@ export function makeBody(id: number, kind: Body['kind'], at: V3, r: number, h = 
 export const weightOf = (b: Body) => b.mass * 3 ** b.weigh;
 /** How fast time runs for something slowed or hurried this much. */
 export const tempoOf = (n: number) => (n > 0 ? 1 + 0.9 * n : 0.2 ** -n);
+
+const PLAIN = { tempo: 0, temp: 0, weigh: 0 };
+/** How its dials stand when nobody is turning them. */
+export const natureOf = (b: Body) => b.treasure?.base ?? PLAIN;
 
 /** Light things fly and heavy things shuffle, but nothing is ever quite immovable. */
 export function shoveBody(b: Body, x: number, y: number, z: number) {
@@ -70,10 +81,15 @@ export function shoveBody(b: Body, x: number, y: number, z: number) {
 const settle = (b: Body) => Object.assign(b.solid, { x: b.at.x, z: b.at.z, r: b.r, y0: b.at.y, y1: b.at.y + b.h });
 
 export function stepBody(g: Game, b: Body, real: number) {
-  if (b.tempoLeft > 0 && (b.tempoLeft -= real) <= 0) b.tempo = 1;
-  if (b.tempLeft > 0 && (b.tempLeft -= real) <= 0) b.temp = 0;
-  if (b.weighLeft > 0 && (b.weighLeft -= real) <= 0) { b.weigh = 0; b.down = null; b.asleep = false; }
+  const own = natureOf(b);
+  if (b.tempoLeft > 0) b.tempoLeft -= real;
+  if (b.tempoLeft <= 0) b.tempo = tempoOf(own.tempo);
+  if (b.tempLeft > 0) b.tempLeft -= real;
+  if (b.tempLeft <= 0) b.temp = own.temp;
+  if (b.weighLeft > 0 && (b.weighLeft -= real) <= 0) { b.down = null; b.asleep = false; }
+  if (b.weighLeft <= 0) b.weigh = own.weigh;
   const dt = real * b.tempo;
+  if (b.treasure) stir(g, b, dt);
   if (b.orbit) return circle(g, b, b.orbit, dt);
   if (b.asleep) return;
   const { at, vel } = b;
@@ -88,6 +104,22 @@ export function stepBody(g: Game, b: Body, real: number) {
   const n = Math.max(1, Math.ceil((Math.hypot(vel.x, vel.z) * dt) / 0.45));
   for (let i = 0; i < n; i++) move(g, b, dt / n);
   settle(b);
+}
+
+/** A treasure under its own spell does not lie quite still. */
+function stir(g: Game, b: Body, dt: number) {
+  const { at, vel } = b;
+  if (b.weigh < 0 && b.weighLeft <= 0) {
+    b.top = Math.max(g.floorAt(at.x, at.z, at.y, b.solid), g.waterAt(at.x, at.z)) + 1.1;
+    const a = Math.sin(g.time * 0.05 + b.id) * 2 + b.id;
+    vel.x = mix(vel.x, Math.sin(a) * BREEZE, ease(0.25, dt));
+    vel.z = mix(vel.z, Math.cos(a) * BREEZE, ease(0.25, dt));
+  }
+  if (b.tempo <= 1 || b.weigh < 0) return;
+  b.idle = b.asleep || Math.hypot(vel.x, vel.z) < 0.6 ? b.idle + dt : 0;
+  if (b.idle < 4) return;
+  const a = hash2(b.id, Math.floor(g.time * 10), 71) * 6.283;
+  Object.assign(b, { idle: 0, asleep: false, vel: v3(Math.sin(a) * 4, 3, Math.cos(a) * 4) });
 }
 
 function move(g: Game, b: Body, dt: number) {
@@ -141,12 +173,13 @@ function move(g: Game, b: Body, dt: number) {
   const gx = (land.heightAt(at.x + e, at.z) - land.heightAt(at.x - e, at.z)) / (2 * e);
   const gz = (land.heightAt(at.x, at.z + e) - land.heightAt(at.x, at.z - e)) / (2 * e);
   const onLand = floor < land.heightAt(at.x, at.z) + 0.05;
-  const rolls = b.kind === 'boulder' && !b.flat;
-  if (onLand && Math.hypot(gx, gz) > (rolls ? 0.42 : 0.75)) {
+  const rolls = (b.kind === 'boulder' && !b.flat) || b.kind === 'treasure';
+  const skates = b.kind === 'ice' || (b.kind === 'treasure' && b.temp < 0);
+  if (onLand && Math.hypot(gx, gz) > (skates ? 0.3 : rolls ? 0.42 : 0.75)) {
     vel.x -= gx * 8 * dt;
     vel.z -= gz * 8 * dt;
   }
-  const grip = ease(b.kind === 'ice' ? 0.5 : rolls ? 1.5 : 3.5, dt);
+  const grip = ease(skates ? 0.7 : rolls ? 1.5 : 3.5, dt);
   vel.x -= vel.x * grip;
   vel.z -= vel.z * grip;
   if (Math.hypot(vel.x, vel.z) < 0.09 && vel.y === 0 && !b.down && b.weigh >= 0) { b.vel = v3(); b.asleep = true; }

@@ -1,5 +1,5 @@
 import { flatDist, hash2 } from '../core/math';
-import type { Land } from './land';
+import { pathDistance, type Land } from './land';
 import { PLACES } from './places';
 
 export interface Spot {
@@ -34,6 +34,7 @@ export class Spots {
       if (far && Math.max(land.coverAt(x, z, 0), land.coverAt(x, z, 1)) < 0.5) continue;
       if (land.slopeAt(x, z) > (far ? 0.6 : 0.42) || land.depthAt(x, z) > -0.4 || land.riverDistance(x, z) < 9) continue;
       if (PLACES.some((p) => flatDist(p, { x, z }) < p.clear + 24)) continue;
+      if (pathDistance(x, z) < 18) continue;
       if (this.list.some((s) => flatDist(s, { x, z }) < GAP)) continue;
       const s = { id: this.list.length, x, z, clear: 8 + hash2(i, 3, 303) * 5 };
       this.list.push(s);

@@ -60,6 +60,16 @@ export const PASS_TRAIL: readonly Pt[] = [
   [390, 40, 52], [470, 10, 64], [540, 50, 86], [610, 0, 112], [690, 30, 140], [770, -10, 158], [850, 20, 150], [930, 0, 134], [1010, 5, 129],
 ];
 
+/** Winds from the tower's door half way round its crag, gently enough that a round stone left on it stays. */
+export const HOME_TRAIL: readonly Pt[] = Array.from({ length: 25 }, (_, i) => {
+  const u = i / 24;
+  // Follows the crag's own steepness, which goes as a smoothstep, so that little has to be cut away.
+  const t = 0.5 - Math.sin(Math.asin(1 - 2 * u * 0.96) / 3);
+  const r = i ? 13 + 115 * t : 8;
+  const a = u * 3.5;
+  return [Math.sin(a) * r, Math.cos(a) * r, 100 - 58 * u * 0.96] as const;
+});
+
 /** The gorge runs north to south and tapers out at both ends. */
 export const GORGE: readonly Pt[] = [
   [300, -230, 0], [326, -140, 0], [336, -60, 0], [344, 40, 0], [338, 130, 0], [312, 230, 0],

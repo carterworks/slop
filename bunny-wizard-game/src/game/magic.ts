@@ -1,5 +1,5 @@
 import { ahead, clamp, dist3, ease, flatDist, mix, v3, type V3 } from '../core/math';
-import { makeBody, tempoOf, weightOf, type Body } from './bodies';
+import { makeBody, natureOf, tempoOf, weightOf, type Body } from './bodies';
 import { EYE, type Game } from './game';
 import { THIN, cut, grow, ignite, thicken, type Plant } from './plants';
 import { sum, read, type Dials, type Rune, type Who } from './runes';
@@ -145,6 +145,10 @@ export function cast(g: Game, slots: readonly (Rune | null)[], who: Who, hit: Hi
 }
 
 function onSelf(g: Game, s: Dials, dir: V3, chosen: boolean): boolean {
+  // He needs something to have pushed off from, so there is one throw for each landing.
+  const thrown = s.force > 0 || (chosen && s.weight > 0);
+  if (thrown && g.sprung && !g.grounded) return false;
+  if (thrown) g.sprung = true;
   if (s.force > 0) {
     const k = (12 + 6 * (s.force - 1)) * (g.weigh < 0 ? 1.2 : g.weigh > 0 ? 0.7 : 1);
     if (g.mode === 'glide' && !chosen && g.tempo >= 1) g.speed = Math.min(FASTEST, g.speed + 9 * s.force);
@@ -176,13 +180,13 @@ function onBody(g: Game, b: Body, s: Dials, dir: V3, chosen: boolean): boolean {
   if (b.kind === 'ice' && s.warmth < 0 && spread(g, b, flat(dir), -s.warmth)) return true;
   b.asleep = false;
   if (s.weight) {
-    b.weigh = s.weight;
+    b.weigh = natureOf(b).weigh + s.weight;
     b.weighLeft = 16;
     b.down = chosen && s.weight > 0 ? { ...dir } : null;
-    b.top = b.at.y + (s.weight < -1 ? -2.6 * s.weight : 0.5);
+    b.top = b.at.y + (b.weigh < -1 ? -2.6 * b.weigh : 0.5);
     if (s.weight < 0 && b.orbit) b.orbit = null;
   }
-  if (s.tempo) for (const o of b.orbit ? g.bodies.filter((q) => q.orbit === b.orbit) : [b]) { o.tempo = tempoOf(s.tempo); o.tempoLeft = 10 + 4 * Math.abs(s.tempo); o.asleep = false; }
+  if (s.tempo) for (const o of b.orbit ? g.bodies.filter((q) => q.orbit === b.orbit) : [b]) { o.tempo = tempoOf(natureOf(o).tempo + s.tempo); o.tempoLeft = 10 + 4 * Math.abs(s.tempo); o.asleep = false; }
   if (s.warmth) for (const o of warm(g, b, s.warmth, s.tempo > 0)) if (o !== b && s.force > 0) throwBody(o, dir, s.force);
   if (s.force > 0) throwBody(b, dir, s.force);
   if (s.force < 0) gather(g, middle(b), b, chosen ? dir : unit(v3(g.pos.x - b.at.x, 0, g.pos.z - b.at.z)), -s.force, false);
@@ -205,7 +209,7 @@ function throwBody(b: Body, d: V3, n: number) {
   // The slower a thing's time, the more of its motion is left to turn round.
   const kept = b.tempo < 1 ? size(b.vel) : 0;
   const k = Math.min(FASTEST, (12.5 * n) / clamp(weightOf(b), 0.08, 40) ** 0.3 + kept);
-  if (kept) { b.tempo = 1; b.tempoLeft = 0; }
+  if (kept) { b.tempo = tempoOf(natureOf(b).tempo); b.tempoLeft = 0; }
   Object.assign(b, { vel: v3(d.x * k, d.y * k, d.z * k), orbit: null, asleep: false });
   // Along the ground it needs a hop to get going.
   if (b.weigh >= 0 && Math.abs(d.y) < 0.25) b.vel.y = Math.max(b.vel.y, 3.6);
@@ -220,6 +224,7 @@ export function warm(g: Game, b: Body, n: number, quick = false): Body[] {
     return [b];
   }
   if (b.kind === 'chest') return [b];
+  if (b.kind === 'treasure') { Object.assign(b, { temp: clamp(natureOf(b).temp + n, -2, 2), tempLeft: 16 }); g.events.push({ kind: n > 0 ? 'burn' : 'freeze', at: middle(b) }); return [b]; }
   if (b.temp > 0 && n < 0) return crack(g, b);
   b.temp = clamp(b.temp + n, -3, 3);
   b.tempLeft = 16;
@@ -455,6 +460,22 @@ function stepHeat(g: Game, b: Body, dt: number) {
   if (!b.temp) return;
   const water = g.waterAt(b.at.x, b.at.z);
   const wet = water > b.at.y + 0.1 && water > g.land.heightAt(b.at.x, b.at.z) + 0.2;
+  if (b.kind === 'treasure') {
+    if (b.temp > 0) burnAt(g, middle(b), b.r + 0.35);
+    if (!wet) return;
+    b.asleep = false;
+    if (b.temp > 0) {
+      // It cannot bear to touch water, and skips over it on its own steam.
+      b.at.y = water;
+      b.vel.y = 7 + b.temp;
+      if (!g.effects.some((e) => e.kind === 'updraft' && flatDist(e.at, b.at) < 3)) steam(g, v3(b.at.x, water, b.at.z), b.temp);
+      return;
+    }
+    if (!g.bodies.some((o) => o.kind === 'ice' && flatDist(o.at, b.at) < 1.6)) floe(g, b.at.x, b.at.z, 2.4);
+    b.at.y = water + 0.14;
+    b.vel.y = Math.max(0, b.vel.y);
+    return;
+  }
   if (b.temp > 0) {
     burnAt(g, middle(b), b.r + 0.35);
     if (wet) { steam(g, v3(b.at.x, water, b.at.z), b.temp); crack(g, b); }
@@ -464,10 +485,14 @@ function stepHeat(g: Game, b: Body, dt: number) {
   }
 }
 
+/** Moving air has to stand on something, so it gives out some way above the ground. */
+const THIN_AIR = 34;
+const bears = (g: Game) => clamp((Math.max(g.land.heightAt(g.pos.x, g.pos.z), g.waterAt(g.pos.x, g.pos.z)) + THIN_AIR - g.pos.y) / 8, 0, 1);
+
 /** Warm air bears up him and whatever is light. */
 function draft(g: Game, e: Effect, speed: number) {
   const inside = (p: V3, r: number) => flatDist(p, e.at) < e.r + r && p.y > e.at.y - 1.5 && p.y < e.at.y + e.h;
-  if (inside(g.pos, g.mode === 'glide' ? 2.4 : 0) && (e.kind === 'updraft' || g.mode === 'glide')) g.updraft = Math.max(g.updraft, speed * clamp((e.at.y + e.h - g.pos.y) / 3, 0.2, 1));
+  if (inside(g.pos, g.mode === 'glide' ? 2.4 : 0) && (e.kind === 'updraft' || g.mode === 'glide')) g.updraft = Math.max(g.updraft, speed * clamp((e.at.y + e.h - g.pos.y) / 3, 0.2, 1) * bears(g));
   for (const b of g.near) if (b.weigh < 0 && inside(b.at, 0)) { b.vel.y = Math.max(b.vel.y, 3); b.asleep = false; }
 }
 
@@ -480,7 +505,7 @@ function carry(g: Game, e: Effect, dt: number) {
     if (e.kind === 'current' ? b.at.y < g.waterAt(b.at.x, b.at.z) : true) { drag(b.vel, e.kind === 'current' ? 1.6 : 1.4 / clamp(weightOf(b), 0.12, 9)); b.asleep = false; }
   }
   if (e.kind !== 'gust' || within(e, g.pos, 1) === null) return;
-  if (g.mode === 'glide') { g.speed = Math.min(FASTEST, g.speed + 14 * dt); g.updraft = Math.max(g.updraft, 1.5 + Math.max(0, e.dir.y) * 9); }
+  if (g.mode === 'glide') { g.speed = Math.min(FASTEST, g.speed + 14 * dt); g.updraft = Math.max(g.updraft, (1.5 + Math.max(0, e.dir.y) * 9) * bears(g)); }
   else if (!g.grounded || g.weigh < 0) { drag(g.vel, g.weigh < 0 ? 3 : 1.6); if (e.dir.y > 0.3) g.grounded = false; }
 }
 
@@ -488,5 +513,5 @@ function rain(g: Game, e: Effect) {
   if (e.age < 0.6) return;
   douse(g, e.at, e.r + 1);
   for (const p of g.plants) if (p.nodes.length === 1 && !p.growing && flatDist(p.nodes[0].at, e.at) < e.r) { grow(p, v3(0, 1, 0), 3, THIN); g.events.push({ kind: 'grow', at: p.nodes[0].at }); }
-  for (const b of g.near) if (b.temp > 0 && flatDist(b.at, e.at) < e.r) crack(g, b);
+  for (const b of g.near) if (b.temp > 0 && b.kind !== 'treasure' && flatDist(b.at, e.at) < e.r) crack(g, b);
 }

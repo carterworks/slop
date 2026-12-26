@@ -97,3 +97,5 @@ dialog::backdrop { background: #06090a80; overflow: hidden; overscroll-behavior:
   .bench[open] { display: block; }
   .keys { display: none; }
 }
+.found { display: flex; align-items: center; gap: .5em; color: var(--c); }
+.found svg { width: 1.6em; height: 1.6em; }
