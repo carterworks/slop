@@ -33,7 +33,7 @@ const save = async (url, to) => {
   return to;
 };
 const ffmpeg = (...args) => execFileSync('ffmpeg', ['-v', 'error', '-y', ...args]);
-const todo = (kind, made) => Object.entries(list[kind]).filter(([name]) => (wanted.length ? wanted.includes(name) : !existsSync(made(name))));
+const todo = (kind, made) => Object.entries(list[kind]).filter(([name, from]) => !from.madeBy && (wanted.length ? wanted.includes(name) : !existsSync(made(name))));
 
 async function fromPolyHaven(name, id) {
   const f = await files(id);

@@ -11,6 +11,8 @@
 - Surfaces and natural models are CC0 scans from Poly Haven or ambientCG, named in `assets.json`. To add one, name it there and
   run `node tools/assets.mjs`, which packs it into `public/scans`. Commit what it makes. A new surface goes at the end
   of the list, because the order is the layer number.
+- Small plants are cut from one sheet, and the `carpet` moss surface is laid from the same sprigs. `node tools/plants.mjs`
+  makes both, and `src/render/plants.ts` builds the plants. `src/render/undergrowth.ts` says where each one grows.
 - In a fragment, `scan`, `scanWide`, `scan3` and `scanOver` read the surfaces (`src/render/surfaces.ts`). `loadModel` and
   `scannedMaterial` in `src/render/scans.ts` are for models. Set `rough` and `metal`, not `gloss`, in new materials.
 - Every tree wears boughs from one sheet, `public/scans/boughs*.webp`, which `node tools/boughs.mjs` lays out from scanned

@@ -18,9 +18,16 @@
     "metal": "rusty_metal_02",
     "trail": "rocky_trail",
     "scarp": "marble_cliff_05",
-    "heath": "aerial_rocks_01"
+    "heath": "aerial_rocks_01",
+    "carpet": { "madeBy": "tools/plants.mjs" }
   },
   "models": {
-    "mossy_rocks": { "from": "rock_moss_set_01", "size": 1024, "lods": [0.35, 0.09, 0.02] }
+    "mossy_rocks": { "from": "rock_moss_set_01", "size": 1024, "lods": [0.35, 0.09, 0.02] },
+    "low_rocks": { "from": "rock_moss_set_02", "size": 1024, "lods": [0.4, 0.09, 0.02] },
+    "log_straight": { "from": "dead_tree_trunk", "size": 1024, "lods": [0.1, 0.025, 0.006] },
+    "log_forked": { "from": "dead_tree_trunk_02", "size": 1024, "lods": [0.12, 0.03, 0.008] },
+    "stump": { "from": "tree_stump_01", "size": 1024, "lods": [0.25, 0.05] },
+    "branches": { "from": "dry_branches_medium_01", "size": 512, "lods": [0.3, 0.08] },
+    "bark_bits": { "from": "bark_debris_01", "size": 512, "lods": [0.015, 0.004] }
   }
 }
