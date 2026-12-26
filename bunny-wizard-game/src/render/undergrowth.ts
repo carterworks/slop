@@ -1,212 +1,333 @@
 import * as THREE from 'three';
 import { fbm, hash2, smooth } from '../core/math';
 import { place } from '../world/places';
-import type { Forest } from '../world/forest';
+import { TREE_SIZE, type Forest } from '../world/forest';
 import type { Land } from '../world/land';
-import { at, merge, loft } from './kit';
-import { LEAF, LEAF_GLSL } from './leaves';
+import { at, merge } from './kit';
+import * as plants from './plants';
+import type { Detail } from './plants';
+import { loadModel, type Part } from './scans';
 import { litMaterial } from './shared';
-import { BARK_FRAGMENT, card } from './trees';
+import { fragmentMaterial, Stones, type Perch } from './stones';
+
+/** One level of detail of a layer: what is drawn between two distances. */
+interface Band { meshes: THREE.InstancedMesh[]; from: number; to: number }
 
 interface Layer {
-  mesh: THREE.InstancedMesh;
+  bands: Band[];
   cell: number;
   reach: number;
   per: number;
   seed: number;
-  /** Size of the plant at a point, or 0 for none. */
-  grow: (x: number, z: number, r: number) => number;
+  /** Size of the plant at a point, or 0 for none. `edge` is how far it is to the nearest trunk, stone or log. */
+  grow: (x: number, z: number, r: number, edge: number) => number;
+  /** The same for a place on top of a stone or a log. */
+  perch?: (p: Perch, r: number) => number;
   lean: number;
+  sunk: number;
   cells: Map<string, Float32Array>;
 }
 
-const clump = (cell: number, n: number, w: number, len: number, bend: number, segs: number, tilt: number, swing: number) =>
-  merge(Array.from({ length: n }, (_, i) => at(card(cell, w * (0.8 + hash2(i, n, 3) * 0.4), len * (0.75 + hash2(i, n, 4) * 0.45), bend, segs, 0.95, swing), 0, 0, 0, tilt * (0.7 + hash2(i, n, 5) * 0.6), i * 2.39996, 0)));
+interface Sowing {
+  cell: number;
+  /** Plants tried in each cell. */
+  per: number;
+  lean: number;
+  sunk?: number;
+  grow: Layer['grow'];
+  perch?: Layer['perch'];
+  /** Where each level of detail ends, in metres. The last is where the layer thins out to nothing. */
+  ends: number[];
+  /** Plants stand exactly where those of another layer with the same seed, cell and rule do. */
+  seed?: number;
+  /** Casts shadows out to the end of this many bands. */
+  shadows?: number;
+}
 
-/** Small plants, kept only in a ring around the eye. */
+type Shapes = (band: number, uniforms: Record<string, THREE.IUniform>) => { shapes: THREE.BufferGeometry[]; material: THREE.ShaderMaterial };
+
+const BLEND = 0.16;
+
+/**
+ * Each band dissolves into the next one, dot by dot, over the same stretch of ground, so nothing pops. At the far end
+ * plants sink away one at a time, each at its own distance.
+ */
+const BAND_HEAD = 'uniform vec4 uBand; uniform float uLast;';
+const BAND_VERTEX = /* glsl */ `
+  float gap=distance(origin.xz,uEye.xz), luck=hash12(origin.xz*7.13);
+  float come=smoothstep(uBand.x,uBand.y,gap), go=1.-smoothstep(uBand.z,uBand.w,gap*mix(1.,.72+.5*luck,uLast));
+  float held=step(.001,come)*step(.001,go)*mix(1.,go,uLast);
+  p=origin+(p-origin)*held; vMisc=vec4(come,mix(go,1.,uLast),0.,0.);`;
+const BAND_FRAGMENT = 'float dot_=ign(gl_FragCoord.xy); if(dot_>=vMisc.y||dot_<1.-vMisc.x) discard;';
+
+/** What lives on the forest floor: small plants, moss and fallen things in a ring around the eye, and the stones. */
 export class Undergrowth {
   readonly group = new THREE.Group();
   private readonly layers: Layer[] = [];
-  private readonly rocks: THREE.InstancedMesh;
-  private readonly logs: THREE.InstancedMesh;
   private readonly last = new THREE.Vector3(1e9, 0, 0);
+  private readonly solid = new Map<string, { x: number; z: number; r: number }[]>();
+  private readonly perches = new Map<string, Perch[]>();
   /** Share of plants drawn: lower on slow machines. */
   density = 1;
 
-  constructor(private readonly land: Land, private readonly forest: Forest, leafTex: THREE.Texture) {
-    const wood = (x: number, z: number) => land.coverAt(x, z, 3);
-    const bare = (x: number, z: number) =>
-      land.coverAt(x, z, 0) > 0.35 || land.coverAt(x, z, 1) > 0.3 || land.coverAt(x, z, 2) > 0.5 || land.slopeAt(x, z) > 0.95 || Math.hypot(x, z) < 4.6;
-    const drift = (x: number, z: number, s: number, seed: number) => fbm(x * s, z * s, 2, seed);
-    const dryland = (x: number, z: number) => land.depthAt(x, z) < 0.06;
-    const add = (g: THREE.BufferGeometry, cell: number, reach: number, per: number, lean: number, grow: Layer['grow'], extra: string | THREE.ShaderMaterial = '') => {
-      const area = Math.PI * (reach + cell) ** 2;
-      const cap = Math.ceil((area / (cell * cell)) * per * 1.1);
-      const mesh = new THREE.InstancedMesh(g, typeof extra === 'string' ? this.material(leafTex, reach, extra) : extra, cap);
-      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-      mesh.frustumCulled = false;
-      mesh.count = 0;
-      if (reach < 40) mesh.userData.noShadow = true;
-      this.layers.push({ mesh, cell, reach, per, seed: this.layers.length * 13 + 5, grow, lean, cells: new Map() });
-      this.group.add(mesh);
-    };
-    add(clump(LEAF.fern, 10, 0.42, 1.05, 1.15, 5, 0.46, 0.16), 8, 66, 17, 0.7, (x, z, r) => {
-      if (bare(x, z) || !dryland(x, z)) return 0;
-      const d = smooth(-0.18, 0.12, drift(x, z, 0.05, 301)) * (0.25 + smooth(0.05, 0.35, wood(x, z)));
-      return r < d ? 0.55 + hash2(x * 9, z * 9) * 0.85 : 0;
-    });
-    add(clump(LEAF.grass, 4, 0.85, 0.62, 0.35, 2, 0.24, 0.3), 5, 44, 30, 0.8, (x, z, r) => {
-      if (bare(x, z) || !dryland(x, z)) return 0;
-      const d = 1.05 - smooth(0.12, 0.5, wood(x, z)) * 0.85;
-      return r < d * smooth(-0.4, 0, drift(x, z, 0.09, 303)) ? 0.5 + hash2(x * 7, z * 7) * 0.7 : 0;
-    });
-    add(clump(LEAF.sorrel, 5, 0.42, 0.3, 0.5, 1, 0.85, 0.05), 4, 24, 22, 1, (x, z, r) => {
-      if (bare(x, z) || !dryland(x, z)) return 0;
-      return r < smooth(0.1, 0.5, wood(x, z)) * smooth(-0.2, 0.15, drift(x, z, 0.12, 305)) ? 0.7 + hash2(x * 5, z * 5) * 0.8 : 0;
-    });
-    add(clump(LEAF.bracken, 7, 0.66, 1.25, 0.95, 4, 0.4, 0.2), 9, 60, 7, 0.6, (x, z, r) => {
-      if (bare(x, z) || !dryland(x, z)) return 0;
-      return r < smooth(0.02, 0.2, drift(x, z, 0.03, 307)) * (1 - smooth(0.25, 0.6, wood(x, z))) ? 0.6 + hash2(x * 5, z * 3) * 0.6 : 0;
-    });
-    add(clump(LEAF.flower, 3, 0.6, 0.5, 0.3, 1, 0.2, 0.2), 6, 46, 11, 0.9, (x, z, r) => {
-      if (bare(x, z) || !dryland(x, z)) return 0;
-      return r < smooth(0.1, 0.24, drift(x, z, 0.045, 309)) * (1 - smooth(0.3, 0.7, wood(x, z))) ? 0.7 + hash2(x * 3, z * 5) * 0.6 : 0;
-    });
-    add(clump(LEAF.heather, 5, 0.62, 0.52, 0.3, 1, 0.42, 0.08), 6, 58, 15, 0.9, (x, z, r) => {
-      if (land.coverAt(x, z, 0) > 0.6 || land.coverAt(x, z, 1) > 0.3 || Math.hypot(x, z) < 6 || land.slopeAt(x, z) > 1.2) return 0;
-      const high = smooth(66, 84, land.heightAt(x, z));
-      return r < high * smooth(-0.05, 0.12, drift(x, z, 0.06, 311)) * (1 - smooth(0.4, 0.7, wood(x, z))) ? 0.7 + hash2(x * 3, z * 7) * 0.6 : 0;
-    });
-    add(clump(LEAF.reed, 4, 0.7, 1.5, 0.2, 2, 0.1, 0.22), 6, 74, 18, 0.2, (x, z, r) => {
-      const w = land.depthAt(x, z);
-      return w > -0.45 && w < 0.55 && r < smooth(-0.1, 0.14, drift(x, z, 0.07, 313)) ? 0.6 + hash2(x * 3, z * 9) * 0.6 : 0;
-    });
-    const dome = (x: number, z: number, r: number, h: number) => at(new THREE.SphereGeometry(1, 11, 5, 0, 6.2832, 0, 1.75).scale(r, h, r), x, 0, z);
-    add(merge([dome(0, 0, 0.6, 0.4), dome(0.62, 0.2, 0.42, 0.27), dome(-0.35, 0.55, 0.46, 0.3), dome(-0.3, -0.6, 0.36, 0.2)]), 5, 40, 13, 1, (x, z, r) => {
-      if (land.coverAt(x, z, 0) > 0.3 || land.coverAt(x, z, 1) > 0.2 || land.coverAt(x, z, 2) > 0.42 || land.slopeAt(x, z) > 1.3 || Math.hypot(x, z) < 6 || !dryland(x, z)) return 0;
-      const d = smooth(-0.12, 0.2, drift(x, z, 0.07, 315)) * (0.35 + smooth(0, 0.3, wood(x, z)) * 0.65);
-      return r < d ? 0.35 + hash2(x * 11, z * 7) ** 2 * 1.15 : 0;
-    }, this.cushions(40));
-    const font = place('font');
-    add(clump(LEAF.bloom, 4, 0.7, 0.62, 0.3, 1, 0.3, 0.15), 6, 60, 22, 0.8, (x, z, r) => {
-      const d = Math.hypot(x - font.x, z - font.z);
-      return d > 2.6 && d < 130 && land.slopeAt(x, z) < 0.6 && r < 1.1 - d / 140 ? 0.6 + hash2(x * 3, z * 9) * 0.8 : 0;
-    }, 'p=origin+(p-origin)*smoothstep(0.,1.,uBloomed*1.6-distance(origin.xz,vec2(1190.,10.))/140.);');
-
-    this.rocks = this.boulders();
-    this.logs = this.fallen();
-    this.group.add(this.rocks, this.logs);
+  static async load(land: Land, forest: Forest) {
+    const [sheet, stones, low, branches, bark] = await Promise.all([plants.plantSheet(), Stones.load(land, forest), loadModel('low_rocks'), loadModel('branches'), loadModel('bark_bits')]);
+    return new Undergrowth(land, forest, sheet, stones, low, branches, bark);
   }
 
-  private material(leafTex: THREE.Texture, reach: number, extra: string) {
+  private constructor(private readonly land: Land, private readonly forest: Forest, sheet: THREE.Texture, private readonly stones: Stones, low: Part[], branches: Part[], bark: Part[]) {
+    this.group.add(stones.group);
+    this.remember();
+    const wood = (x: number, z: number) => land.coverAt(x, z, 3);
+    const bare = (x: number, z: number) =>
+      land.coverAt(x, z, 0) > 0.35 || land.coverAt(x, z, 1) > 0.3 || land.coverAt(x, z, 2) > 0.5 || land.slopeAt(x, z) > 0.95 || Math.hypot(x, z) < 4.6 || land.depthAt(x, z) > 0.06;
+    const drift = (x: number, z: number, s: number, seed: number) => fbm(x * s, z * s, 2, seed);
+    const by = (edge: number, reach: number) => Math.exp(-Math.max(0, edge) / reach);
+    const size = (x: number, z: number, from: number, more: number) => from + hash2(x * 9.1, z * 9.7) * more;
+
+    const planted = (shape: (d: Detail, v: number) => THREE.BufferGeometry, details: Detail[], variants = 2, extra = ''): Shapes => (band, uniforms) => ({
+      shapes: Array.from({ length: details[band] === 'near' ? variants : 1 }, (_, v) => shape(details[band], v)),
+      material: this.leaves(sheet, uniforms, extra),
+    });
+    const scanned = (parts: Part[], tint: string, mossy: string): Shapes => (band, uniforms) => ({
+      shapes: parts.map((p) => p.lods[Math.min(band + 1, p.lods.length - 1)]),
+      material: fragmentMaterial(parts[0].maps, { head: BAND_HEAD, vertex: BAND_VERTEX, fragment: BAND_FRAGMENT, uniforms }, tint, mossy),
+    });
+
+    this.add(planted(plants.fern, ['near', 'mid', 'far']), {
+      cell: 8, per: 46, lean: 0.5, ends: [13, 32, 68], shadows: 2,
+      grow: (x, z, r, edge) => {
+        if (edge < 0.05 || bare(x, z)) return 0;
+        const shade = 0.25 + smooth(0.05, 0.35, wood(x, z)) * 0.75;
+        const d = smooth(-0.12, 0.25, drift(x, z, 0.06, 301)) * 0.5 + by(edge, 1.1) * smooth(-0.4, 0.1, drift(x, z, 0.09, 302)) * 1.1;
+        return r < d * shade ? size(x, z, 0.5, 0.75) * (0.8 + by(edge, 2) * 0.3) : 0;
+      },
+      perch: (p, r) => (r < (p.log ? 0.09 : 0.05) ? size(p.x, p.z, 0.28, 0.3) : 0),
+    });
+    this.add(planted(plants.hardFern, ['near', 'far']), {
+      cell: 5, per: 22, lean: 0.8, ends: [10, 30],
+      grow: (x, z, r, edge) => (edge < 0.02 || bare(x, z) ? 0 : r < by(edge, 0.7) * smooth(-0.3, 0.15, drift(x, z, 0.13, 321)) * 0.9 ? size(x, z, 0.45, 0.6) : 0),
+      perch: (p, r) => (r > 0.86 ? size(p.x, p.z, 0.3, 0.35) : 0),
+    });
+    this.add(planted(plants.bracken, ['near', 'mid', 'far']), {
+      cell: 9, per: 30, lean: 0.4, ends: [13, 30, 62], shadows: 2,
+      grow: (x, z, r, edge) => (edge < 0.1 || bare(x, z) ? 0 : r < smooth(0.1, 0.32, drift(x, z, 0.035, 307)) * (1 - smooth(0.25, 0.6, wood(x, z))) * 0.75 ? size(x, z, 0.45, 0.65) : 0),
+    });
+    this.add(planted(plants.grass, ['near', 'mid', 'far'], 3), {
+      cell: 4, per: 92, lean: 0.8, ends: [11, 27, 46],
+      grow: (x, z, r, edge) => {
+        if (edge < 0 || bare(x, z)) return 0;
+        const open = 1 - smooth(0.1, 0.45, wood(x, z));
+        const d = open * 0.95 * smooth(-0.3, 0.06, drift(x, z, 0.11, 303)) + smooth(0.12, 0.34, drift(x, z, 0.16, 304)) * 0.3 + by(edge, 0.35) * 0.35;
+        return r < d ? size(x, z, 0.4, 0.75) * (0.75 + open * 0.4) : 0;
+      },
+    });
+    this.add(planted(plants.sorrel, ['near', 'mid']), {
+      cell: 4, per: 34, lean: 1, sunk: 0.015, ends: [9, 24],
+      grow: (x, z, r, edge) => (edge < 0 || bare(x, z) ? 0 : r < smooth(0.08, 0.4, wood(x, z)) * (smooth(0.02, 0.25, drift(x, z, 0.14, 305)) * 0.8 + by(edge, 0.5) * 0.4) ? size(x, z, 0.7, 0.7) : 0),
+      perch: (p, r) => (p.log && r > 0.3 && r < 0.42 ? size(p.x, p.z, 0.4, 0.4) : 0),
+    });
+    this.add(planted(plants.celandine, ['near', 'mid']), {
+      cell: 6, per: 60, lean: 1, sunk: 0.015, ends: [9, 30],
+      grow: (x, z, r, edge) => (edge < 0 || bare(x, z) ? 0 : r < smooth(0.16, 0.34, drift(x, z, 0.06, 309)) * (1 - smooth(0.3, 0.7, wood(x, z))) * 0.35 ? size(x, z, 0.7, 0.7) : 0),
+    });
+    this.add(planted(plants.nettle, ['near', 'mid']), {
+      cell: 8, per: 30, lean: 0.2, ends: [14, 40],
+      grow: (x, z, r, edge) => (edge < 0.05 || bare(x, z) ? 0 : r < smooth(0.27, 0.42, drift(x, z, 0.05, 325)) * 0.7 ? size(x, z, 0.6, 0.5) : 0),
+    });
+    this.add(planted(plants.heather, ['near', 'mid', 'far']), {
+      cell: 6, per: 46, lean: 0.9, sunk: 0.05, ends: [13, 30, 60],
+      grow: (x, z, r, edge) => {
+        if (edge < 0 || land.coverAt(x, z, 0) > 0.6 || land.coverAt(x, z, 1) > 0.3 || land.coverAt(x, z, 2) > 0.62 || Math.hypot(x, z) < 6 || land.slopeAt(x, z) > 1.2) return 0;
+        const high = smooth(66, 84, land.heightAt(x, z));
+        return r < high * (smooth(0.02, 0.22, drift(x, z, 0.09, 311)) * 0.9 + by(edge, 0.6) * 0.3) * (1 - smooth(0.4, 0.7, wood(x, z))) ? size(x, z, 0.65, 0.7) : 0;
+      },
+    });
+    this.add(planted(plants.reed, ['near', 'mid', 'far']), {
+      cell: 6, per: 30, lean: 0.1, ends: [16, 38, 76],
+      grow: (x, z, r) => {
+        const w = land.depthAt(x, z);
+        return w > -0.45 && w < 0.55 && r < smooth(0, 0.22, drift(x, z, 0.09, 313)) ? size(x, z, 0.55, 0.55) : 0;
+      },
+    });
+    const font = place('font');
+    this.add(planted(plants.blossom, ['near', 'mid'], 2, 'p=origin+(p-origin)*smoothstep(0.,1.,uBloomed*1.6-distance(origin.xz,vec2(1190.,10.))/140.);'), {
+      cell: 6, per: 30, lean: 0.8, ends: [18, 60],
+      grow: (x, z, r) => {
+        const d = Math.hypot(x - font.x, z - font.z);
+        return d > 2.6 && d < 130 && land.slopeAt(x, z) < 0.6 && r < 1.1 - d / 140 ? size(x, z, 0.8, 0.8) : 0;
+      },
+    });
+
+    const mossy = (x: number, z: number, r: number, edge: number) => {
+      if (land.coverAt(x, z, 0) > 0.3 || land.coverAt(x, z, 1) > 0.2 || land.coverAt(x, z, 2) > 0.42 || land.slopeAt(x, z) > 1.3 || Math.hypot(x, z) < 6 || land.depthAt(x, z) > 0.03) return 0;
+      const d = smooth(0.05, 0.35, drift(x, z, 0.09, 315)) * (0.2 + smooth(0, 0.3, wood(x, z)) * 0.5) + by(edge, 0.5) * 0.55;
+      return r < d ? 0.45 + hash2(x * 11, z * 7) ** 2 * 1.05 : 0;
+    };
+    const mound = (fine: number) => merge(plants.MOUNDS.map(([x, z, r, h]) => at(new THREE.SphereGeometry(1, 7 * fine, 3 * fine, 0, 6.2832, 0, 1.7).scale(r, h, r), x, 0, z)));
+    const cushion = { seed: 900, cell: 5, per: 20, lean: 1, sunk: 0.05, grow: mossy };
+    this.add((band, uniforms) => ({ shapes: [mound(band ? 1 : 2)], material: this.cushions(uniforms) }), { ...cushion, ends: [14, 42] });
+    this.add(planted(plants.pelt, ['near'], 1), { ...cushion, ends: [9] });
+    this.add(planted(plants.sprigs, ['near']), { cell: 4, per: 0, lean: 1, ends: [9], grow: () => 0, perch: (p, r) => (r < 0.8 ? size(p.x, p.z, 0.7, 0.6) : 0) });
+    this.add(scanned(low, 'vec3(.5,.55,.6)', '-.05'), {
+      cell: 6, per: 26, lean: 0.9, sunk: 0.03, ends: [12, 40],
+      grow: (x, z, r, edge) => {
+        if (Math.hypot(x, z) < 8 || land.coverAt(x, z, 0) > 0.5) return 0;
+        const d = land.depthAt(x, z);
+        const bank = land.riverDistance(x, z) < 11 && d < 0.5 ? 0.35 : 0;
+        return r < bank + smooth(0.12, 0.3, drift(x, z, 0.12, 331)) * 0.2 + by(edge, 0.8) * 0.12 ? 0.05 + hash2(x * 5, z * 3) ** 3 * 0.24 : 0;
+      },
+    });
+    const littered = (x: number, z: number) => (bare(x, z) ? 0 : smooth(0.05, 0.4, wood(x, z)));
+    this.add(scanned(branches, 'vec3(.5,.47,.45)', '-.16'), {
+      cell: 7, per: 16, lean: 1, sunk: 0, ends: [11, 34],
+      grow: (x, z, r, edge) => (edge < 0.1 ? 0 : r < littered(x, z) * (0.12 + by(edge, 1.8) * 0.35) ? size(x, z, 0.8, 1.2) : 0),
+    });
+    this.add(scanned(bark, 'vec3(.55,.5,.46)', '-.1'), {
+      cell: 5, per: 18, lean: 1, sunk: 0.01, ends: [16],
+      grow: (x, z, r, edge) => (edge < 0 ? 0 : r < littered(x, z) * (0.06 + by(edge, 0.7) * 0.5) ? size(x, z, 0.35, 0.7) : 0),
+    });
+  }
+
+  private add(make: Shapes, o: Sowing) {
+    const reach = o.ends[o.ends.length - 1];
+    const seed = o.seed ?? this.layers.length * 13 + 5;
+    const bands = o.ends.map((to, i): Band => {
+      const from = i ? o.ends[i - 1] : 0;
+      const last = i === o.ends.length - 1;
+      const { shapes, material } = make(i, {
+        uBand: { value: new THREE.Vector4(i ? from * (1 - BLEND) : -2, i ? from : -1, to * (last ? 0.78 : 1 - BLEND), to) },
+        uLast: { value: last ? 1 : 0 },
+      });
+      const cap = Math.min(16000, Math.ceil(((Math.PI * (to + o.cell) ** 2) / (o.cell * o.cell)) * o.per / shapes.length) + 400);
+      const meshes = shapes.map((g) => {
+        const mesh = new THREE.InstancedMesh(g, material, cap);
+        mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+        mesh.frustumCulled = false;
+        mesh.count = 0;
+        if (i >= (o.shadows ?? 0)) mesh.userData.noShadow = true;
+        this.group.add(mesh);
+        return mesh;
+      });
+      return { meshes, from: i ? from * (1 - BLEND) : 0, to };
+    });
+    this.layers.push({ bands, cell: o.cell, reach, per: o.per, seed, grow: o.grow, perch: o.perch, lean: o.lean, sunk: o.sunk ?? 0.03, cells: new Map() });
+  }
+
+  private leaves(sheet: THREE.Texture, uniforms: Record<string, THREE.IUniform>, extra: string) {
     const m = litMaterial({
-      uniforms: { uLeaf: { value: leafTex } },
-      head: LEAF_GLSL,
+      uniforms: { uSheet: { value: sheet }, ...uniforms },
+      head: `uniform sampler2D uSheet; ${BAND_HEAD}`,
       side: THREE.DoubleSide,
       cutout: true,
       vertex: /* glsl */ `
-        float d=distance(origin.xz,uEye.xz), k=smoothstep(${reach.toFixed(1)},${(reach * 0.74).toFixed(1)},d);
-        p=origin+(p-origin)*k; ${extra}
-        vMisc=vec4(floor(color.r*16.+.5),uv.y,origin.xz);
-        n=normalize(mix(n,vec3(0.,1.,0.),.72));
+        ${BAND_VERTEX} ${extra}
+        float tall=p.y-origin.y; vColor=vec3(color.r,color.g,luck);
         p=sway(p,color.b);
         // Plants lean aside for a passing bunny.
-        vec3 away=p-uEye; float near=smoothstep(1.1,.2,length(away.xz))*uv.y; p.xz+=normalize(away.xz+.001)*near*.28;`,
+        vec3 away=p-uEye; p.xz+=normalize(away.xz+.001)*smoothstep(1.1,.2,length(away.xz))*clamp(tall,0.,1.)*.4;`,
       fragment: /* glsl */ `
-        vec4 t=leaf(vUv,vMisc.x); alpha=t.a;
-        float hue=hash12(vMisc.zw);
-        albedo=t.rgb*t.rgb*mix(vec3(.62,.74,.68),vec3(.95,.92,.76),hue)*mix(.85,1.25,texture(uNoise,p.xz*.021).g);
-        thin=.75; open=mix(.32,1.,vMisc.y); gloss=uWet*.2; n=vN;`,
+        ${BAND_FRAGMENT}
+        vec4 t=texture(uSheet,vUv); vec2 px=fwidth(vUv)*2048.;
+        // Seen small, thin leaves average away to nothing unless they are fattened.
+        alpha=t.a*(1.+.22*clamp(log2(max(max(px.x,px.y),1.)),0.,4.));
+        float where=texture(uNoise,p.xz*.021).g, warm=clamp(vColor.z*.45+where*.9-.2,0.,1.);
+        albedo=t.rgb*mix(vec3(.6,.78,.78),vec3(1.12,1.,.7),warm)*mix(.95,1.55,vColor.x)*mix(.45,1.,vColor.y);
+        thin=.8*vColor.y; open=vColor.y; rough=mix(.8,.62,uWet);
+        // Light comes through a leaf, so both its faces are lit as the upper one.
+        n=normalize(vN); n=normalize(n*(n.y<0.?-1.:1.)+vec3(0.,.6,0.));
+        // Ribs and leaflets catch the light where the scan is bright.
+        vec3 wide=dFdx(p), high=dFdy(p); float lum=dot(t.rgb,vec3(.4,.6,.1));
+        n=normalize(n-(normalize(wide+1e-5)*dFdx(lum)+normalize(high+1e-5)*dFdy(lum))*smoothstep(7.,2.,distance(uEye,p))*5.);`,
     });
-    m.vertexColors = true;
-    (m.userData.shadow as THREE.ShaderMaterial).vertexColors = true;
+    for (const one of [m, m.userData.shadow as THREE.ShaderMaterial]) one.vertexColors = true;
     return m;
   }
 
-  /** Real cushions, since painted ones go flat as soon as the eye comes near. */
-  private cushions(reach: number) {
+  private cushions(uniforms: Record<string, THREE.IUniform>) {
     return litMaterial({
-      vertex: `float d=distance(origin.xz,uEye.xz); vMisc=vec4(position.y*2.2,0.,origin.xz);
-        p+=n*(mossLump(p.xz*2.3+origin.xz)-.5)*.13*length(M[0].xyz); p.y-=smoothstep(${(reach * 0.7).toFixed(1)},${reach.toFixed(1)},d)*.8;`,
+      uniforms,
+      head: BAND_HEAD,
+      vertex: `vec3 s2=vec3(dot(M[0].xyz,M[0].xyz),dot(M[1].xyz,M[1].xyz),dot(M[2].xyz,M[2].xyz)); float up=position.y;
+        p+=n*(mossLump(p.xz*2.3+origin.xz)-.5)*.13*sqrt(s2.x)*smoothstep(.0,.1,up); ${BAND_VERTEX} vColor=vec3(up*5.,luck,0.);`,
       fragment: `
+        ${BAND_FRAGMENT}
+        // The foot frays into the ground instead of ending in a line.
+        if(dot_>smoothstep(-.015,.045,p.y-landHeight(p.xz)+(mossLump(p.xz*9.)-.5)*.05)) discard;
         vec2 on=p.xz+p.y*vec2(.8,-.6);
-        float lump=mossLump(on*2.1), lx=mossLump((on+vec2(.05,0.))*2.1), lz=mossLump((on+vec2(0.,.05))*2.1);
-        vec4 q=texture(uNoise,on*1.9), s=mix(texture(uNoise,on.yx*4.3),texture(uNoise,on*9.7),.5*smoothstep(9.,2.,distance(uEye,p)));
-        albedo=mossOf(lump*.7+vMisc.x*.35,q.b*.55+s.g*.45,texture(uNoise,vMisc.zw*.031).g)*mix(.55,1.25,s.b);
-        n=normalize(n-vec3(lx-lump,0.,lz-lump)*2.6+(vec3(s.g,s.r,s.b)-.5)*.7);
-        thin=.45; open=mix(.25,1.,clamp(vMisc.x,0.,1.)); gloss=uWet*.05;`,
+        float lump=mossLump(on*3.1), lx=mossLump((on+vec2(.04,0.))*3.1), lz=mossLump((on+vec2(0.,.04))*3.1);
+        Scan m=scan3(S_CARPET,p*1.05,n); vec4 big=texture(uNoise,p.xz*.09);
+        albedo=m.albedo*mix(vec3(.62,.82,.72),vec3(1.2,1.02,.6),smoothstep(.3,.75,big.g*.7+vColor.y*.3))*mix(.55,1.15,lump);
+        n=normalize(m.n-vec3(lx-lump,0.,lz-lump)*2.2);
+        thin=.4; rough=mix(.9,.64,uWet); open=m.open*1.15*mix(.35,1.,clamp(vColor.x,0.,1.));`,
     });
   }
 
-  private boulders() {
-    const smoothed = boulder();
-    const mesh = new THREE.InstancedMesh(smoothed, litMaterial({ fragment: ROCK_FRAGMENT }), 600);
-    mesh.frustumCulled = false;
-    return mesh;
+  /** Files away everything solid, and every place on it where something could grow, by where it is. */
+  private remember() {
+    const put = <T,>(map: Map<string, T[]>, x: number, z: number, one: T) => {
+      const key = `${Math.floor(x / 8)},${Math.floor(z / 8)}`;
+      const got = map.get(key);
+      if (got) got.push(one);
+      else map.set(key, [one]);
+    };
+    for (const r of this.forest.rocks) put(this.solid, r.x, r.z, { x: r.x, z: r.z, r: r.r });
+    for (const l of this.forest.logs) for (let d = -l.half; d <= l.half; d += l.r) {
+      const [x, z] = [l.x + Math.cos(l.yaw) * d, l.z - Math.sin(l.yaw) * d];
+      put(this.solid, x, z, { x, z, r: l.r });
+    }
+    for (const p of this.stones.perches) put(this.perches, p.x, p.z, p);
   }
 
-  private fallen() {
-    const trunk = loft([{ y: -1, rx: 0.86 }, { y: -0.985, rx: 1 }, { y: -0.3, rx: 1 }, { y: 0.4, rx: 0.92 }, { y: 0.985, rx: 0.8 }, { y: 1, rx: 0.68 }], 14, {
-      smooth: 3, uv: [3, 1.6], shape: (a, k) => 1 + Math.sin(a * 3 + k * 9) * 0.05 + Math.sin(a * 7) * 0.03,
-    });
-    const caps = [-1, 1].map((s) => at(new THREE.CircleGeometry(s < 0 ? 0.87 : 0.69, 14), 0, s, 0, (-s * Math.PI) / 2, 0, 0));
-    const g = merge([trunk, ...caps]);
-    g.rotateZ(-Math.PI / 2);
-    const m = litMaterial({ fragment: BARK_FRAGMENT.replace('n.y*.55', 'n.y*1.05') });
-    m.vertexColors = true;
-    const mesh = new THREE.InstancedMesh(g, m, 260);
-    mesh.frustumCulled = false;
-    return mesh;
+  private edge(x: number, z: number) {
+    let best = 6;
+    this.forest.near(x, z, 4, (t) => { best = Math.min(best, Math.hypot(t.x - x, t.z - z) - TREE_SIZE[t.kind].trunk * t.scale * 1.25); });
+    const [i, j] = [Math.floor(x / 8), Math.floor(z / 8)];
+    for (let b = j - 1; b <= j + 1; b++) for (let a = i - 1; a <= i + 1; a++)
+      for (const s of this.solid.get(`${a},${b}`) ?? []) best = Math.min(best, Math.hypot(s.x - x, s.z - z) - s.r);
+    return best;
   }
 
   update(eye: THREE.Vector3) {
-    if (this.last.distanceToSquared(eye) < 6) return;
+    if (this.last.distanceToSquared(eye) < 2) return;
     this.last.copy(eye);
+    this.stones.update(eye);
     for (const l of this.layers) this.fill(l, eye);
-    const m = new THREE.Matrix4();
-    let n = 0;
-    for (const r of this.forest.rocks) {
-      if (n >= 600 || Math.hypot(r.x - eye.x, r.z - eye.z) > 230) continue;
-      m.makeRotationY(r.yaw).scale(new THREE.Vector3(r.r, r.r * r.squash, r.r * 0.9)).setPosition(r.x, r.y, r.z);
-      this.rocks.setMatrixAt(n++, m);
-    }
-    this.rocks.count = n;
-    this.rocks.instanceMatrix.needsUpdate = true;
-    n = 0;
-    for (const l of this.forest.logs) {
-      if (n >= 260 || Math.hypot(l.x - eye.x, l.z - eye.z) > 170) continue;
-      m.makeRotationFromEuler(new THREE.Euler(0, l.yaw, l.tilt, 'YZX')).scale(new THREE.Vector3(l.half, l.r, l.r)).setPosition(l.x, l.y, l.z);
-      this.logs.setMatrixAt(n++, m);
-    }
-    this.logs.count = n;
-    this.logs.instanceMatrix.needsUpdate = true;
   }
 
   private fill(l: Layer, eye: THREE.Vector3) {
-    const out = l.mesh.instanceMatrix.array as Float32Array;
+    // The eye moves this far before the next filling.
+    const slack = 1.5;
+    const counts = l.bands.map((b) => b.meshes.map(() => 0));
     // From high up nothing this small can be seen.
-    const high = eye.y - this.land.heightAt(eye.x, eye.z);
-    let n = 0;
-    if (high < l.reach) {
+    if (eye.y - this.land.heightAt(eye.x, eye.z) < l.reach) {
       const ci = Math.floor(eye.x / l.cell);
       const cj = Math.floor(eye.z / l.cell);
       const span = Math.ceil(l.reach / l.cell);
-      for (let j = cj - span; j <= cj + span; j++)
-        for (let i = ci - span; i <= ci + span; i++) {
-          if (Math.hypot((i + 0.5) * l.cell - eye.x, (j + 0.5) * l.cell - eye.z) > l.reach + l.cell * 0.7) continue;
-          const key = `${i},${j}`;
-          let got = l.cells.get(key);
-          if (!got) l.cells.set(key, (got = this.sow(l, i, j)));
-          const take = Math.min(Math.ceil((got.length / 16) * this.density) * 16, out.length - n);
-          out.set(take < got.length ? got.subarray(0, take) : got, n);
-          n += take;
+      for (let j = cj - span; j <= cj + span; j++) for (let i = ci - span; i <= ci + span; i++) {
+        if (Math.hypot((i + 0.5) * l.cell - eye.x, (j + 0.5) * l.cell - eye.z) > l.reach + l.cell * 0.7) continue;
+        const key = `${i},${j}`;
+        let got = l.cells.get(key);
+        if (!got) l.cells.set(key, (got = this.sow(l, i, j)));
+        const take = Math.ceil((got.length / 16) * this.density);
+        for (let k = 0; k < take; k++) {
+          const d = Math.hypot(got[k * 16 + 12] - eye.x, got[k * 16 + 14] - eye.z);
+          l.bands.forEach((b, q) => {
+            if (d < b.from - slack || d > b.to + slack) return;
+            const v = k % b.meshes.length;
+            const mesh = b.meshes[v];
+            if (counts[q][v] < mesh.instanceMatrix.count) (mesh.instanceMatrix.array as Float32Array).set(got.subarray(k * 16, k * 16 + 16), counts[q][v]++ * 16);
+          });
         }
-      if (l.cells.size > 1400) l.cells.clear();
+      }
+      if (l.cells.size > 1800) l.cells.clear();
     }
-    l.mesh.count = n / 16;
-    l.mesh.instanceMatrix.clearUpdateRanges();
-    l.mesh.instanceMatrix.addUpdateRange(0, n);
-    l.mesh.instanceMatrix.needsUpdate = true;
+    l.bands.forEach((b, q) => b.meshes.forEach((mesh, v) => {
+      mesh.count = counts[q][v];
+      mesh.instanceMatrix.clearUpdateRanges();
+      mesh.instanceMatrix.addUpdateRange(0, mesh.count * 16);
+      mesh.instanceMatrix.needsUpdate = true;
+    }));
   }
 
   private sow(l: Layer, i: number, j: number): Float32Array {
@@ -216,17 +337,30 @@ export class Undergrowth {
     const tilt = new THREE.Quaternion();
     const up = new THREE.Vector3(0, 1, 0);
     const n = new THREE.Vector3();
+    const plant = (x: number, y: number, z: number, size: number, turn: number) => {
+      q.setFromAxisAngle(up, turn * 6.283).premultiply(tilt);
+      m.compose(new THREE.Vector3(x, y, z), q, new THREE.Vector3(size, size, size));
+      out.push(...m.elements);
+    };
     for (let k = 0; k < l.per; k++) {
       const x = (i + hash2(i * 31 + k, j, l.seed)) * l.cell;
       const z = (j + hash2(i, j * 31 + k, l.seed + 1)) * l.cell;
-      const size = l.grow(x, z, hash2(i * 17 + k, j * 13, l.seed + 2));
+      const size = l.grow(x, z, hash2(i * 17 + k, j * 13, l.seed + 2), this.edge(x, z));
       if (!size) continue;
       const e = 0.6;
       n.set(this.land.heightAt(x - e, z) - this.land.heightAt(x + e, z), 2 * e, this.land.heightAt(x, z - e) - this.land.heightAt(x, z + e)).normalize();
       tilt.setFromUnitVectors(up, n.lerp(up, 1 - l.lean).normalize());
-      q.setFromAxisAngle(up, hash2(i + k * 7, j - k, l.seed + 3) * 6.283).premultiply(tilt);
-      m.compose(new THREE.Vector3(x, this.land.heightAt(x, z) - 0.03, z), q, new THREE.Vector3(size, size, size));
-      out.push(...m.elements);
+      plant(x, this.land.heightAt(x, z) - l.sunk * size, z, size, hash2(i + k * 7, j - k, l.seed + 3));
+    }
+    if (l.perch) {
+      const from = (c: number) => Math.floor((c * l.cell) / 8);
+      for (let b = from(j); b <= from(j + 1); b++) for (let a = from(i); a <= from(i + 1); a++) for (const p of this.perches.get(`${a},${b}`) ?? []) {
+        if (Math.floor(p.x / l.cell) !== i || Math.floor(p.z / l.cell) !== j) continue;
+        const size = l.perch(p, hash2(Math.round(p.x * 50), Math.round(p.z * 50), l.seed + 4));
+        if (!size) continue;
+        tilt.setFromUnitVectors(up, n.copy(p.n).lerp(up, 1 - l.lean).normalize());
+        plant(p.x, p.y - l.sunk * size, p.z, size, hash2(Math.round(p.x * 50), Math.round(p.z * 50), 9));
+      }
     }
     return new Float32Array(out);
   }
