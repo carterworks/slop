@@ -430,7 +430,7 @@ async function main() {
   };
   Object.assign(window, { wizard });
 
-  await tower.ready;
+  await Promise.all([tower.ready, places.ready]);
   // Drawing once from the title compiles every shader while the button still says to wait.
   draw(STEP);
   await nextFrame();
