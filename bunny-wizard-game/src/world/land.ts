@@ -16,21 +16,23 @@ interface Near {
 }
 
 function nearLine(line: readonly Pt[], x: number, z: number): Near {
-  const best = { d: Infinity, y: 0, t: 0 };
+  // Asked hundreds of thousands of times while the valley is made, so it keeps to plain sums.
+  let [least, at, along] = [Infinity, 1, 0];
   for (let i = 1; i < line.length; i++) {
-    const [ax, az, ay] = line[i - 1];
-    const [bx, bz, by] = line[i];
-    const dx = bx - ax;
-    const dz = bz - az;
-    const k = clamp01(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz));
-    const d = Math.hypot(x - ax - dx * k, z - az - dz * k);
-    if (d < best.d) {
-      best.d = d;
-      best.y = ay + (by - ay) * k;
-      best.t = (i - 1 + k) / (line.length - 1);
-    }
+    const a = line[i - 1];
+    const b = line[i];
+    const dx = b[0] - a[0];
+    const dz = b[1] - a[1];
+    const px = x - a[0];
+    const pz = z - a[1];
+    const k = clamp01((px * dx + pz * dz) / (dx * dx + dz * dz));
+    const qx = px - dx * k;
+    const qz = pz - dz * k;
+    const d = qx * qx + qz * qz;
+    if (d < least) { least = d; at = i; along = k; }
   }
-  return best;
+  const [from, to] = [line[at - 1][2], line[at][2]];
+  return { d: Math.sqrt(least), y: from + (to - from) * along, t: (at - 1 + along) / (line.length - 1) };
 }
 
 const inBox = (line: readonly Pt[], pad: number) => {

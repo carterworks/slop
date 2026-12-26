@@ -80,7 +80,7 @@ async function main() {
   const sheet = leafSheet();
   const terrain = new Terrain(land);
   const trees = new Trees(forest, sheet, pipe.renderer);
-  const under = await Undergrowth.load(land, forest);
+  const under = await Undergrowth.load(land, forest, gpu ? { thick: 1.6, far: 1.35 } : undefined);
   const tower = new Tower();
   tower.build(game.built);
   const places = new Places(game);

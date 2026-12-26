@@ -85,12 +85,13 @@ export class Undergrowth {
   /** Share of plants drawn: lower on slow machines. */
   density = 1;
 
-  static async load(land: Land, forest: Forest) {
+  /** `lush`: how many times as thick, and how much further out, where the GPU leaves out what is not in view. */
+  static async load(land: Land, forest: Forest, lush = { thick: 1, far: 1 }) {
     const [sheet, stones, low, branches, bark] = await Promise.all([plants.plantSheet(), Stones.load(land, forest), loadModel('low_rocks'), loadModel('branches'), loadModel('bark_bits')]);
-    return new Undergrowth(land, forest, sheet, stones, low, branches, bark);
+    return new Undergrowth(land, forest, lush, sheet, stones, low, branches, bark);
   }
 
-  private constructor(private readonly land: Land, private readonly forest: Forest, sheet: THREE.Texture, private readonly stones: Stones, low: Part[], branches: Part[], bark: Part[]) {
+  private constructor(private readonly land: Land, private readonly forest: Forest, private readonly lush: { thick: number; far: number }, sheet: THREE.Texture, private readonly stones: Stones, low: Part[], branches: Part[], bark: Part[]) {
     this.group.add(stones.group);
     this.remember();
     const wood = (x: number, z: number) => land.coverAt(x, z, 3);
@@ -204,7 +205,9 @@ export class Undergrowth {
     });
   }
 
-  private add(make: Shapes, o: Sowing) {
+  private add(make: Shapes, plain: Sowing) {
+    const { thick, far } = this.lush;
+    const o = { ...plain, per: Math.round(plain.per * thick), ends: plain.ends.map((e, i, all) => (i && i === all.length - 1 ? e * far : e)) };
     const reach = o.ends[o.ends.length - 1];
     const seed = o.seed ?? this.layers.length * 13 + 5;
     const bands = o.ends.map((to, i): Band => {
@@ -214,7 +217,7 @@ export class Undergrowth {
         uBand: { value: new THREE.Vector4(i ? from * (1 - BLEND) : -2, i ? from : -1, to * (last ? 0.78 : 1 - BLEND), to) },
         uLast: { value: last ? 1 : 0 },
       });
-      const cap = Math.min(16000, Math.ceil(((Math.PI * (to + o.cell) ** 2) / (o.cell * o.cell)) * o.per / shapes.length) + 400);
+      const cap = Math.min(40000, Math.ceil(((Math.PI * (to + o.cell) ** 2) / (o.cell * o.cell)) * o.per / shapes.length) + 400);
       const meshes = shapes.map((g) => {
         const mesh = new THREE.InstancedMesh(g, material, cap);
         mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -298,13 +301,14 @@ export class Undergrowth {
     for (const p of this.stones.perches) put(this.perches, p.x, p.z, p);
   }
 
-  private edge(x: number, z: number) {
-    let best = 6;
-    this.forest.near(x, z, 4, (t) => { best = Math.min(best, Math.hypot(t.x - x, t.z - z) - TREE_SIZE[t.kind].trunk * t.scale * 1.25); });
-    const [i, j] = [Math.floor(x / 8), Math.floor(z / 8)];
-    for (let b = j - 1; b <= j + 1; b++) for (let a = i - 1; a <= i + 1; a++)
-      for (const s of this.solid.get(`${a},${b}`) ?? []) best = Math.min(best, Math.hypot(s.x - x, s.z - z) - s.r);
-    return best;
+  /** Every trunk, stone and log that something in a cell might grow beside: x, z and radius, one after another. */
+  private beside(x: number, z: number, cell: number) {
+    const out: number[] = [];
+    const reach = cell / 2 + 6;
+    this.forest.near(x, z, reach, (t) => { if (Math.abs(t.x - x) < reach + 3 && Math.abs(t.z - z) < reach + 3) out.push(t.x, t.z, TREE_SIZE[t.kind].trunk * t.scale * 1.25); });
+    for (let b = Math.floor((z - reach) / 8); b <= Math.floor((z + reach) / 8); b++) for (let a = Math.floor((x - reach) / 8); a <= Math.floor((x + reach) / 8); a++)
+      for (const s of this.solid.get(`${a},${b}`) ?? []) out.push(s.x, s.z, s.r);
+    return out;
   }
 
   update(eye: THREE.Vector3) {
@@ -339,21 +343,29 @@ export class Undergrowth {
       const cj = Math.floor(eye.z / l.cell);
       const span = Math.ceil(l.reach / l.cell);
       for (let j = cj - span; j <= cj + span; j++) for (let i = ci - span; i <= ci + span; i++) {
-        if (Math.hypot((i + 0.5) * l.cell - eye.x, (j + 0.5) * l.cell - eye.z) > l.reach + l.cell * 0.7) continue;
+        const away = Math.hypot((i + 0.5) * l.cell - eye.x, (j + 0.5) * l.cell - eye.z);
+        const half = l.cell * 0.71;
+        if (away > l.reach + half) continue;
         const key = `${i},${j}`;
         let got = l.cells.get(key);
         if (!got) l.cells.set(key, (got = this.sow(l, i, j)));
         const take = Math.ceil((got.length / 16) * this.density);
-        for (let k = 0; k < take; k++) {
-          const d = Math.hypot(got[k * 16 + 12] - eye.x, got[k * 16 + 14] - eye.z);
-          for (let q = 0; q < l.bands.length; q++) {
-            const b = l.bands[q];
-            if (d < b.from - SLACK || d > b.to + SLACK || k % b.every) continue;
-            const v = k % b.meshes.length;
-            const { instanceMatrix } = b.meshes[v];
+        for (let q = 0; q < l.bands.length; q++) {
+          const { from, to, every, meshes } = l.bands[q];
+          if (away + half < from - SLACK || away - half > to + SLACK) continue;
+          // A cell that lies wholly inside a band needs none of its plants measured.
+          const whole = away - half >= from - SLACK && away + half <= to + SLACK;
+          for (let k = 0; k < take; k += every) {
+            if (!whole) {
+              const d = Math.hypot(got[k * 16 + 12] - eye.x, got[k * 16 + 14] - eye.z);
+              if (d < from - SLACK || d > to + SLACK) continue;
+            }
+            const v = k % meshes.length;
+            const { instanceMatrix } = meshes[v];
             if (counts[q][v] >= instanceMatrix.count) continue;
-            const to = counts[q][v]++ * 16;
-            for (let e = 0; e < 16; e++) instanceMatrix.array[to + e] = got[k * 16 + e];
+            const at = counts[q][v]++ * 16;
+            const { array } = instanceMatrix;
+            for (let e = 0; e < 16; e++) array[at + e] = got[k * 16 + e];
           }
         }
       }
@@ -382,11 +394,17 @@ export class Undergrowth {
       m.compose(new THREE.Vector3(x, y, z), q, new THREE.Vector3(size, size, size));
       out.push(...m.elements);
     };
+    const near = this.beside((i + 0.5) * l.cell, (j + 0.5) * l.cell, l.cell);
+    const edge = (x: number, z: number) => {
+      let best = 6;
+      for (let q = 0; q < near.length; q += 3) best = Math.min(best, Math.sqrt((near[q] - x) ** 2 + (near[q + 1] - z) ** 2) - near[q + 2]);
+      return best;
+    };
     for (let k = 0; k < l.per; k++) {
       const x = (i + hash2(i * 31 + k, j, l.seed)) * l.cell;
       const z = (j + hash2(i, j * 31 + k, l.seed + 1)) * l.cell;
       if (l.tall && (this.finds.get(`${Math.floor(x / 8)},${Math.floor(z / 8)}`) ?? []).some((s) => Math.hypot(s.x - x, s.z - z) < 4 + hash2(k, i, 11))) continue;
-      const size = l.grow(x, z, hash2(i * 17 + k, j * 13, l.seed + 2), this.edge(x, z));
+      const size = l.grow(x, z, hash2(i * 17 + k, j * 13, l.seed + 2), edge(x, z));
       if (!size) continue;
       const e = 0.6;
       n.set(this.land.heightAt(x - e, z) - this.land.heightAt(x + e, z), 2 * e, this.land.heightAt(x, z - e) - this.land.heightAt(x, z + e)).normalize();
