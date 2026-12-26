@@ -156,13 +156,13 @@ const CELLS = [
   (m) => {
     const { r, j, stem, wander, on } = m;
     // Caught all along the twig, which is the bottom edge, and hanging in thin tails of every length.
-    for (let i = 0; i < 150; i++) {
+    for (let i = 0; i < 85; i++) {
       const x = ((i * 0.618) % 1) - 0.5;
-      const len = 1.9 * (0.1 + 0.9 * r() ** 2) * Math.max(0.06, 1 - Math.abs(x) * 2) ** 0.8;
+      const len = 1.9 * (0.05 + 0.95 * r() ** 2.2) * Math.max(0.06, 1 - Math.abs(x) * 2) ** 0.8;
       const shade = j(0.5, 1);
       const tail = wander(V(x * 0.9, 0, j(-0.05, 0.05)), j(-0.12, 0.12), len, 12, 0, 0.1);
       stem(tail, 0.0034, 0.0012, HAIR, shade, r());
-      for (let q = 0; q < len * 34; q++) {
+      for (let q = 0; q < len * 24; q++) {
         const o = on(tail, r());
         const side = r() < 0.5 ? -1 : 1;
         stem(wander(o.at, o.a + side * j(0.3, 1), j(0.03, 0.13), 4, -side * 0.7, 0.2), 0.0018, 0.0009, HAIR, shade * j(0.8, 1.1), r());

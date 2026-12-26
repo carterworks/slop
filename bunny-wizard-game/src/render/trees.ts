@@ -64,7 +64,10 @@ const barkBody = /* glsl */ `
   float steps=clamp(-log2(max(squeeze,.03)),0.,4.), whole=floor(steps), between=smoothstep(.25,.75,steps-whole);
   vec2 dx=dFdx(q), dy=dFdy(q), sa=vec2(exp2(-whole),1.), sb=vec2(exp2(-whole-1.),1.);
   if(between>.5){ vec2 swap=sa; sa=sb; sb=swap; }
-  Scan b=scanGrad(kind,q*sa,dx*sa,dy*sa);
+  // Its knots would stand in rows round the trunk, so patches of it are read from elsewhere on the tile.
+  float patchy=smoothstep(.44,.56,texture(uNoise,q*vec2(.25,.21)+.3).g); vec2 off=vec2(.43,.61);
+  Scan b=scanGrad(kind,(q+(patchy>.5?off:vec2(0.)))*sa,dx*sa,dy*sa);
+  if(patchy>.02&&patchy<.98) b=scanMix(b,scanGrad(kind,(q+(patchy>.5?vec2(0.):off))*sa,dx*sa,dy*sa),patchy>.5?1.-patchy:patchy);
   if(between>.02&&between<.98) b=scanMix(b,scanGrad(kind,q*sb,dx*sb,dy*sb),between<.5?between:1.-between);
   vec3 round=vN; ${settle('round')}
   float big=texture(uNoise,p.xz*.05+p.y*.03).r, mid=texture(uNoise,p.xz*.31+p.y*vec2(.17,.23)).g;
@@ -74,12 +77,13 @@ const barkBody = /* glsl */ `
   b.n.xy*=1.7; n=bumped(normalize(b.n),round,p,q); ${settle('n')}
   open=mix(.5,1.,b.open)*mix(.55,1.,smoothstep(.12,.7,b.height))*mix(.5,1.,smoothstep(0.,1.3,h));
   float wet=clamp(uWet+smoothstep(.56,.74,run)*.8,0.,1.);
-  rough=b.rough; soak(albedo,rough,wet*.9,.75);
-  float mossy=clamp(low*.5+(big-.5)*1.3+(mid-.5)*1.1+round.y*.55-round.z*.24-round.x*.1-.03,0.,1.)*(1.-${SNOWY});
+  rough=b.rough; soak(albedo,rough,wet*.9,.75); rough=max(rough,.45);
+  float mossy=clamp(low*.64+(big-.5)*1.3+(mid-.5)*1.1+round.y*.55-round.z*.24-round.x*.1-.03,0.,1.)*(1.-${SNOWY});
   mossy=clamp(mossy*1.35+(b.height-.5)*.55*(1.-mossy),0.,1.);
   Scan m=scan3(S_MOSS,p*1.7,round);
   float sprig=clamp(dot(m.albedo,vec3(1.6,2.4,.6))*.9+(m.height-.5)*.5,0.,1.), lump=clamp(m.height*.7+mid*.4,0.,1.);
-  vec4 hair=texture(uNoise,q*5.), down=texture(uNoise,q*19.); float nigh=smoothstep(26.,5.,far);
+  // Whole numbers turn the noise off the grain of the trunk and still let it meet itself behind.
+  vec4 hair=texture(uNoise,vec2(3.*q.x+2.3*q.y,2.9*q.y-2.*q.x)), down=texture(uNoise,vec2(11.*q.x+7.*q.y,13.*q.y-9.*q.x)); float nigh=smoothstep(26.,5.,far);
   sprig=clamp(sprig+(hair.b-.5)*.45+(down.g-.5)*.8*nigh,0.,1.); lump=clamp(lump+(hair.g-.5)*.6,0.,1.);
   float moss=smoothstep(.3,.62,mossy+(m.height-.5)*.4+(sprig-.5)*.15);
   albedo=mix(albedo,mossOf(lump*.85,sprig,big*.7)*mix(.3,1.,sprig)*mix(.45,1.,mid)*vec3(.72,.82,.85),moss);

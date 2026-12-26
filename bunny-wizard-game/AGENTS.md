@@ -9,6 +9,8 @@
   of the list, because the order is the layer number.
 - In a fragment, `scan`, `scanWide`, `scan3` and `scanOver` read the surfaces (`src/render/surfaces.ts`). `loadModel` and
   `scannedMaterial` in `src/render/scans.ts` are for models. Set `rough` and `metal`, not `gloss`, in new materials.
+- Every tree wears boughs from one sheet, `public/scans/boughs*.webp`, which `node tools/boughs.mjs` lays out from scanned
+  twigs and leaves. `src/render/treeModels.ts` grows the shapes, three details each; far trees are pictures taken at start.
 - `node tools/views.mjs <folder> [view ...]` takes the same pictures each time and times a frame at each.
 - Judge rendering changes by looking at pictures, not by reasoning about shaders.
 - Every kind of trial has a test that solves it with a wand. A new kind or rune needs one too.
