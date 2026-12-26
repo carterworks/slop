@@ -15,7 +15,8 @@
     "wall": "rustic_stone_wall",
     "planks": "wood_planks_grey",
     "wood": "rough_wood",
-    "metal": "rusty_metal_02"
+    "metal": "rusty_metal_02",
+    "cloth": "rough_linen"
   },
   "models": {
     "mossy_rocks": { "from": "rock_moss_set_01", "size": 1024, "lods": [0.35, 0.09, 0.02] }

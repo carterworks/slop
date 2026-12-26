@@ -264,6 +264,9 @@ async function main() {
     bunny.root.visible = k > 0.13;
   };
 
+  /** Somewhere else to look from, for whoever is judging the pictures. */
+  let spy: { from: [number, number, number]; at: [number, number, number]; fov: number } | null = null;
+
   const titleView = () => {
     const a = 0.62 + Math.sin(time * 0.045) * 0.16;
     cam.position.set(Math.sin(a) * 12.5, FLOOR + 1.75 + Math.sin(time * 0.1) * 0.12, Math.cos(a) * 12.5);
@@ -283,6 +286,13 @@ async function main() {
 
     if (playing) place3(dt);
     else titleView();
+    if (spy) {
+      cam.position.set(...spy.from);
+      cam.lookAt(...spy.at);
+      cam.fov = spy.fov;
+      cam.updateProjectionMatrix();
+      bunny.root.visible = true;
+    }
     cam.updateMatrixWorld();
     frustum.setFromProjectionMatrix(viewProj.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
 
@@ -295,11 +305,14 @@ async function main() {
       bunny.root.position.set(4.9, land.heightAt(4.9, 6.1), 6.1);
       bunny.update(dt, { mode: 'walk', grounded: true, velocity: velocity.set(0, 0, 0), yaw: Math.PI + 0.62, path: 0, bank: 0, speed: 0 });
     }
-    hands.update(dt, cam, { visible: playing && third < 0.3, speed: Math.hypot(game.vel.x, game.vel.z), grounded: game.grounded, yaw: game.yaw, pitch: game.pitch });
+    hands.update(dt, cam, { visible: playing && third < 0.3 && !spy, speed: Math.hypot(game.vel.x, game.vel.z), grounded: game.grounded, yaw: game.yaw, pitch: game.pitch });
     const rune = sum(game.wand?.slots ?? [])[0];
     const charged = (game.wand?.charge ?? 0) >= 1;
     const c = rune ? RUNE_COLOR[rune] : ([0.45, 0.5, 0.6] as const);
     crystal.lerp(new THREE.Color(c[0], c[1], c[2]), ease(6, dt));
+    const strung = (game.wand?.slots ?? []).flatMap((r) => (r ? [RUNE_COLOR[r]] : []));
+    hands.string(strung);
+    bunny.string(strung);
     for (const m of [hands.crystal, bunny.crystal]) {
       const mat = m.material as THREE.ShaderMaterial;
       mat.uniforms.uTint.value.copy(crystal);
@@ -402,6 +415,8 @@ async function main() {
     look: (yaw: number, pitch: number) => { game.yaw = yaw; game.pitch = pitch; },
     face: (x: number, z: number, pitch = 0) => wizard.look(Math.atan2(-(x - game.pos.x), -(z - game.pos.z)), pitch),
     put(x: number, z: number, y = land.heightAt(x, z)) { game.pos = { x, y, z }; game.vel = { x: 0, y: 0, z: 0 }; game.mode = 'walk'; game.grounded = true; third = 0; },
+    /** Looks from one point at another, showing the bunny, until called with nothing. */
+    spy: (from?: [number, number, number], at: [number, number, number] = [0, 0, 0], fov = 30) => { spy = from ? { from, at, fov } : null; },
     /** Makes the wand in his paw this spell. */
     wand: (...slots: (Rune | null)[]) => { Object.assign(game.wand!, { slots, charge: 9 }); },
     /** Takes hold, turns the arrow by hand and lets go: 0 is away, a quarter turn is up, a half turn is back at him. */
