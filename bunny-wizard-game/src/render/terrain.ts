@@ -122,7 +122,12 @@ const TERRAIN_FRAGMENT = /* glsl */ `
   col*=mix(1.,.38+grit*1.25,near*(1.-s*.8)*(1.-cov.g*.7));
   col=mix(col,mix(vec3(.11,.16,.04),vec3(.12,.08,.045),step(.62,d1.r)),sprig*near*.55*(1.-cliff)*(1.-s)*(1.-cov.g));
   n=normalize(n+(vec3(d1.g,0.,d1.b)+vec3(d2.b,0.,d2.g)-vec3(1.,0.,1.))*.55*near*(1.-s*.8));
+  Scan floor_=scanOver(scanWide(S_SOIL,p.xz*.5),scanWide(S_MOSS,p.xz*.45),mossy);
+  floor_=scanOver(floor_,scanWide(S_PEBBLES,p.xz*.55),trodden*(1.-cliff));
+  if(cliff>0.) { Scan face=scan3(S_CLIFF,p*.22,n); floor_=scanOn(floor_,n); floor_=scanMix(floor_,face,cliff); } else floor_=scanOn(floor_,n);
+  float real=(1.-s)*(1.-cov.g);
+  col=mix(col,floor_.albedo,real*.85); n=normalize(mix(n,floor_.n,real)); rough=mix(.8,floor_.rough,real);
   float wet=max(uWet,smoothstep(.2,.7,cov.b)*.55)*(1.-cov.g);
-  albedo=col*mix(1.,.62,wet*(1.-s)); gloss=wet*mix(.26,.08,mossy)*(1.-s)+s*.2+wet*trodden*pebble*.25+wet*cliff*.3;
-  thin=mossy*.4*(1.-s); open=mix(1.,.72+fine*.4,close)*mix(1.,.45+lump*.75,mossy*close);
+  albedo=col; soak(albedo,rough,wet*(1.-s),mix(.35,.9,mossy)); gloss=wet*mix(.26,.08,mossy)*(1.-s)+s*.2+wet*trodden*pebble*.25+wet*cliff*.3;
+  thin=mossy*.4*(1.-s); open=mix(1.,floor_.open,real)*mix(1.,.72+fine*.4,close)*mix(1.,.45+lump*.75,mossy*close);
 `;

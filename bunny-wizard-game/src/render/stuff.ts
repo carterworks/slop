@@ -46,14 +46,14 @@ const STONE = (moss: number, side = 'normalize(L)') => `
   n=normalize(n+(vec3(b.g,b.r,b.b)-.5)*.6); thin=mossy*.35; open=mix(.55,1.,b.g); gloss=uWet*mix(.26,.07,mossy);`;
 
 const WOODEN = `
-  bool metal=vUv.x>.5&&vUv.x<1.5, shine=vUv.x>1.5;
+  bool iron=vUv.x>.5&&vUv.x<1.5, shine=vUv.x>1.5;
   float along=abs(n.y)>.5?L.x:L.y; vec2 g=abs(n.x)>.5?L.zy:abs(n.y)>.5?L.zx:L.xy;
   vec4 a=texture(uNoise,g.yx*vec2(.16,1.7)), b=texture(uNoise,g*1.1);
   float gap=smoothstep(.035,.012,abs(fract(g.y*4.2+.5)-.5)/4.2);
   albedo=mix(vec3(.06,.047,.036),vec3(.24,.185,.135),a.g*.65+a.b*.35)*mix(.75,1.15,b.r)*mix(1.,.2,gap);
   albedo=mix(albedo,mossOf(1.-b.a,b.b,b.g),smoothstep(.62,.8,b.r*.8+n.y*.25)*.8);
   gloss=uWet*.16; n=normalize(n+(vec3(a.g,b.r,a.b)-.5)*.35);
-  if(metal){ albedo=mix(vec3(.03,.033,.037),vec3(.13,.075,.045),smoothstep(.5,.75,b.g)); gloss=.35; }
+  if(iron){ albedo=mix(vec3(.03,.033,.037),vec3(.13,.075,.045),smoothstep(.5,.75,b.g)); gloss=.35; }
   if(shine){ albedo=vec3(.4,.24,.06); glow=vec3(1.,.6,.16)*(.35+lit*2.); }
   float touched=1.-step(2.95,dot(tint,vec3(1.)));
   albedo=mix(albedo,tint*.6,touched*.7); if(!shine) glow=tint*lit*.6*touched;`;

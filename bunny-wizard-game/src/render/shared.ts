@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { ORIGIN_X, ORIGIN_Z, SIZE, SPAN, type Land } from '../world/land';
 import { hash2 } from '../core/math';
 import { MOSS_GLSL } from './moss';
+import { SCAN_GLSL, SCAN_NAMES } from './surfaces';
 
 export const MAX_LIGHTS = 10;
 export const MAX_CLEARINGS = 3;
@@ -20,6 +21,9 @@ export const U = {
   uHorizon: u(new THREE.Color()),
   uFogCol: u(new THREE.Color()),
   uNoise: u<THREE.Texture | null>(null),
+  /** The scanned surfaces, a layer each: colour and height, then normal, roughness and openness. */
+  uScanA: u<THREE.DataArrayTexture | null>(null),
+  uScanB: u<THREE.DataArrayTexture | null>(null),
   uCover: u<THREE.Texture | null>(null),
   uLandNormal: u<THREE.Texture | null>(null),
   uHeight: u<THREE.Texture | null>(null),
@@ -72,7 +76,8 @@ vec3 sway(vec3 p,float bend){
   float s=sin(uTime*1.7+p.x*.35+p.z*.27)*.5+sin(uTime*2.9+p.x*.8-p.z*.6)*.22;
   p.xz+=uWind*bend*(g*uGust*1.5+s*uGust*.6); p.y-=bend*abs(g)*uGust*.35; return p;
 }
-${MOSS_GLSL}`;
+${MOSS_GLSL}
+${SCAN_NAMES}`;
 
 export const LIGHTING = /* glsl */ `
 float sunSeen(vec3 p){
@@ -87,17 +92,22 @@ float sunSeen(vec3 p){
   }
   return mix(canopy,lit*.125,edge);
 }
-vec3 lamps(vec3 p,vec3 n,float wrap){
-  vec3 c=vec3(0.);
+float ggx(vec3 n,vec3 v,vec3 l,float a){
+  vec3 h=normalize(v+l); float nl=max(0.,dot(n,l)), nv=max(.02,dot(n,v)), nh=max(0.,dot(n,h)), a2=a*a, d=nh*nh*(a2-1.)+1.;
+  float k=a*.5; return a2/(PI*d*d)*nl/(4.*(nl*(1.-k)+k)*(nv*(1.-k)+k));
+}
+vec3 fresnel(vec3 f0,float c){ float q=1.-clamp(c,0.,1.), q2=q*q; return f0+(1.-f0)*q2*q2*q; }
+void lamps(vec3 p,vec3 n,vec3 v,float wrap,float a,inout vec3 soft,inout vec3 hard){
   for(int i=0;i<${MAX_LIGHTS};i++){
     float r=uLightAt[i].w; if(r<=0.) continue;
     vec3 d=uLightAt[i].xyz-p; float l=length(d); if(l>r) continue;
-    float f=1.-l/r; c+=uLightCol[i]*f*f*max(0.,(dot(n,d/max(l,.05))+wrap)/(1.+wrap))/(1.+l*l*.12);
+    d/=max(l,.05); float f=1.-l/r; vec3 c=uLightCol[i]*f*f/(1.+l*l*.12);
+    soft+=c*max(0.,(dot(n,d)+wrap)/(1.+wrap)); hard+=c*ggx(n,v,d,a);
   }
-  return c;
 }
-// thin: sun glows through, as in leaves. open: how much ambient light reaches the surface.
-vec3 lightUp(vec3 albedo,vec3 n,vec3 p,float thin,float open,float gloss){
+vec3 lamps(vec3 p,vec3 n,float wrap){ vec3 a=vec3(0.), b=vec3(0.); lamps(p,n,n,wrap,1.,a,b); return a; }
+// thin: sun glows through, as in leaves. open: how much ambient light reaches the surface. metal: albedo is its shine.
+vec3 lightUp(vec3 albedo,vec3 n,vec3 p,float thin,float open,float rough,float metal){
   vec3 v=normalize(uEye-p);
   float seen=sunSeen(p+n*.12);
   float ndl=dot(n,uSunDir);
@@ -107,12 +117,18 @@ vec3 lightUp(vec3 albedo,vec3 n,vec3 p,float thin,float open,float gloss){
   float under=cov.a*smoothstep(26.,0.,p.y-landHeight(p.xz));
   vec3 bounce=mix(uGroundCol,uSkyCol*.8+uSunCol*.1,cov.r*.8);
   vec3 amb=mix(bounce,uSkyCol,n.y*.5+.5)*open*mix(1.,.62,under);
-  vec3 col=albedo*(uSunCol*seen*(lit+back*1.15*(albedo*.6+.7))+amb+lamps(p,n,.35+thin));
-  vec3 h=normalize(v+uSunDir);
-  float spec=pow(max(0.,dot(n,h)),mix(12.,90.,gloss))*gloss;
-  vec3 r=reflect(-v,n);
-  float graze=pow(clamp(1.-dot(n,v),0.,1.),4.);
-  col+=uSunCol*seen*spec*.8+mix(uHorizon,uZenith,clamp(r.y,0.,1.))*gloss*(.05+.95*graze)*open*smoothstep(-.15,.35,r.y)*mix(1.,.5,under);
+  // Bumps too small for the pixel would sparkle, so they count as roughness instead.
+  vec3 nx=dFdx(n), ny=dFdy(n); float a=max(.03,rough*rough); a=sqrt(min(1.,a*a+min(.18,.25*(dot(nx,nx)+dot(ny,ny)))));
+  vec3 f0=mix(vec3(.04),albedo,metal), body=albedo*(1.-metal);
+  vec3 soft=vec3(0.), hard=vec3(0.); lamps(p,n,v,.35+thin,a,soft,hard);
+  vec3 col=body*(uSunCol*seen*(lit+back*1.15*(albedo*.6+.7))+amb+soft);
+  float nv=max(0.,dot(n,v));
+  col+=(uSunCol*seen*ggx(n,v,uSunDir,a)*PI+hard*PI)*fresnel(f0,dot(v,normalize(v+uSunDir)));
+  vec3 r=reflect(-v,n); r=normalize(mix(r,n,a*a));
+  vec4 c=rough*vec4(-1.,-.0275,-.572,.022)+vec4(1.,.0425,1.04,-.04);
+  vec2 ab=vec2(-1.04,1.04)*(min(c.x*c.x,exp2(-9.28*nv))*c.x+c.y)+c.zw;
+  float hid=clamp(pow(nv+open,exp2(-16.*a-1.))-1.+open,0.,1.)*smoothstep(-.25,.35,r.y);
+  col+=mix(uHorizon,uZenith,clamp(r.y,0.,1.))*(f0*ab.x+ab.y)*hid*mix(1.,.45,under);
   return col;
 }
 `;
@@ -123,7 +139,8 @@ export interface MatOptions {
   head?: string;
   /** Runs with `p` (world position), `n` (world normal), `uv` and `color`; may move `p`. */
   vertex?: string;
-  /** Must set `albedo`; may set `n`, `thin`, `open`, `gloss`, `glow`, `alpha`. */
+  /** Must set `albedo`; may set `n`, `thin`, `open`, `rough`, `metal`, `glow`, `alpha`.
+   * `gloss`, 0 to 1, is the older way to say `rough`, and counts only while `rough` is left alone. */
   fragment: string;
   side?: THREE.Side;
   cutout?: boolean;
@@ -158,13 +175,15 @@ export function litMaterial(o: MatOptions): THREE.ShaderMaterial {
     }`;
   const body = /* glsl */ `
       vec3 p=vP; vec3 n=normalize(vN); if(!gl_FrontFacing) n=-n;
-      vec3 albedo=vec3(.5); float thin=0.,open=1.,gloss=0.,alpha=1.; vec3 glow=vec3(0.);
-      ${o.fragment}`;
+      vec3 albedo=vec3(.5); float thin=0.,open=1.,gloss=0.,alpha=1.,rough=-1.,metal=0.; vec3 glow=vec3(0.);
+      ${o.fragment}
+      if(rough<0.) rough=mix(.95,.22,sqrt(clamp(gloss,0.,1.)));`;
   const make = (main: string, extra: THREE.ShaderMaterialParameters) =>
     new THREE.ShaderMaterial({
       uniforms, vertexShader, vertexColors: false, side: o.side ?? THREE.FrontSide,
       fragmentShader: /* glsl */ `
         ${COMMON}
+        ${SCAN_GLSL}
         in vec3 vP; in vec3 vN; in vec2 vUv; in vec3 vColor; in vec4 vMisc;
         ${o.head ?? ''}
         ${main}`,
@@ -176,7 +195,7 @@ export function litMaterial(o: MatOptions): THREE.ShaderMaterial {
     ${LIGHTING}
     void main(){ ${body}
       ${o.cutout ? 'alpha=clamp((alpha-.5)/max(fwidth(alpha),.0001)+.5,0.,1.); if(alpha<.02) discard;' : ''}
-      outColor=vec4(lightUp(albedo,normalize(n),p,thin,open,gloss)+glow,alpha);
+      outColor=vec4(lightUp(albedo,normalize(n),p,thin,open,clamp(rough,.04,1.),metal)+glow,alpha);
     }`,
     { alphaToCoverage: o.cutout ?? false, transparent: o.transparent ?? false },
   );

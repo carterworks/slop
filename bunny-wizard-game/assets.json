@@ -1,0 +1,23 @@
+{
+  "surfaces": {
+    "moss": "aerial_grass_rock",
+    "turf": "sparse_grass",
+    "litter": "forest_leaves_03",
+    "soil": "mud_forest",
+    "pebbles": "ganges_river_pebbles",
+    "grit": "river_small_rocks",
+    "rock": "mossy_rock",
+    "cliff": "lichen_rock",
+    "crag": "dark_rock",
+    "mossrock": "aerial_rocks_02",
+    "bark": "bark_brown_02",
+    "pine": "pine_bark",
+    "wall": "rustic_stone_wall",
+    "planks": "wood_planks_grey",
+    "wood": "rough_wood",
+    "metal": "rusty_metal_02"
+  },
+  "models": {
+    "mossy_rocks": { "from": "rock_moss_set_01", "size": 1024, "lods": [0.35, 0.09, 0.02] }
+  }
+}

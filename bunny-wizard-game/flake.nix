@@ -1,5 +1,5 @@
 {
-  description = "Cozy browser game about a bunny wizard who wants to reach the moon, in Three.js";
+  description = "Cozy browser game about a bunny wizard, in Three.js";
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
 
@@ -18,6 +18,7 @@
           packages = [
             pkgs.nodejs_24
             pkgs.pnpm
+            pkgs.ffmpeg
           ]
           ++ pkgs.lib.optional pkgs.stdenv.isLinux pkgs.chromium;
           # tools/play.mjs drives this browser; elsewhere it looks for an installed Chrome.

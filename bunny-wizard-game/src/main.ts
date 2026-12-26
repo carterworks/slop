@@ -17,6 +17,7 @@ import { Pipeline, QUALITY } from './render/pipeline';
 import { Places } from './render/places';
 import { RUNE_COLOR } from './render/runes';
 import { landTextures, U } from './render/shared';
+import { loadSurfaces } from './render/scans';
 import { setHour } from './render/sky';
 import { Things } from './render/things';
 import { Terrain } from './render/terrain';
@@ -64,6 +65,7 @@ async function main() {
   // ---- The picture ----------------------------------------------------------------------------
   const pipe = new Pipeline(canvas);
   landTextures(land);
+  await loadSurfaces();
   const scene = new THREE.Scene();
   const cam = new THREE.PerspectiveCamera(68, 1, 0.07, 3400);
   const sheet = leafSheet();

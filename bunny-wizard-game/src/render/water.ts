@@ -66,8 +66,8 @@ const WATER = /* glsl */ `
   vec4 a=texture(uNoise,(p.xz-dir*ph*4.)*.21+flow), b=texture(uNoise,(p.xz-dir*ph2*4.)*.21+.37-flow);
   vec4 rip=mix(a,b,abs(ph*2.-1.));
   vec4 fine=texture(uNoise,p.xz*.83+vec2(t*.03,-t*.021)-dir*t*.05);
-  float rough=mix(.09,.2,1.-still)*mix(1.,.35,smoothstep(8.,60.,distance(uEye,p)))+fall;
-  n=normalize(vec3((rip.g-.5)*rough+(fine.b-.5)*rough*.55,1.,(rip.b-.5)*rough+(fine.g-.5)*rough*.55));
+  float chop=mix(.09,.2,1.-still)*mix(1.,.35,smoothstep(8.,60.,distance(uEye,p)))+fall;
+  n=normalize(vec3((rip.g-.5)*chop+(fine.b-.5)*chop*.55,1.,(rip.b-.5)*chop+(fine.g-.5)*chop*.55));
   float rings=0.;
   if(uWet>.7){ vec2 q=p.xz*1.6; vec2 c=floor(q); float h=hash12(c), k=fract(t*.9+h); float r=length(fract(q)-.5-(vec2(hash12(c+7.),hash12(c+3.))-.5)*.5); rings=smoothstep(.05,.0,abs(r-k*.4))*(1.-k); n.xz+=rings*.5; n=normalize(n); }
   vec3 v=normalize(uEye-p), r=reflect(-v,n); r.y=abs(r.y);

@@ -4,6 +4,12 @@
 - All shaders share the uniforms in `src/render/shared.ts`. Build lit things with `litMaterial()`, which also
   makes the shadow-map version. Fog is a raymarched pass over everything, so materials never fog themselves.
 - The world is generated from fixed seeds. Never use `Math.random` in `world/` or `game/`.
+- Surfaces and natural models are CC0 scans from Poly Haven, named in `assets.json`. To add one, name it there and
+  run `node tools/assets.mjs`, which packs it into `public/scans`. Commit what it makes. A new surface goes at the end
+  of the list, because the order is the layer number.
+- In a fragment, `scan`, `scanWide`, `scan3` and `scanOver` read the surfaces (`src/render/surfaces.ts`). `loadModel` and
+  `scannedMaterial` in `src/render/scans.ts` are for models. Set `rough` and `metal`, not `gloss`, in new materials.
+- `node tools/views.mjs <folder> [view ...]` takes the same pictures each time and times a frame at each.
 - Judge rendering changes by looking at pictures, not by reasoning about shaders.
 - Every kind of trial has a test that solves it with a wand. A new kind or rune needs one too.
 - `tests/sweep.test.ts` casts every three runes at each material. A new rune joins it by itself.
