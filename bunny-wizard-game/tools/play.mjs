@@ -8,13 +8,13 @@ import { open } from './browser.mjs';
 
 const [code = "await step(1); await shot('start'); log(await wizard('state()'))", out = 'shots'] = process.argv.slice(2);
 mkdirSync(out, { recursive: true });
-const { page, errors, close } = await open({ query: '?agent' });
+const { page, errors, ready, close } = await open({ query: `?agent${process.env.GL ? '&gl' : ''}` });
 const wizard = (expression) => page.evaluate(`wizard.${expression}`);
 const step = (seconds, ...keys) => wizard(`step(${seconds}, ${JSON.stringify(keys)})`);
 const shot = (name) => page.screenshot({ path: `${out}/${name}.png` });
 const log = (x) => console.log(typeof x === 'string' ? x : JSON.stringify(x));
 try {
-  await page.waitForFunction(() => window.wizard && !document.querySelector('.title button').disabled, null, { timeout: 60000 });
+  await ready();
   const AsyncFunction = (async () => {}).constructor;
   await new AsyncFunction('wizard', 'step', 'shot', 'log', 'page', code)(wizard, step, shot, log, page);
 } catch (e) {

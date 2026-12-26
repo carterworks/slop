@@ -1,6 +1,6 @@
 # bunny-wizard-game
 
-A cozy hiking and wandcraft game for the browser, in Three.js, with the bunny from
+A cozy hiking and wandcraft game for the browser, in Three.js and WebGPU, with the bunny from
 [`bunny-stealth-game`](../bunny-stealth-game). (The name is a placeholder.)
 
 Each day he glides off the roof of his tower and walks home through the forest. Out there stand three great

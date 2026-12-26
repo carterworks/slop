@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { Renderer } from './gpu/gpu';
 import { COMMON, MAX_LIGHTS, U, type Uniforms } from './shared';
 
 /** What the air pass knows of the picture behind it, which the pipeline fills in. */
@@ -72,7 +73,7 @@ export const airMaterial = (o: AirOptions) => {
 };
 
 /** Draws `air` over a finished picture, whose depth and fog it reads. */
-export function drawAir(r: THREE.WebGLRenderer, air: THREE.Scene, cam: THREE.PerspectiveCamera, to: THREE.WebGLRenderTarget, depth: THREE.Texture | null, fog: THREE.Texture) {
+export function drawAir(r: Renderer, air: THREE.Scene, cam: THREE.PerspectiveCamera, to: THREE.WebGLRenderTarget, depth: THREE.Texture | null, fog: THREE.Texture) {
   AIR.uBehind.value = depth;
   AIR.uMist.value = fog;
   AIR.uPane.value.set(to.width, to.height);

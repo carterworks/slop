@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { drawAir } from './air';
 import { LATE } from './falling';
+import { Gpu, type Renderer } from './gpu/gpu';
 import { CASCADES, COMMON, MAX_CLEARINGS, MAX_LIGHTS, U } from './shared';
 import { SKY_GLSL, skyUniforms } from './sky';
 import { veil, veilUniforms } from './veil';
@@ -352,7 +353,7 @@ interface Cascade {
 }
 
 export class Pipeline {
-  readonly renderer: THREE.WebGLRenderer;
+  readonly renderer: Renderer;
   readonly final = { uFade: { value: 1 }, uFadeCol: { value: new THREE.Color(0, 0, 0) }, uExposure: { value: 1 } };
   /** Whatever has no surface, drawn over the fog. */
   readonly air = new THREE.Scene();
@@ -393,11 +394,10 @@ export class Pipeline {
   private readonly lastEye = new THREE.Vector3(1e9, 0, 0);
   size = new THREE.Vector2(1, 1);
 
-  constructor(canvas: HTMLCanvasElement) {
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', depth: false, stencil: false });
+  constructor(renderer: Renderer) {
+    this.renderer = renderer;
     this.renderer.autoClear = false;
     this.renderer.info.autoReset = false;
-    this.renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
     this.quad.geometry.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
     this.quad.frustumCulled = false;
     const pass = (fragmentShader: string, uniforms: Record<string, THREE.IUniform>, extra: THREE.ShaderMaterialParameters = {}) =>
@@ -522,6 +522,19 @@ export class Pipeline {
     }
     U.uShadowMat.value.makeScale(1 / CASCADES, 1, 1).setPosition(1 / CASCADES, 0, 0).multiply(U.uShadowMats.value[1]);
     this.casters.forEach((m, i) => { m.material = kept[i]; });
+  }
+
+  /** Draws everything once, seen or not, so that nothing met later has to wait for its shader. */
+  warm(scene: THREE.Scene, cam: THREE.PerspectiveCamera, focus: THREE.Vector3) {
+    const kept: [THREE.Object3D, boolean, boolean][] = [];
+    for (const all of [scene, this.air]) all.traverse((o) => { kept.push([o, o.visible, o.frustumCulled]); o.visible = true; o.frustumCulled = false; });
+    for (const o of kept) if (o[0].userData[WATER]) o[0].visible = o[1];
+    this.frame = 0;
+    // The first frames draw every cascade, and so every shadow's shader too.
+    for (const c of this.cascades) c.across = 0;
+    this.render(scene, cam, focus, 130);
+    for (const [o, visible, culled] of kept) { o.visible = visible; o.frustumCulled = culled; }
+    this.fresh = true;
   }
 
   /** `reach` is the width of ground that gets middling shadows. A smaller piece gets finer ones, and a larger one coarser. */
@@ -649,6 +662,7 @@ export class Pipeline {
     }
     cam.layers.set(LAYER.late);
     r.render(scene, cam);
+    if (r instanceof Gpu) r.present();
     cam.layers.set(LAYER.solid);
     lens[8] = skewX;
     lens[9] = skewY;

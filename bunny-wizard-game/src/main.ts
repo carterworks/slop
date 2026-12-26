@@ -25,6 +25,8 @@ import { Things } from './render/things';
 import { Terrain } from './render/terrain';
 import { Tower } from './render/tower';
 import { Trees } from './render/trees';
+import { Gpu } from './render/gpu/gpu';
+import { Shaders } from './render/gpu/shaders';
 import { Undergrowth } from './render/undergrowth';
 import { water } from './render/water';
 import { Ui, type Settings } from './ui/ui';
@@ -33,7 +35,8 @@ const SAVE = 'bunny-wizard:journey';
 const SETTINGS = 'bunny-wizard:settings';
 const STEP = 1 / 60;
 /** `?agent` hands the clock to whoever is driving: nothing moves until `wizard.step()` is called. */
-const agent = new URLSearchParams(location.search).has('agent');
+const query = new URLSearchParams(location.search);
+const agent = query.has('agent');
 
 const recall = <T>(key: string): T | null => {
   try {
@@ -65,7 +68,11 @@ async function main() {
   sound.volume(settings.music, settings.world);
 
   // ---- The picture ----------------------------------------------------------------------------
-  const pipe = new Pipeline(canvas);
+  const shaders = await Shaders.load();
+  const gpu = query.has('gl') || (shaders.empty && !import.meta.env.DEV) ? null : await Gpu.open(canvas, shaders);
+  const webgl = gpu ? null : new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', depth: false, stencil: false });
+  if (webgl) webgl.outputColorSpace = THREE.LinearSRGBColorSpace;
+  const pipe = new Pipeline(gpu ?? webgl!);
   landTextures(land);
   await Promise.all([loadSurfaces(), loadBoughs()]);
   const scene = new THREE.Scene();
@@ -405,6 +412,10 @@ async function main() {
     game,
     scene,
     air: pipe.air,
+    drawnBy: gpu ? 'webgpu' : 'webgl',
+    shaders: () => [...shaders.used],
+    /** Every state of the tower, for whoever wants all the shaders. */
+    rebuild: (built: number) => { tower.build(built); draw(STEP); pipe.warm(scene, cam, cam.position); },
     creatures,
     sound,
     start: () => { document.querySelector<HTMLButtonElement>('.title button')!.click(); },
@@ -439,21 +450,23 @@ async function main() {
       wands: game.wands.map((w) => ({ slots: w.slots, charge: w.charge, held: game.held.includes(w.id) })), runes: [...game.runes], found: [...game.found], dials: { tempo: game.tempo, temp: game.temp, weigh: game.weigh }, prompt: game.prompt?.do ?? null, busy, playing, grade,
     }),
     /** Draws frames as fast as the GPU can, waiting for each, and reports the milliseconds. */
-    bench(frames = 120) {
-      const gl = pipe.renderer.getContext();
+    async bench(frames = 120) {
+      const gl = webgl?.getContext();
       const px = new Uint8Array(4);
       const times: number[] = [];
       let triangles = 0;
-      for (let i = 0; i < frames; i++) { const t = performance.now(); draw(STEP); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); times.push(performance.now() - t); triangles += pipe.renderer.info.render.triangles / frames; }
+      let asking = 0;
+      for (let i = 0; i < frames; i++) { const t = performance.now(); draw(STEP); asking += (performance.now() - t) / frames; if (gl) gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); else await gpu!.device.queue.onSubmittedWorkDone(); times.push(performance.now() - t); triangles += pipe.renderer.info.render.triangles / frames; }
       times.sort((a, b) => a - b);
-      return { median: times[frames >> 1], p95: times[Math.floor(frames * 0.95)], calls: pipe.renderer.info.render.calls, triangles, size: pipe.size.toArray(), grade };
+      return { median: times[frames >> 1], p95: times[Math.floor(frames * 0.95)], asking, calls: pipe.renderer.info.render.calls, triangles, size: pipe.size.toArray(), grade };
     },
   };
   Object.assign(window, { wizard });
 
   await Promise.all([tower.ready, places.ready]);
-  // Drawing once from the title compiles every shader while the button still says to wait.
+  // Drawing it all once compiles every shader while the button still says to wait.
   draw(STEP);
+  pipe.warm(scene, cam, cam.position);
   await nextFrame();
   ui.ready(!!saved);
   if (agent) return;

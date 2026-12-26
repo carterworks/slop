@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { Renderer } from './gpu/gpu';
 import { TREE_SIZE, type Forest, type Tree } from '../world/forest';
 import { boughs, BOUGH_GLSL } from './boughs';
 import { LEAF_GLSL } from './leaves';
@@ -188,7 +189,7 @@ export class Trees {
   private readonly last = new THREE.Vector3(1e9, 0, 0);
   private readonly m = new THREE.Matrix4();
 
-  constructor(private readonly forest: Forest, leafTex: THREE.Texture, renderer: THREE.WebGLRenderer) {
+  constructor(private readonly forest: Forest, leafTex: THREE.Texture, renderer: Renderer) {
     this.leafMat = leafMaterial(leafTex);
     this.leafMat.vertexColors = true;
     (this.leafMat.userData.shadow as THREE.ShaderMaterial).vertexColors = true;
@@ -253,7 +254,7 @@ const SHOT = [128, 256] as const;
  * Photographs every shape from all round, its colour and its form apart, so that a far tree takes the same light as a
  * near one. Far trees are these pictures, each turned to face the eye.
  */
-function pictures(trees: readonly Tree[], models: Model[][], renderer: THREE.WebGLRenderer): THREE.Mesh {
+function pictures(trees: readonly Tree[], models: Model[][], renderer: Renderer): THREE.Mesh {
   const shapes = models.flatMap((list, kind) => list.map((model, shape) => ({ model, kind, shape })));
   const [w, h] = SHOT;
   const wide = w * TURNS * SLOPES.length;
@@ -275,11 +276,11 @@ function pictures(trees: readonly Tree[], models: Model[][], renderer: THREE.Web
     });
   const [barkFilm, leafFilm] = [film(false), film(true)];
   const develop = new THREE.ShaderMaterial({
-    glslVersion: THREE.GLSL3, depthTest: false, uniforms: { x: { value: big.textures[0] }, y: { value: big.textures[1] } },
+    glslVersion: THREE.GLSL3, depthTest: false, uniforms: { uLook: { value: big.textures[0] }, uForm: { value: big.textures[1] } },
     vertexShader: 'void main(){ gl_Position=vec4(position.xy,0.,1.); }',
-    fragmentShader: /* glsl */ `uniform sampler2D x,y; layout(location=0) out vec4 a; layout(location=1) out vec4 b;
-      void main(){ ivec2 o=(ivec2(gl_FragCoord.xy)%ivec2(${w},${h}))*${FINE}; vec4 p=vec4(0.),q=vec4(0.);
-        for(int j=0;j<${FINE};j++) for(int i=0;i<${FINE};i++){ vec4 s=texelFetch(x,o+ivec2(i,j),0); p+=vec4(s.rgb*s.rgb*s.a,s.a); q+=texelFetch(y,o+ivec2(i,j),0)*s.a; }
+    fragmentShader: /* glsl */ `uniform sampler2D uLook,uForm; layout(location=0) out vec4 a; layout(location=1) out vec4 b;
+      void main(){ ivec2 o=ivec2(mod(floor(gl_FragCoord.xy),vec2(${w}.,${h}.)))*${FINE}; vec4 p=vec4(0.),q=vec4(0.);
+        for(int j=0;j<${FINE};j++) for(int i=0;i<${FINE};i++){ vec4 s=texelFetch(uLook,o+ivec2(i,j),0); p+=vec4(s.rgb*s.rgb*s.a,s.a); q+=texelFetch(uForm,o+ivec2(i,j),0)*s.a; }
         a=vec4(sqrt(p.rgb/max(p.a,.001)),p.a/${FINE * FINE}.); b=q/max(p.a,.001); if(p.a<.5){ a=vec4(.25,.3,.18,0.); b=vec4(.5,.6,.5,.5); } }`,
   });
   const sheet = new THREE.Scene().add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), develop));

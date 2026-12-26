@@ -3,6 +3,14 @@
 - `src/world/` and `src/game/` never import Three.js or touch the page, so tests run the whole game in Node.
 - All shaders share the uniforms in `src/render/shared.ts`. Build lit things with `litMaterial()`, which also
   makes the shadow-map version. Fog is a raymarched pass over everything, so materials never fog themselves.
+- WebGPU draws the game, and WebGL where there is none (`?gl` forces it). Both use the same GLSL and the same `Pipeline`:
+  `src/render/gpu/` stands in for Three's renderer and takes only `ShaderMaterial`s. After any change to a shader run
+  `node tools/shaders.mjs` and commit `public/shaders.json`, or the built game has no WGSL for it. The dev server makes
+  WGSL as it goes.
+- GLSL has to suit both: no `%` on signed vectors (naga cannot convert it), no samplers handed to functions, no
+  one-letter samplers, and no `#ifdef` round a declaration.
+- After `pnpm build`, `node tools/built.mjs` opens the result with and without WebGPU. `GL=1` makes `views.mjs` and
+  `play.mjs` use WebGL.
 - Transparent things are drawn after the fog. `src/render/veil.ts` wraps their shaders by itself to fog them and hide
   them behind solid ones, so give them one `out vec4` and one `main()`.
 - Frames are averaged over time. Dither with `grain()`, and expect anything thinner than a pixel that moves fast to

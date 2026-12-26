@@ -50,10 +50,10 @@ const [out = 'shots', ...names] = process.argv.slice(2);
 const wanted = names.length ? names : Object.keys(VIEWS);
 rmSync(`${out}/sheet.png`, { force: true });
 mkdirSync(out, { recursive: true });
-const { page, errors, close } = await open({ query: '?agent' });
+const { page, errors, ready, close } = await open({ query: `?agent${process.env.GL ? '&gl' : ''}` });
 const wizard = (e) => page.evaluate(`wizard.${e}`);
 const step = (s, ...keys) => wizard(`step(${s}, ${JSON.stringify(keys)})`);
-await page.waitForFunction(() => window.wizard && !document.querySelector('.title button').disabled, null, { timeout: 60000 });
+await ready();
 await wizard('start()');
 await page.addStyleTag({ content: '#ui{display:none}' });
 const look = async ([x, z], to, tilt, hour, y) => {
@@ -107,7 +107,7 @@ for (const name of wanted) {
   }
   await page.screenshot({ path: `${out}/${name}.png` });
   const b = await wizard(`bench(${process.env.FRAMES ?? 120})`);
-  console.log(name.padEnd(9), `${b.median.toFixed(1)} ms, p95 ${b.p95.toFixed(1)}, ${b.calls} calls, ${(b.triangles / 1e6).toFixed(2)}M triangles`);
+  console.log(name.padEnd(9), `${b.median.toFixed(1)} ms (${b.asking.toFixed(1)} of it asking), p95 ${b.p95.toFixed(1)}, ${b.calls} calls, ${(b.triangles / 1e6).toFixed(2)}M triangles`);
 }
 await close();
 const have = wanted.slice();

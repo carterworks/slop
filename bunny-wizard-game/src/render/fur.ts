@@ -78,7 +78,7 @@ export interface FurOptions {
 export const SKIN = {
   vertexHead: /* glsl */ `
     uniform mat4 bindMatrix, bindMatrixInverse; uniform highp sampler2D boneTexture;
-    mat4 boneAt(float i){ int w=textureSize(boneTexture,0).x, j=int(i)*4; ivec2 q=ivec2(j%w,j/w);
+    mat4 boneAt(float i){ int w=textureSize(boneTexture,0).x, j=int(i)*4; ivec2 q=ivec2(j-j/w*w,j/w);
       return mat4(texelFetch(boneTexture,q,0),texelFetch(boneTexture,q+ivec2(1,0),0),texelFetch(boneTexture,q+ivec2(2,0),0),texelFetch(boneTexture,q+ivec2(3,0),0)); }`,
   vertex: /* glsl */ `
     mat4 S=bindMatrixInverse*(boneAt(skinIndex.x)*skinWeight.x+boneAt(skinIndex.y)*skinWeight.y)*bindMatrix;
