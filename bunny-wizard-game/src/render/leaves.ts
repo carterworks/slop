@@ -1,12 +1,13 @@
 import * as THREE from 'three';
 import { rng } from '../core/math';
+import { BOUGH, drawBough } from './boughs';
 import { paint } from './kit';
 
 const S = 1024;
 const T = S / 4;
 
 /** Cells of the leaf sheet, a 4 by 4 grid. Stems start at the bottom middle of a cell and grow up. */
-export const LEAF = { fir: 0, spruce: 1, maple: 2, beard: 3, fern: 4, grass: 5, sorrel: 6, bracken: 7, reed: 8, flower: 9, heather: 10, bloom: 11, bramble: 12, ivy: 13 } as const;
+export const LEAF = { maple: 2, beard: 3, fern: 4, grass: 5, sorrel: 6, bracken: 7, reed: 8, flower: 9, heather: 10, bloom: 11, bramble: 12, ivy: 13 } as const;
 
 export const LEAF_GLSL = /* glsl */ `
 uniform sampler2D uLeaf;
@@ -36,61 +37,8 @@ export function leafSheet(): THREE.Texture {
   const r = rng(77);
   const j = (a: number, b: number) => a + r() * (b - a);
   const cells: Record<number, (c: Ctx) => void> = {
-    [LEAF.fir]: (c) => {
-      const twig = (x: number, y: number, a: number, len: number, depth: number) => {
-        const n = Math.round(len / 2.4);
-        for (let i = 0; i <= n; i++) {
-          const k = i / n;
-          const px = x + Math.sin(a) * len * k;
-          const py = y - Math.cos(a) * len * k;
-          for (const s of [-1, 1]) blade(c, px, py, a + s * j(0.7, 1.15), j(7, 12) * (1 - k * 0.45), 1.5, 0, hsl(j(112, 150), j(18, 32), j(11, 25) + k * 8));
-          if (depth && i % 4 === 2 && k < 0.92) for (const s of [-1, 1]) twig(px, py, a + s * j(0.75, 1.05), len * 0.46 * (1.05 - k), depth - 1);
-        }
-        c.strokeStyle = hsl(28, 26, 17);
-        c.lineWidth = depth ? 3 : 1.4;
-        c.beginPath(); c.moveTo(x, y); c.lineTo(x + Math.sin(a) * len, y - Math.cos(a) * len); c.stroke();
-      };
-      twig(T / 2, T - 2, 0, T * 0.93, 1);
-      for (let i = 0; i < 9; i++) for (const s of [-1, 1]) twig(T / 2, T * (0.94 - i * 0.092), s * j(0.72, 1.02), T * (0.47 - i * 0.038), 0);
-    },
-    [LEAF.spruce]: (c) => {
-      for (let i = 0; i < 26; i++) for (const s of [-1, 1]) {
-        const y = T - 4 - i * 9.2;
-        const len = T * 0.46 * (1 - i / 29) * j(0.8, 1.05);
-        const a = s * j(1.02, 1.3);
-        for (let k = 0; k < 1; k += 0.055) {
-          const px = T / 2 + Math.sin(a) * len * k;
-          const py = y - Math.cos(a) * len * k + k * k * 9;
-          for (const q of [-1, 1]) blade(c, px, py, a + q * 0.75, j(7, 11), 1.4, 0, hsl(j(140, 172), j(14, 25), j(12, 24) + k * 8));
-        }
-      }
-      c.fillStyle = hsl(25, 24, 15); c.fillRect(T / 2 - 1.5, 10, 3, T);
-    },
-    [LEAF.maple]: (c) => {
-      for (let i = 0; i < 260; i++) {
-        const a = j(0, 6.283);
-        const d = Math.sqrt(r()) * T * 0.42;
-        const x = T / 2 + Math.cos(a) * d;
-        const y = T / 2 + Math.sin(a) * d;
-        const size = j(9, 17);
-        const color = hsl(j(82, 122), j(22, 40), j(14, 33));
-        const turn = j(0, 6.28);
-        for (let p = -2; p <= 2; p++) blade(c, x, y, turn + p * 0.62, size * (1 - Math.abs(p) * 0.16), 3.3, 0, color);
-      }
-    },
-    [LEAF.beard]: (c) => {
-      // Caught all along the twig, which is the bottom edge, and hanging in thin tails of every length.
-      for (let i = 0; i < 120; i++) {
-        const x = T * (0.06 + 0.88 * ((i * 0.618) % 1));
-        const len = T * 0.96 * (0.16 + 0.84 * r() ** 1.7) * (1 - Math.abs(x / T - 0.5) * 0.9);
-        const end = x + j(-14, 14);
-        c.strokeStyle = hsl(j(92, 130), j(9, 19), j(28, 54));
-        c.lineWidth = j(0.9, 2.3);
-        c.beginPath(); c.moveTo(x, T);
-        c.bezierCurveTo(x + j(-8, 8), T - len * 0.35, end + j(-9, 9), T - len * 0.7, end, T - len); c.stroke();
-        for (let y = 8; y < len; y += 11) blade(c, x + (end - x) * (y / len) + j(-2, 2), T - y, j(-1.3, 1.3), j(4, 9) * (1 - (y / len) * 0.5), 1.1, 0, hsl(j(90, 128), 14, j(30, 52)));
-      }
-    },
+    [LEAF.maple]: (c) => drawBough(c, BOUGH.leafy, 0.3, 0.8, T),
+    [LEAF.beard]: (c) => drawBough(c, BOUGH.beard, 0, 1, T),
     [LEAF.fern]: (c) => {
       for (let i = 0; i < 25; i++) for (const s of [-1, 1]) {
         const k = i / 25;

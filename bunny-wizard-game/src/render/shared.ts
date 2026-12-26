@@ -111,7 +111,7 @@ float cascadeSeen(int c,vec3 s,float turn){
   return lit/9.;
 }
 float sunSeen(vec3 p){
-  float canopy=1.-textureLod(uCover,landUv(p.xz),1.).a*.8, g=grain();
+  float canopy=1.-textureLod(uCover,landUv(p.xz),1.).a*.8*mix(.45,1.,smoothstep(30.,10.,p.y-landHeight(p.xz))), g=grain();
   for(int c=0;c<${CASCADES};c++){
     vec3 s=(uShadowMats[c]*vec4(p,1.)).xyz; vec2 e=abs(s.xy-.5);
     // The seam between two cascades is dithered across a band.
