@@ -96,6 +96,7 @@ export const scannedMaterial = (maps: Part['maps'], o: Partial<MatOptions> = {})
     fragment: /* glsl */ `
       vec4 look=texture(uMap,vUv); albedo=look.rgb; alpha=look.a;
       ${maps.armMap ? 'vec3 arm=texture(uArm,vUv).rgb; open=arm.r; rough=arm.g;' : 'rough=.8;'}
-      ${maps.normalMap ? 'n=bumped(texture(uNormalMap,vUv).xyz*2.-1.,n,p,vUv);' : ''}
+      // In glTF v runs down the picture while its normals point up it.
+      ${maps.normalMap ? 'n=bumped((texture(uNormalMap,vUv).xyz*2.-1.)*vec3(1.,-1.,1.),n,p,vUv);' : ''}
       ${o.fragment ?? ''}`,
   });

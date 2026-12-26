@@ -15,9 +15,25 @@
     "wall": "rustic_stone_wall",
     "planks": "wood_planks_grey",
     "wood": "rough_wood",
-    "metal": "rusty_metal_02"
+    "metal": "rusty_metal_02",
+    "hewn": "rock_boulder_dry",
+    "cloth": "rough_linen"
   },
   "models": {
-    "mossy_rocks": { "from": "rock_moss_set_01", "size": 1024, "lods": [0.35, 0.09, 0.02] }
+    "mossy_rocks": { "from": "rock_moss_set_01", "size": 1024, "lods": [0.35, 0.09, 0.02] },
+    "door": { "from": "large_castle_door", "size": 1024, "lods": [0.45], "whole": true },
+    "barrel": { "from": "wine_barrel_01", "size": 1024, "lods": [0.4], "whole": true },
+    "bucket": { "from": "wooden_bucket_01", "size": 512, "lods": [0.45], "whole": true },
+    "axe": { "from": "wooden_axe_02", "size": 512, "lods": [0.6], "whole": true },
+    "lantern": { "from": "wooden_lantern_01", "size": 512, "lods": [0.45], "whole": true },
+    "candles": { "from": "brass_candleholders", "size": 512, "lods": [0.2], "whole": true },
+    "goblets": { "from": "brass_goblets", "size": 512, "lods": [0.2], "whole": true },
+    "rocker": { "from": "Rockingchair_01", "size": 512, "lods": [0.4], "whole": true },
+    "chest": { "from": "treasure_chest", "size": 1024, "lods": [0.09], "whole": true },
+    "basket": { "from": "wicker_basket_01", "size": 512, "lods": [0.35], "whole": true },
+    "stool": { "from": "wooden_stool_01", "size": 512, "lods": [0.3], "whole": true },
+    "bookshelf": { "from": "wooden_bookshelf_worn", "size": 1024, "lods": [0.35], "whole": true },
+    "potted": { "from": "potted_plant_01", "size": 512, "lods": [0.12], "whole": true },
+    "pot": { "from": "brass_pot_01", "size": 512, "lods": [0.6], "whole": true }
   }
 }
