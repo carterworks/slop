@@ -81,7 +81,13 @@ export function skin(f: Field, lo: P, hi: P, cell: number): THREE.BufferGeometry
   const eachCell = (visit: (i: number, j: number, k: number) => void) => {
     for (let q = 0; q < near.length; q += 3) for (let c = 0; c < B; c++) for (let b = 0; b < B; b++) for (let a = 0; a < B; a++) visit(near[q] + a, near[q + 1] + b, near[q + 2] + c);
   };
+  const step = [1, nx, nx * ny];
   eachCell((i, j, k) => {
+    // Nearly every cell lies wholly within or without.
+    const first = id(i, j, k);
+    const inside = value[first] < 0;
+    if (value[first + 1] < 0 === inside && value[first + nx] < 0 === inside && value[first + nx + 1] < 0 === inside && value[first + step[2]] < 0 === inside
+      && value[first + step[2] + 1] < 0 === inside && value[first + step[2] + nx] < 0 === inside && value[first + step[2] + nx + 1] < 0 === inside) return;
     let [sx, sy, sz, hits] = [0, 0, 0, 0];
     for (let axis = 0; axis < 3; axis++) for (let s = 0; s < 4; s++) {
       const o = [0, 0, 0];
@@ -110,11 +116,10 @@ export function skin(f: Field, lo: P, hi: P, cell: number): THREE.BufferGeometry
   });
   const index: number[] = [];
   eachCell((i, j, k) => {
-    const here = value[id(i, j, k)] < 0;
+    const first = id(i, j, k);
+    const here = value[first] < 0;
     for (let axis = 0; axis < 3; axis++) {
-      const p = [i, j, k];
-      p[axis]++;
-      if (value[id(p[0], p[1], p[2])] < 0 === here) continue;
+      if (value[first + step[axis]] < 0 === here) continue;
       const q = [[1, 1], [0, 1], [0, 0], [1, 0]].map(([a, b]) => {
         const c = [i, j, k];
         c[(axis + 1) % 3] -= a;

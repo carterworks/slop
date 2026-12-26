@@ -76,7 +76,6 @@ export class Sieve {
       encoder.copyBufferToBuffer(ring.gpu, ask + 128, this.draws, at, 20);
       let k = this.kept.get(mesh);
       if (!k || k.from !== from) {
-        k?.kept.destroy();
         const kept = this.device.createBuffer({ size: from.size, usage: 128 | 32 });
         k = { from, kept, group: this.device.createBindGroup({ layout: this.pipeline.getBindGroupLayout(0), entries: [
           { binding: 0, resource: { buffer: ring.gpu, size: 128 } }, { binding: 1, resource: { buffer: from } },

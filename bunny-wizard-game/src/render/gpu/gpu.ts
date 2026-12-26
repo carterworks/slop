@@ -506,19 +506,34 @@ export class Gpu implements Renderer {
     const key = plain ? whole : a;
     const had = this.buffers.get(key);
     if (had && had.version === whole.version) return had.gpu;
+    const { updateRanges } = whole;
+    // A list of copies has room for many more than are ever out at once, so only what is used is kept here.
+    if (plain && !index && updateRanges.length === 1 && !updateRanges[0].start && (a as THREE.InstancedBufferAttribute).isInstancedBufferAttribute && whole.usage === THREE.DynamicDrawUsage) {
+      const bytes = updateRanges[0].count * 4;
+      let list = had?.gpu;
+      if (!list || list.size < bytes) list = this.device.createBuffer({ size: Math.min(whole.array.byteLength, Math.max(1024, Math.ceil(bytes * 1.4 / 64) * 64)), usage: BUFFER.copyTo | BUFFER.vertex | BUFFER.storage });
+      if (bytes) this.device.queue.writeBuffer(list, 0, whole.array as Float32Array<ArrayBuffer>, 0, bytes / 4);
+      whole.clearUpdateRanges();
+      this.buffers.set(key, { gpu: list, version: whole.version });
+      return list;
+    }
     let data = whole.array as Float32Array<ArrayBuffer>;
     if (!plain) {
       const { count, itemSize } = a;
       if (index) data = Uint32Array.from(whole.array as ArrayLike<number>) as unknown as Float32Array<ArrayBuffer>;
       else {
         data = new Float32Array(count * itemSize);
-        for (let i = 0; i < count; i++) for (let k = 0; k < itemSize; k++) data[i * itemSize + k] = a.getComponent(i, k);
+        const { array } = whole;
+        const mixed = (a as THREE.InterleavedBufferAttribute).isInterleavedBufferAttribute;
+        const [stride, offset] = mixed ? [(whole as THREE.InterleavedBuffer).stride, (a as THREE.InterleavedBufferAttribute).offset] : [itemSize, 0];
+        const signed = array instanceof Int8Array || array instanceof Int16Array;
+        const most = a.normalized ? 2 ** (array.BYTES_PER_ELEMENT * 8 - (signed ? 1 : 0)) - 1 : 1;
+        for (let i = 0; i < count; i++) for (let k = 0; k < itemSize; k++) data[i * itemSize + k] = array[i * stride + offset + k] / most;
       }
     }
     const size = Math.ceil(data.byteLength / 4) * 4;
     const { queue } = this.device;
     let gpu = had?.gpu;
-    const { updateRanges } = whole;
     if (gpu && gpu.size === size && plain && updateRanges.length) {
       for (const r of updateRanges) if (r.count) queue.writeBuffer(gpu, r.start * data.BYTES_PER_ELEMENT, data, r.start, r.count);
     } else {
