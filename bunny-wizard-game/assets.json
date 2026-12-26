@@ -44,6 +44,10 @@
     "stool": { "from": "wooden_stool_01", "size": 512, "lods": [0.3], "whole": true },
     "bookshelf": { "from": "wooden_bookshelf_worn", "size": 1024, "lods": [0.35], "whole": true },
     "potted": { "from": "potted_plant_01", "size": 512, "lods": [0.12], "whole": true },
-    "pot": { "from": "brass_pot_01", "size": 512, "lods": [0.6], "whole": true }
+    "pot": { "from": "brass_pot_01", "size": 512, "lods": [0.6], "whole": true },
+    "boulder_a": { "from": "namaqualand_boulder_04", "size": 1024, "lods": [0.05, 0.012, 0.003] },
+    "boulder_b": { "from": "namaqualand_boulder_06", "size": 1024, "lods": [0.025, 0.006, 0.0015] },
+    "slab": { "from": "namaqualand_boulder_05", "size": 1024, "lods": [0.03, 0.006] },
+    "coffer": { "from": "treasure_chest", "size": 1024, "lods": [0.12, 0.03] }
   }
 }

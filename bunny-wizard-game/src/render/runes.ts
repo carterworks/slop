@@ -1,4 +1,5 @@
-import type { Rune } from '../game/runes';
+import * as THREE from 'three';
+import { RUNES, type Rune } from '../game/runes';
 import type { Rgb } from './kit';
 
 export const RUNE_COLOR: Record<Rune, Rgb> = {
@@ -19,3 +20,31 @@ export const RUNE_PATH: Record<Rune, string> = {
   heavy: 'M12 3v9M8 8.500l4 4 4-4M4 16h16v4H4z',
   light: 'M12 14V4M8 8l4-4 4 4M5 19c2-2.500 4-2.500 7 0s5 2.500 7 0',
 };
+
+/** How far from the nearest stroke each place is, for the eight runes side by side: 0 on it, 1 four of the 24 parts away. */
+export function runeField() {
+  const S = 128;
+  const W = S * RUNES.length;
+  const c = document.createElement('canvas');
+  [c.width, c.height] = [W, S];
+  const x = c.getContext('2d', { willReadFrequently: true })!;
+  x.lineCap = x.lineJoin = 'round';
+  RUNES.forEach((r, i) => { x.setTransform(S / 24, 0, 0, S / 24, i * S, 0); x.lineWidth = 0.35; x.stroke(new Path2D(RUNE_PATH[r])); });
+  const ink = x.getImageData(0, 0, W, S).data;
+  const reach = (S / 24) * 4;
+  const out = new Uint8Array(W * S).fill(255);
+  const R = Math.ceil(reach);
+  for (let j = 0; j < S; j++) for (let i = 0; i < W; i++) {
+    if (ink[(j * W + i) * 4 + 3] < 128) continue;
+    for (let v = Math.max(0, j - R); v <= Math.min(S - 1, j + R); v++) for (let u = Math.max(0, i - R); u <= Math.min(W - 1, i + R); u++) {
+      const d = (Math.hypot(u - i, v - j) / reach) * 255;
+      if (d < out[v * W + u]) out[v * W + u] = d;
+    }
+  }
+  const t = new THREE.DataTexture(out, W, S, THREE.RedFormat);
+  t.magFilter = THREE.LinearFilter;
+  t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.generateMipmaps = true;
+  t.needsUpdate = true;
+  return t;
+}

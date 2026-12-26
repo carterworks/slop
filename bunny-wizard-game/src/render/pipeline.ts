@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { drawAir } from './air';
 import { LATE } from './falling';
 import { CASCADES, COMMON, MAX_CLEARINGS, MAX_LIGHTS, U } from './shared';
 import { SKY_GLSL, skyUniforms } from './sky';
@@ -351,6 +352,8 @@ interface Cascade {
 export class Pipeline {
   readonly renderer: THREE.WebGLRenderer;
   readonly final = { uFade: { value: 1 }, uFadeCol: { value: new THREE.Color(0, 0, 0) }, uExposure: { value: 1 } };
+  /** Whatever has no surface, drawn over the fog. */
+  readonly air = new THREE.Scene();
   private quality: Quality = QUALITY.high;
   private readonly quad = new THREE.Mesh(new THREE.BufferGeometry(), undefined as unknown as THREE.Material);
   private readonly flat = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
@@ -605,6 +608,7 @@ export class Pipeline {
     r.clear(false, true, false);
     r.render(scene, cam);
     for (const o of this.waters) o.visible = true;
+    drawAir(r, this.air, cam, this.lit, depth, now.texture);
 
     const [settled, before] = this.frame % 2 ? this.steady : [this.steady[1], this.steady[0]];
     const t = this.steadyMat.uniforms;

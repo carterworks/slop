@@ -38,9 +38,9 @@ Scan scanWide(int s,vec2 uv){
 /** Turns a flat scan read at p.xz onto ground whose normal is n. */
 Scan scanOn(Scan s,vec3 n){ s.n=normalize(vec3(s.n.x+n.x,n.y*s.n.z,n.z-s.n.y)); return s; }
 /** From three sides at once, for cliffs and boulders. p is in tiles. */
-Scan scan3(int s,vec3 p,vec3 n){
+Scan scan3Grad(int s,vec3 p,vec3 n,vec3 dx,vec3 dy){
   vec3 w=pow(abs(n),vec3(5.)); w/=w.x+w.y+w.z; w=max(vec3(0.),w-.06); w/=w.x+w.y+w.z;
-  vec3 dx=dFdx(p), dy=dFdy(p), g=sign(n);
+  vec3 g=sign(n);
   Scan r=Scan(vec3(0.),0.,vec3(0.),0.,0.);
   if(w.x>0.){ Scan q=scanGrad(s,vec2(-p.z*g.x,p.y),vec2(-dx.z*g.x,dx.y),vec2(-dy.z*g.x,dy.y));
     r.albedo+=q.albedo*w.x; r.height+=q.height*w.x; r.rough+=q.rough*w.x; r.open+=q.open*w.x; r.n+=vec3(q.n.z*n.x,q.n.y+n.y,-q.n.x*g.x+n.z)*w.x; }
@@ -50,6 +50,7 @@ Scan scan3(int s,vec3 p,vec3 n){
     r.albedo+=q.albedo*w.z; r.height+=q.height*w.z; r.rough+=q.rough*w.z; r.open+=q.open*w.z; r.n+=vec3(q.n.x*g.z+n.x,q.n.y+n.y,q.n.z*n.z)*w.z; }
   r.n=normalize(r.n); return r;
 }
+Scan scan3(int s,vec3 p,vec3 n){ return scan3Grad(s,p,n,dFdx(p),dFdy(p)); }
 /** A tangent-space normal put on a surface that has no tangents, from how its uv runs across the screen. */
 vec3 bumped(vec3 t,vec3 n,vec3 p,vec2 uv){
   vec3 dx=dFdx(p), dy=dFdy(p); vec2 ux=dFdx(uv), uy=dFdy(uv);

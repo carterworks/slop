@@ -20,6 +20,7 @@ import { landTextures, U } from './render/shared';
 import { loadBoughs } from './render/boughs';
 import { loadSurfaces } from './render/scans';
 import { setHour } from './render/sky';
+import { loadStuff } from './render/stuff';
 import { Things } from './render/things';
 import { Terrain } from './render/terrain';
 import { Tower } from './render/tower';
@@ -80,9 +81,10 @@ async function main() {
   const bunny = new Bunny();
   const hands = new Hands();
   const effects = new Effects(game, tower);
-  const things = new Things(game);
+  const things = new Things(game, await loadStuff());
   const creatures = new Creatures(game, trees.leafMat, (at) => sound.thump(Math.hypot(at.x - game.pos.x, at.y - game.pos.y, at.z - game.pos.z)));
-  scene.add(terrain.mesh, trees.group, under.group, water(), tower.group, places.group, items.group, bunny.root, hands.group, creatures.group, effects.group, things.group);
+  scene.add(terrain.mesh, trees.group, under.group, water(), tower.group, places.group, items.group, bunny.root, hands.group, creatures.group, things.group, effects.weather);
+  pipe.air.add(things.air, effects.group);
 
   let grade: 'low' | 'medium' | 'high' = settings.quality === 'auto' ? 'high' : settings.quality;
   const resize = () => {
