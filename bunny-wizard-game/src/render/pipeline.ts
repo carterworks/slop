@@ -301,6 +301,8 @@ void main(){
   // Bright light scatters back through the film and comes out red.
   c=(c+b.rgb*vec3(.33,.3,.31)+vec3(1.,.28,.08)*max(0.,luma(b.rgb)-.06)*.05)*uExposure*vOpen;
   vec2 q=vUv-.5; c*=1.-dot(q,q)*.5;
+  // The darkest parts keep some of their shape, as film exposed for the shade would.
+  c*=1.+.75*exp(-luma(c)*16.);
   c=film(c*1.4); c=mix(c,c*c*(3.-2.*c),.16);
   float l=luma(c);
   // Slate-blue shadows and bare, pale lights. Whatever is truly warm keeps all of its warmth, and so stands out.

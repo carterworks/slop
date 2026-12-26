@@ -357,7 +357,7 @@ export class Effects {
     const g = this.game;
     const { land } = g;
     this.linger(dt, eye);
-    if (Math.random() < dt * 5 && eye.distanceTo(this.tower.smokeFrom) < 420) this.motes.add(this.tower.smokeFrom, { x: 0.35, y: 0.95, z: 0.1 }, [0.62, 0.62, 0.64], 0.3, 7, { sort: BILLOW, drag: 0.08, swell: 0.3, thick: 0.34, stir: 0.4 });
+    if (Math.random() < dt * 5 && eye.distanceTo(this.tower.smokeFrom) < 420) this.motes.add(this.tower.smokeFrom, { x: 0.35, y: 0.95, z: 0.1 }, [0.66, 0.6, 0.54], 0.3, 7, { sort: BILLOW, drag: 0.08, swell: 0.3, thick: 0.34, stir: 0.4 });
     if (eye.distanceTo(this.tower.cauldron) < 6 && Math.random() < dt * 9) this.motes.add({ x: this.tower.cauldron.x + (Math.random() - 0.5) * 0.4, y: this.tower.cauldron.y - 0.08, z: this.tower.cauldron.z + (Math.random() - 0.5) * 0.4 }, { x: 0, y: 0.25, z: 0 }, [0.3, 0.9, 0.6], 0.014, 1.5);
 
     const wood = land.coverAt(eye.x, eye.z, 3);

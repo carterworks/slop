@@ -306,10 +306,10 @@ export const oldBark = () => tinted({
   fragment: /* glsl */ `
     vec3 n0=n; ${WEATHER}
     Scan s=scan(S_BARK,vUv); float grey=dot(s.albedo,vec3(.3,.5,.2));
-    albedo=mix(vec3(grey),s.albedo,.55)*vec3(.8,.78,.76)*mix(.55,1.05,big.g)*vColor.r; rough=s.rough; n=bumped(vec3(s.n.xy*1.5,s.n.z),n,p,vUv);
+    albedo=mix(vec3(grey),s.albedo,.55)*vec3(.7,.64,.58)*mix(.55,1.05,big.g)*vColor.r; rough=s.rough; n=bumped(vec3(s.n.xy*1.5,s.n.z),n,p,vUv);
     open=s.open*mix(.25,1.,vColor.b)*smoothstep(-.3,.7,ground+.1);
     ${MOSS_OVER}
-    soak(albedo,rough,uWet*(1.-mossy*.6),.5);`,
+    soak(albedo,rough,uWet*(1.-mossy*.6),.5); rough=max(rough,.7);`,
 });
 
 /** The same stone indoors: limewashed once, long ago, and smoked ever since. `uSoot` is where the fire is. */

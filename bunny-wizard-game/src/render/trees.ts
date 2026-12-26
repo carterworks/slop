@@ -150,7 +150,7 @@ const boughMaterial = () =>
       vec3 t=vec3(feel.xy*2.-1.,0.); t.z=sqrt(max(.12,1.-dot(t.xy,t.xy)));
       n=vN; ${settle('n')} n=bumped(t,n,p,vUv); ${settle('n')}
       albedo=snowOn(look.rgb*treeTint(vMisc.xy,p.xz),p.y,n.y);
-      thin=feel.a*.8; open=vColor.y*mix(.22,1.,feel.b); rough=mix(.8,.62,uWet);`,
+      thin=feel.a*.8; open=sqrt(vColor.y)*mix(.4,1.,feel.b); rough=mix(.8,.62,uWet);`,
   });
 
 /** For things that carry leaves of the older sheet and are not trees. */
@@ -165,7 +165,7 @@ const leafMaterial = (leafTex: THREE.Texture) =>
       vec4 t=leaf(vUv,vMisc.x); alpha=t.a;
       float hue=hash12(vMisc.zw);
       albedo=t.rgb*t.rgb*mix(vec3(.66,.8,.74),vec3(.95,.94,.78),hue)*mix(.9,1.28,texture(uNoise,p.xz*.021).g);
-      n=dot(n,vN)<0.?-n:n; thin=.85; open=vMisc.y*vMisc.y; gloss=uWet*.15;`,
+      n=dot(n,vN)<0.?-n:n; thin=.85; open=vMisc.y; gloss=uWet*.15;`,
   });
 
 const tall = (t: Tree) => t.scale * (0.92 + t.tint * 0.18);
@@ -270,7 +270,7 @@ function pictures(trees: readonly Tree[], models: Model[][], renderer: THREE.Web
       fragmentShader: /* glsl */ `${BOUGH_GLSL} in vec2 vUv; in vec3 vC,vN,vP; layout(location=0) out vec4 a; layout(location=1) out vec4 b;
         void main(){ vec3 n=normalize(vN); ${cut
           ? `vec2 q=boughAt(vUv,floor(vC.r*8.+.5)); vec4 look=texture(uBough,q), feel=texture(uBoughFeel,q); if(cover(look.a,dFdx(q),dFdy(q))<.5) discard;
-             a=vec4(sqrt(look.rgb),1.); b=vec4(n*.5+.5,vC.g*mix(.22,1.,feel.b));`
+             a=vec4(sqrt(look.rgb),1.); b=vec4(n*.5+.5,sqrt(vC.g)*mix(.4,1.,feel.b));`
           : 'a=vec4(sqrt(mix(vec3(.05,.047,.043),vec3(.035,.05,.02),vC.g*.6)),1.); b=vec4(n*.5+.5,.55);'} }`,
     });
   const [barkFilm, leafFilm] = [film(false), film(true)];

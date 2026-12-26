@@ -263,7 +263,7 @@ export class Undergrowth {
         vec2 on=p.xz+p.y*vec2(.8,-.6);
         float lump=mossLump(on*3.1), lx=mossLump((on+vec2(.04,0.))*3.1), lz=mossLump((on+vec2(0.,.04))*3.1);
         Scan m=scanOn(scan(S_CARPET,on*1.05),n); vec4 big=texture(uNoise,p.xz*.09);
-        albedo=m.albedo*mix(vec3(.62,.82,.72),vec3(1.2,1.02,.6),smoothstep(.3,.75,big.g*.7+vColor.y*.3))*mix(.55,1.15,lump);
+        albedo=m.albedo*mix(vec3(.42,.82,.5),vec3(.8,1.05,.5),smoothstep(.3,.75,big.g*.7+vColor.y*.3))*mix(.55,1.15,lump);
         n=normalize(m.n-vec3(lx-lump,0.,lz-lump)*2.2);
         thin=.4; rough=mix(.9,.64,uWet); open=m.open*1.15*mix(.35,1.,clamp(vColor.x,0.,1.));`,
     });

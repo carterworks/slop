@@ -307,11 +307,11 @@ const ARROW = {
 const RING = {
   vertexHead: 'out float vRound;',
   fragmentHead: 'in float vRound;',
-  vertex: `float a=position.x*2.*PI, far=distance(uEye,at), wide=.3+far*.0035, swell=sin(a*3.+uTime*.5)*.02+sin(a*5.-uTime*.7)*.014;
+  vertex: `float a=position.x*2.*PI, far=distance(uEye,at), wide=.3+far*.006, swell=sin(a*3.+uTime*.5)*.02+sin(a*5.-uTime*.7)*.014;
     vRound=position.x; p=(M*vec4(vec2(cos(a),sin(a))*(1.+swell+position.y*wide/S.x),sin(a*2.+uTime*.6)*.03,1.)).xyz;`,
   fragment: `float a=vRound*2.*PI, y=vUv.y, sum=0.;
     for(int i=0;i<3;i++){ float k=float(i), w=(sin(a*(2.+k)+uTime*(.4+k*.17)+k*2.1)*.3+sin(a*(5.-k)-uTime*.6)*.12), d=y-w; float along=texture(uNoise,vec2(vRound*2.+k*.3-uTime*(.02+k*.011),k*.37)).g; sum+=exp(-d*d*(420.-k*90.))*smoothstep(.42,.8,along)*(1.-k*.2)*(.35+.65*smoothstep(-.6,.8,sin(a*(1.+k)+uTime*.31+k*2.4))); }
-    light=mix(vec3(1.,.74,.42),vec3(1.,.95,.86),clamp(sum*.6,0.,1.))*(sum*1.1+max(0.,exp(-y*y*5.)-.007)*.07)*vLook.x;`,
+    light=mix(vec3(1.,.74,.42),vec3(1.,.95,.86),clamp(sum*.6,0.,1.))*(sum*1.9+max(0.,exp(-y*y*5.)-.007)*.2)*vLook.x;`,
 };
 const RING_MOTES = {
   vertexHead: 'in vec3 aSeed;',

@@ -211,8 +211,8 @@ const TERRAIN_FRAGMENT = /* glsl */ `
     Scan q=laid(S_MOSS,p.xz,.83);
     vec3 lush=mix(vec3(.03,.06,.021),vec3(.06,.096,.026),smoothstep(.35,.75,g.mid.r*.45+g.broad.b*.3+g.fine.g*.25));
     tone(q,S_MOSS,lush,.7);
-    q.albedo*=mix(1.,.3+soft*soft*1.75,mix(.55,1.,near));
-    q.open*=mix(1.,.15+soft*1.05,mix(.4,1.,near));
+    q.albedo*=mix(1.,.5+soft*soft*1.4,mix(.55,1.,near));
+    q.open*=mix(1.,.4+soft*.75,mix(.4,1.,near));
     q.n=normalize(vec3(q.n.xy*.45+BACK*pillow.n.xy*1.5+mound.n.xy*.6,q.n.z));
     q.height=mix(q.height,soft,.6);
     mossy=smoothstep(-.16,.16,g.moss-.5+(q.height-stone)*.75*(1.-abs(g.moss*2.-1.)));
@@ -305,6 +305,8 @@ const TERRAIN_FRAGMENT = /* glsl */ `
       vec2 o=fract(q)-.5-(vec2(hash12(c+7.),hash12(c+3.))-.5)*.5; float r=length(o);
       film_.xz+=o/max(r,.02)*smoothstep(.06,0.,abs(r-k*.4))*(1.-k)*.35; }
     albedo=mix(albedo,mix(albedo*.5,vec3(.012,.012,.01),deep),pool);
-    rough=mix(rough,.05,pool); n=normalize(mix(n,film_,pool)); open=mix(open,.8,pool); thin*=1.-pool;
+    rough=mix(rough,.05,pool); n=normalize(mix(n,film_,pool)); 
+    // Low over the lane, a puddle mirrors the banks and the trees rather than the open sky.
+    open=mix(open,mix(.8,.52,smoothstep(.3,.04,normalize(uEye-p).y)),pool); thin*=1.-pool;
   }
 `;

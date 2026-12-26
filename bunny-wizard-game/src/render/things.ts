@@ -114,6 +114,7 @@ export class Things {
   }
 
   private chest(at: V3, open: boolean, turn = 0) {
+    if (Math.hypot(at.x - this.eye.x, at.z - this.eye.z) > 140) return;
     this.put('chest', at.x, at.y, at.z, 1, 1, 1, NONE, 0, turn);
     const lift = open ? -0.42 - Math.sin(this.time * 0.9 + turn) * 0.015 : 0;
     this.put('lid', at.x + Math.sin(turn) * HINGE.z, at.y + HINGE.y, at.z + Math.cos(turn) * HINGE.z, 1, 1, 1, NONE, lift, turn);
@@ -203,11 +204,11 @@ export class Things {
     // Up close the stone is its own light, and the beam would stand in his way.
     const near = clamp((far - 28) / 40, 0, 1);
     if (!near) return;
-    const wide = Math.min(4.5, 0.6 + far * 0.012) * near;
+    const wide = Math.min(6, 0.6 + far * 0.016) * near;
     const { natures } = b.treasure!;
     natures.forEach((n, i) => {
       const off = (i - (natures.length - 1) / 2) * wide * 2.2;
-      this.put('shaft', b.at.x + off, b.at.y + b.h + 42, b.at.z, wide, 86, wide, [...RUNE_COLOR[n], (0.9 + far * 0.02) * near]);
+      this.put('shaft', b.at.x + off, b.at.y + b.h + 42, b.at.z, wide, 86, wide, [...RUNE_COLOR[n], (1.6 + far * 0.04) * near]);
     });
   }
 
@@ -296,7 +297,7 @@ export class Things {
           const to = t.hoops[i + 1] ?? h;
           const from = t.hoops[i - 1] ?? { x: 0, z: 0 };
           const turn = Math.atan2(to.x - from.x, to.z - from.z);
-          const look = [i === t.next ? 1.15 : 0.5];
+          const look = [i === t.next ? 1.5 : 0.8];
           this.put('ring', h.x, h.y, h.z, HOOP_R, HOOP_R, HOOP_R, look, 0, turn);
           this.put('ringMotes', h.x, h.y, h.z, HOOP_R, HOOP_R, HOOP_R, look, 0, turn);
         });
