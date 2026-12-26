@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { ORIGIN_X, ORIGIN_Z, SPAN, CELL, type Land } from '../world/land';
+import { BOG } from '../world/places';
 import { LIE_GLSL, lieOfLand } from './lie';
 import { litMaterial } from './shared';
 
@@ -91,7 +92,7 @@ ${LIE_GLSL}
 /** How p.xz runs from pixel to pixel. A vertex leaves these at nothing, and so reads everything at its sharpest. */
 vec2 PX=vec2(0.), PY=vec2(0.);
 vec4 noise(vec2 xz,float k){ return textureGrad(uNoise,xz*k,PX*k,PY*k); }
-struct Ground{ vec4 broad, mid, fine; float lane, wheel, rut, trodden, moss, stony, pool; };
+struct Ground{ vec4 broad, mid, fine; float lane, wheel, rut, trodden, moss, stony, pool, mire; };
 Ground groundAt(vec3 p,float up,vec4 cov,Lie lie){
   Ground g;
   g.broad=noise(p.xz,.0061); g.mid=noise(p.xz,.047); g.fine=noise(p.xz,.31);
@@ -102,10 +103,12 @@ Ground groundAt(vec3 p,float up,vec4 cov,Lie lie){
   g.rut=g.lane*exp(-off*off*22.);
   // The river counts as trodden too, but only its own gravel is bare.
   g.trodden=max(g.lane,smoothstep(.3,.8,cov.b+ragged*.8)*(lie.above<2.9?.3:1.));
-  float shore=smoothstep(.85,.2,lie.above+ragged*.8);
-  g.stony=max(max(g.trodden*(1.-smoothstep(.55,.8,g.mid.b*.5+g.fine.g*.5)*.35),shore),smoothstep(.62,.78,g.mid.b*.6+g.broad.g*.4)*.55);
+  // The bog lies still, so its banks are peat and moss down to the water, where a river's are washed stone.
+  g.mire=smoothstep(${(BOG.r * 1.3).toFixed(1)},${(BOG.r * 1.1).toFixed(1)},distance(p.xz,vec2(${BOG.x.toFixed(1)},${BOG.z.toFixed(1)})));
+  float shore=smoothstep(.85,.2,lie.above+ragged*.8+g.mire*.75);
+  g.stony=max(max(g.trodden*(1.-smoothstep(.55,.8,g.mid.b*.5+g.fine.g*.5)*.35),shore),smoothstep(.62,.78,g.mid.b*.6+g.broad.g*.4)*.55)*(1.-g.mire*.75);
   float damp=clamp(lie.hollow*.25,-.25,.3);
-  float moss=cov.a*.55+.62+(g.broad.r-.5)*1.1+ragged*.75+damp;
+  float moss=cov.a*.55+.62+(g.broad.r-.5)*1.1+ragged*.75+damp+g.mire*.4;
   moss-=g.lane*(.35+g.rut*1.6)+(g.trodden-g.lane)*.5+shore*1.2;
   moss*=smoothstep(200.,110.,p.y+(g.broad.g-.5)*90.)*(1.-cov.g)*(1.-smoothstep(.1,.5,cov.r));
   g.moss=smoothstep(.12,.88,moss);
@@ -196,7 +199,7 @@ const TERRAIN_FRAGMENT = /* glsl */ `
     if(stony>0.){
       Scan q=laid(S_TRAIL,p.xz,${STONES}); tone(q,S_TRAIL,mix(vec3(.066,.06,.053),vec3(.1,.106,.11),smoothstep(.3,.6,q.height*.6+g.mid.b*.4)),.55);
       s=scanOver(s,q,stony*.85);
-      float washed=smoothstep(.75,.2,lie.above+(g.mid.g-.5)*.6);
+      float washed=smoothstep(.75,.2,lie.above+(g.mid.g-.5)*.6+g.mire*3.);
       if(washed>0.){ Scan w=laid(S_PEBBLES,p.xz,.5); tone(w,S_PEBBLES,vec3(.19,.185,.17),1.); s=scanOver(s,w,washed); }
     }
   }
@@ -256,7 +259,7 @@ const TERRAIN_FRAGMENT = /* glsl */ `
   albedo=s.albedo; rough=s.rough; open=s.open;
   float shore=smoothstep(.7,.05,lie.above+(g.fine.g-.5)*.35);
   float hard=max(cliff,stony*(1.-mossy));
-  soak(albedo,rough,max(wet,shore)*(1.-cov.g),mix(.45,.3,mossy)); albedo*=1.-shore*.2; rough=max(rough,mix(.74,.42,hard));
+  soak(albedo,rough,max(wet,shore)*(1.-cov.g),mix(.45,.3,mossy)); albedo*=1.-shore*.2; rough=max(rough,mix(.74,.47,hard));
   float mud=g.trodden*(1.-mossy)*smoothstep(.55,.3,stone); albedo=mix(albedo,vec3(.03,.023,.017),mud*.6); rough=mix(rough,.32,mud*.7);
 
   // Sand, combed by the wind, and red rock standing out of it.

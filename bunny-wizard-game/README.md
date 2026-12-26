@@ -45,7 +45,8 @@ wands, and gloves for steep ground. Eight places in the valley hold gifts, and e
 
 Everything loose, grown or laid out for the day is drawn by `src/render/things.ts`, from the models in `src/render/stuff.ts`.
 
-The scanned surfaces and models in `public/scans` are from [Poly Haven](https://polyhaven.com) and are CC0.
+The scanned surfaces and models in `public/scans` are from [Poly Haven](https://polyhaven.com) and
+[ambientCG](https://ambientcg.com) and are CC0.
 
 Run everything in `nix develop`:
 
