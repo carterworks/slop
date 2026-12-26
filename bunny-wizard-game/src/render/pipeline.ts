@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { drawAir } from './air';
 import { COMMON, MAX_CLEARINGS, MAX_LIGHTS, U } from './shared';
 import { SKY_GLSL, skyUniforms } from './sky';
 
@@ -187,6 +188,8 @@ export const QUALITY: Record<'low' | 'medium' | 'high', Quality> = {
 export class Pipeline {
   readonly renderer: THREE.WebGLRenderer;
   readonly final = { uFade: { value: 1 }, uFadeCol: { value: new THREE.Color(0, 0, 0) }, uExposure: { value: 1 } };
+  /** Whatever has no surface, drawn over the fog. */
+  readonly air = new THREE.Scene();
   private quality: Quality = QUALITY.high;
   private readonly quad = new THREE.Mesh(new THREE.BufferGeometry(), undefined as unknown as THREE.Material);
   private readonly flat = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
@@ -334,6 +337,7 @@ export class Pipeline {
     c.uNear.value = cam.near;
     c.uFar.value = cam.far;
     this.blit(this.composeMat, this.lit);
+    drawAir(r, this.air, cam, this.lit, this.scene.depthTexture, now.texture);
 
     let src: THREE.WebGLRenderTarget = this.lit;
     for (const [i, b] of this.blooms.entries()) {

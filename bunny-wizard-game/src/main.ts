@@ -19,6 +19,7 @@ import { RUNE_COLOR } from './render/runes';
 import { landTextures, U } from './render/shared';
 import { loadSurfaces } from './render/scans';
 import { setHour } from './render/sky';
+import { loadStuff } from './render/stuff';
 import { Things } from './render/things';
 import { Terrain } from './render/terrain';
 import { Tower } from './render/tower';
@@ -79,9 +80,10 @@ async function main() {
   const bunny = new Bunny();
   const hands = new Hands();
   const effects = new Effects(game, tower);
-  const things = new Things(game);
+  const things = new Things(game, await loadStuff());
   const creatures = new Creatures(game, trees.leafMat, (at) => sound.thump(Math.hypot(at.x - game.pos.x, at.y - game.pos.y, at.z - game.pos.z)));
-  scene.add(terrain.mesh, trees.group, under.group, water(), tower.group, places.group, items.group, bunny.root, hands.group, creatures.group, effects.group, things.group);
+  scene.add(terrain.mesh, trees.group, under.group, water(), tower.group, places.group, items.group, bunny.root, hands.group, creatures.group, things.group);
+  pipe.air.add(things.air, effects.group);
 
   let grade: 'low' | 'medium' | 'high' = settings.quality === 'auto' ? 'high' : settings.quality;
   const resize = () => {
@@ -317,7 +319,7 @@ async function main() {
     U.uTrenchSize.value.set(trench?.h ?? 0, trench?.r ?? 0);
     things.update(time, cam.position);
     creatures.update(dt, time);
-    effects.update(dt, time, cam.position, pipe.size.y * QUALITY[grade].scale);
+    effects.update(dt, time, cam.position);
     fade = fadeTo > fade ? Math.min(1, fade + dt * 1.5) : Math.max(0, fade - dt * 0.75);
     pipe.final.uFade.value = smooth(0, 1, fade);
     pipe.final.uFadeCol.value.copy(light);

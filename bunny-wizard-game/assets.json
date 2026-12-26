@@ -18,6 +18,10 @@
     "metal": "rusty_metal_02"
   },
   "models": {
-    "mossy_rocks": { "from": "rock_moss_set_01", "size": 1024, "lods": [0.35, 0.09, 0.02] }
+    "mossy_rocks": { "from": "rock_moss_set_01", "size": 1024, "lods": [0.35, 0.09, 0.02] },
+    "boulder_a": { "from": "namaqualand_boulder_04", "size": 1024, "lods": [0.05, 0.012, 0.003] },
+    "boulder_b": { "from": "namaqualand_boulder_06", "size": 1024, "lods": [0.025, 0.006, 0.0015] },
+    "slab": { "from": "namaqualand_boulder_05", "size": 1024, "lods": [0.03, 0.006] },
+    "chest": { "from": "treasure_chest", "size": 1024, "lods": [0.12, 0.03] }
   }
 }
