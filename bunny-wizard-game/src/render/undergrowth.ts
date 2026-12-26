@@ -39,10 +39,10 @@ export class Undergrowth {
       land.coverAt(x, z, 0) > 0.35 || land.coverAt(x, z, 1) > 0.3 || land.coverAt(x, z, 2) > 0.5 || land.slopeAt(x, z) > 0.95 || Math.hypot(x, z) < 4.6;
     const drift = (x: number, z: number, s: number, seed: number) => fbm(x * s, z * s, 2, seed);
     const dryland = (x: number, z: number) => land.depthAt(x, z) < 0.06;
-    const add = (g: THREE.BufferGeometry, cell: number, reach: number, per: number, lean: number, grow: Layer['grow'], extra = '') => {
+    const add = (g: THREE.BufferGeometry, cell: number, reach: number, per: number, lean: number, grow: Layer['grow'], extra: string | THREE.ShaderMaterial = '') => {
       const area = Math.PI * (reach + cell) ** 2;
       const cap = Math.ceil((area / (cell * cell)) * per * 1.1);
-      const mesh = new THREE.InstancedMesh(g, this.material(leafTex, reach, extra), cap);
+      const mesh = new THREE.InstancedMesh(g, typeof extra === 'string' ? this.material(leafTex, reach, extra) : extra, cap);
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       mesh.frustumCulled = false;
       mesh.count = 0;
@@ -81,6 +81,12 @@ export class Undergrowth {
       const w = land.depthAt(x, z);
       return w > -0.45 && w < 0.55 && r < smooth(-0.1, 0.14, drift(x, z, 0.07, 313)) ? 0.6 + hash2(x * 3, z * 9) * 0.6 : 0;
     });
+    const dome = (x: number, z: number, r: number, h: number) => at(new THREE.SphereGeometry(1, 11, 5, 0, 6.2832, 0, 1.75).scale(r, h, r), x, 0, z);
+    add(merge([dome(0, 0, 0.6, 0.4), dome(0.62, 0.2, 0.42, 0.27), dome(-0.35, 0.55, 0.46, 0.3), dome(-0.3, -0.6, 0.36, 0.2)]), 5, 40, 13, 1, (x, z, r) => {
+      if (land.coverAt(x, z, 0) > 0.3 || land.coverAt(x, z, 1) > 0.2 || land.coverAt(x, z, 2) > 0.42 || land.slopeAt(x, z) > 1.3 || Math.hypot(x, z) < 6 || !dryland(x, z)) return 0;
+      const d = smooth(-0.12, 0.2, drift(x, z, 0.07, 315)) * (0.35 + smooth(0, 0.3, wood(x, z)) * 0.65);
+      return r < d ? 0.35 + hash2(x * 11, z * 7) ** 2 * 1.15 : 0;
+    }, this.cushions(40));
     const font = place('font');
     add(clump(LEAF.bloom, 4, 0.7, 0.62, 0.3, 1, 0.3, 0.15), 6, 60, 22, 0.8, (x, z, r) => {
       const d = Math.hypot(x - font.x, z - font.z);
@@ -109,12 +115,26 @@ export class Undergrowth {
       fragment: /* glsl */ `
         vec4 t=leaf(vUv,vMisc.x); alpha=t.a;
         float hue=hash12(vMisc.zw);
-        albedo=t.rgb*t.rgb*mix(vec3(.6,.7,.6),vec3(.92,.84,.62),hue)*mix(.85,1.25,texture(uNoise,p.xz*.021).g);
+        albedo=t.rgb*t.rgb*mix(vec3(.62,.74,.68),vec3(.95,.92,.76),hue)*mix(.85,1.25,texture(uNoise,p.xz*.021).g);
         thin=.75; open=mix(.32,1.,vMisc.y); gloss=uWet*.2; n=vN;`,
     });
     m.vertexColors = true;
     (m.userData.shadow as THREE.ShaderMaterial).vertexColors = true;
     return m;
+  }
+
+  /** Real cushions, since painted ones go flat as soon as the eye comes near. */
+  private cushions(reach: number) {
+    return litMaterial({
+      vertex: `float d=distance(origin.xz,uEye.xz); vMisc=vec4(position.y*2.2,0.,origin.xz);
+        p+=n*(mossLump(p.xz*2.3+origin.xz)-.5)*.13*length(M[0].xyz); p.y-=smoothstep(${(reach * 0.7).toFixed(1)},${reach.toFixed(1)},d)*.8;`,
+      fragment: `
+        float lump=mossLump(p.xz*2.1), lx=mossLump((p.xz+vec2(.05,0.))*2.1), lz=mossLump((p.xz+vec2(0.,.05))*2.1);
+        vec4 q=texture(uNoise,p.xz*1.9+p.y), s=texture(uNoise,p.zx*4.3+p.y*2.);
+        albedo=mossOf(lump*.7+vMisc.x*.35,q.b*.55+s.g*.45,texture(uNoise,vMisc.zw*.031).g)*mix(.55,1.25,s.b);
+        n=normalize(n-vec3(lx-lump,0.,lz-lump)*2.6+(vec3(s.g,s.r,s.b)-.5)*.7);
+        thin=.45; open=mix(.25,1.,clamp(vMisc.x,0.,1.)); gloss=uWet*.05;`,
+    });
   }
 
   private boulders() {
@@ -243,12 +263,12 @@ export const ROCK_FRAGMENT = /* glsl */ `
   vec3 w=pow(abs(n),vec3(4.)); w/=w.x+w.y+w.z;
   vec4 r4=texture(uNoise,p.zy*.23)*w.x+texture(uNoise,p.xy*.23)*w.z+texture(uNoise,p.xz*.23)*w.y;
   vec4 r5=texture(uNoise,p.zy*.9)*w.x+texture(uNoise,p.xy*.9)*w.z+texture(uNoise,p.xz*.9)*w.y;
-  vec3 stone=mix(vec3(.085,.088,.092),vec3(.3,.3,.29),r4.g*.55+r5.b*.45)*vColor;
-  stone=mix(stone,vec3(.36,.37,.31)*vColor,smoothstep(.62,.7,r5.r)*.45);
-  float mossy=smoothstep(.52,.78,n.y*.55+r4.r*.45+r5.g*.12)*smoothstep(190.,130.,p.y)*(1.-texture(uCover,landUv(p.xz)).g);
-  albedo=mix(stone,mix(vec3(.04,.065,.014),vec3(.17,.215,.045),r5.b*.7+r4.b*.3),mossy);
+  vec3 stone=mix(vec3(.04,.046,.054),vec3(.2,.21,.22),r4.g*.55+r5.b*.45)*vColor;
+  stone=mix(stone,vec3(.27,.3,.28)*vColor,smoothstep(.62,.7,r5.r)*.45);
+  float mossy=smoothstep(.36,.62,n.y*.55+r4.r*.45+r5.g*.12)*smoothstep(190.,130.,p.y)*(1.-texture(uCover,landUv(p.xz)).g);
+  albedo=mix(stone,mossOf(1.-r4.a,r5.b*.9,r4.b),mossy);
   albedo=mix(albedo,vec3(.72,.77,.84),smoothstep(.35,.65,n.y+r4.r*.3)*smoothstep(168.,195.,p.y));
   n=normalize(n+(vec3(r5.g,r5.r,r5.b)-.5)*.5);
-  open=mix(.65,1.,r5.g)*smoothstep(-.5,.7,p.y-landHeight(p.xz)+.5); gloss=uWet*.4*(1.-mossy);
+  open=mix(.65,1.,r5.g)*smoothstep(-.5,.7,p.y-landHeight(p.xz)+.5); thin=mossy*.35; gloss=uWet*mix(.26,.07,mossy);
 `;
 

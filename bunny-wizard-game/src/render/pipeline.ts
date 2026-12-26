@@ -96,11 +96,27 @@ vec4 fogFor(float here){
   }
   return sum/all;
 }
+// Where things meet they darken each other: grass at a root, stone on moss, moss in a crack.
+float crevice(float z,vec2 px){
+  float here=lin(z); if(here>70.) return 1.;
+  vec3 p=worldAt(vUv,z);
+  vec3 a=worldAt(vUv+vec2(px.x,0.),textureLod(uDepth,vUv+vec2(px.x,0.),0.).r)-p, b=p-worldAt(vUv-vec2(px.x,0.),textureLod(uDepth,vUv-vec2(px.x,0.),0.).r);
+  vec3 c=worldAt(vUv+vec2(0.,px.y),textureLod(uDepth,vUv+vec2(0.,px.y),0.).r)-p, d=p-worldAt(vUv-vec2(0.,px.y),textureLod(uDepth,vUv-vec2(0.,px.y),0.).r);
+  vec3 n=normalize(cross(dot(a,a)<dot(b,b)?a:b,dot(c,c)<dot(d,d)?c:d));
+  float turn=ign(gl_FragCoord.xy)*6.283, reach=clamp(.62/here,.004,.16), sum=0.;
+  for(int i=0;i<10;i++){
+    float k=(float(i)+.6)/10.; vec2 o=vec2(cos(turn),sin(turn))*reach*k; turn+=2.4; o.y*=px.y/px.x;
+    vec2 uv=vUv+o; vec3 q=worldAt(uv,textureLod(uDepth,uv,0.).r)-p; float l=length(q);
+    sum+=max(0.,dot(n,q)/max(l,.02)-.12)*smoothstep(1.3,.35,l);
+  }
+  return mix(clamp(1.-sum*.21,.25,1.),1.,smoothstep(40.,70.,here));
+}
 void main(){
   float z=textureLod(uDepth,vUv,0.).r, near=z, far=z;
   vec2 px=1./vec2(textureSize(uDepth,0));
   for(int i=0;i<4;i++){ vec2 o=vec2(float(i&1)*2.-1.,float(i>>1)*2.-1.)*px; float q=textureLod(uDepth,vUv+o,0.).r; near=min(near,q); far=max(far,q); }
   vec4 over=textureLod(uColor,vUv,0.);
+  if(z<1.) over.rgb*=crevice(z,px);
   if(far<1.){ vec4 fog=fogFor(lin(z)); outColor=vec4(over.rgb*fog.a+fog.rgb,1.); return; }
   // A pixel on the skyline is part leaf, part sky, and the sky part has all the fog in front of it.
   vec3 sky=skyColor(normalize(worldAt(vUv,1.)-uEye));
@@ -144,9 +160,11 @@ void main(){
   vec2 q=vUv-.5; c*=1.-dot(q,q)*.42;
   c=film(c);
   float l=dot(c,vec3(.3,.55,.15));
-  // Cool, slightly green shadows and warm lights, like an old landscape painting under varnish.
-  c=mix(c,c*mix(vec3(.93,1.01,1.05),vec3(1.05,1.01,.94),smoothstep(.08,.75,l)),.8);
-  c=mix(vec3(l),c,.97);
+  // Slate-blue shadows and bare, pale lights. Whatever is truly warm keeps all of its warmth, and so stands out.
+  float warm=smoothstep(.02,.22,c.r-c.b);
+  c=mix(c*mix(vec3(.8,.99,1.12),vec3(.95,1.,1.03),smoothstep(.03,.6,l)),c,warm*.8);
+  c=mix(vec3(l),c,mix(.86,1.06,warm));
+  c=mix(c,c*c*(3.-2.*c),.22);
   c=pow(max(c,0.),vec3(1./2.2));
   c+=(fract(sin(dot(gl_FragCoord.xy+fract(uTime)*61.,vec2(12.9898,78.233)))*43758.5453)-.5)*.011;
   c=mix(c,uFadeCol,uFade);

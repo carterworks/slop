@@ -115,15 +115,16 @@ export class Tower {
       for (let i = -9; i <= 9; i++) {
         const x = i * 0.35;
         const half = Math.sqrt(Math.max(0, R * R - x * x));
-        if (half > 0.2) wood.push(at(box(0.335, 0.08, half * 2, [c[0] * (0.8 + r() * 0.4), c[1] * (0.8 + r() * 0.4), c[2] * (0.8 + r() * 0.4)]), x, y, 0));
+        const shade = 0.7 + r() * 0.6;
+        if (half > 0.2) wood.push(at(box(0.335, 0.08, half * 2, c.map((v) => v * shade) as unknown as Rgb), x, y, 0));
       }
     };
-    planks(roof - 0.05, 3.2, [0.25, 0.2, 0.15]);
+    planks(roof - 0.05, 3.2, [0.12, 0.115, 0.105]);
     // The ground floor keeps its own low ceiling however tall the tower gets.
     planks(FLOOR + 2.75, 3.1, DARK);
     for (let i = -2; i <= 2; i++) wood.push(at(box(0.17, 0.2, 2 * Math.sqrt(9.4 - i * i * 1.44), WOOD), i * 1.2, FLOOR + 2.62, 0));
     for (let i = 0; i < 2; i++) wood.push(at(box(0.05, 0.05, 2.9, DARK), i * 0.9 - 0.45, roof - 0.08, -4.6));
-    for (let i = 0; i < 9; i++) wood.push(at(box(0.98, 0.055, 0.285, [0.3 + r() * 0.06, 0.2 + r() * 0.03, 0.12]), (r() - 0.5) * 0.05, roof - 0.02, -3.35 - i * 0.31, 0, (r() - 0.5) * 0.05, 0));
+    for (let i = 0; i < 9; i++) wood.push(at(box(0.98, 0.055, 0.285, [0.15 + r() * 0.04, 0.135 + r() * 0.03, 0.115]), (r() - 0.5) * 0.05, roof - 0.02, -3.35 - i * 0.31, 0, (r() - 0.5) * 0.05, 0));
     for (const s of [-1, 1]) wood.push(tube([V(s * 0.42, roof - 0.15, -5.9), V(s * 0.42, roof - 1, -4.6), V(s * 0.42, roof - 1.5, -3.5)], 0.055, 0.07, 6, 6, [1, 1], DARK));
     // Hatch, lamp post, and a telescope that is always pointed at the same thing.
     wood.push(at(box(0.8, 0.07, 0.8, WOOD), ROOM.hatch.x, roof + 0.03, ROOM.hatch.z), at(box(0.1, 0.05, 0.3, IRON), ROOM.hatch.x + 0.25, roof + 0.08, ROOM.hatch.z));
@@ -158,7 +159,7 @@ export class Tower {
   private stoneTint() {
     const m = litMaterial({
       vertex: 'vMisc.x=aShade;',
-      fragment: ROCK_FRAGMENT.replace('float mossy=smoothstep(.52,.78,', 'float mossy=.8*smoothstep(.6,.86,smoothstep(3.,0.,p.y-100.)*.22+') + 'albedo*=vMisc.x; open*=.9;',
+      fragment: ROCK_FRAGMENT.replace('float mossy=smoothstep(.36,.62,', 'float mossy=.92*smoothstep(.5,.74,smoothstep(3.,0.,p.y-100.)*.22+') + 'albedo*=vMisc.x; open*=.9;',
     });
     for (const q of [m, m.userData.shadow as THREE.ShaderMaterial]) q.vertexShader = q.vertexShader.replace('void main(){', 'in float aShade;\nvoid main(){');
     return m;

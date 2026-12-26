@@ -190,9 +190,9 @@ export const BARK_FRAGMENT = /* glsl */ `
   vec4 a=texture(uNoise,vUv*vec2(.25,.12)), b=texture(uNoise,vUv*vec2(.5,.11)+a.r*.06);
   float ridge=smoothstep(.2,.75,b.g*.6+b.b*.4), big=texture(uNoise,p.xz*.05+p.y*.03).r;
   float h=max(0.,p.y-landHeight(p.xz));
-  vec3 wood=mix(vec3(.028,.022,.017),vec3(.19,.15,.115),ridge)*mix(.75,1.15,big)*vColor;
-  float mossy=smoothstep(.42,.72,big*.55+a.g*.35+n.y*.55-n.z*.12+smoothstep(6.,0.,h)*.34-.06);
-  vec3 moss=mix(vec3(.035,.06,.012),vec3(.16,.21,.04),texture(uNoise,p.xz*.4+p.y*.4).b*.8+a.b*.2);
+  vec3 wood=mix(vec3(.013,.013,.014),vec3(.125,.115,.105),ridge)*mix(.75,1.15,big)*vColor;
+  float mossy=smoothstep(.36,.66,big*.55+a.g*.35+n.y*.55-n.z*.16+smoothstep(9.,0.,h)*.4-.04);
+  vec3 moss=mossOf(1.-texture(uNoise,vUv*vec2(.5,.45)).a,texture(uNoise,p.xz*.4+p.y*.4).b,big);
   albedo=mix(wood,moss,mossy*(1.-uSnowy)*.92);
   albedo=mix(albedo,vec3(.72,.77,.84),smoothstep(.35,.75,n.y+big*.3)*uSnowy);
   // Paws' length away, moss and bark break up into fibres.
@@ -200,7 +200,7 @@ export const BARK_FRAGMENT = /* glsl */ `
   float nigh=smoothstep(14.,2.,distance(uEye,p));
   albedo*=mix(1.,.35+tiny.b*.75+hair.g*.6,nigh);
   n=normalize(n+(vec3(b.g,b.b,a.g)-.5)*(.75-mossy*.3)+(vec3(tiny.g,hair.b,tiny.b)-.5)*nigh*.9);
-  open=mix(.5,1.,ridge)*mix(.75,1.,smoothstep(0.,1.2,h)); gloss=uWet*.25;
+  open=mix(.4,1.,ridge)*mix(.6,1.,smoothstep(0.,1.2,h)); thin=mossy*.3; gloss=uWet*mix(.25,.06,mossy);
 `.replaceAll('uSnowy', 'smoothstep(168.,200.,p.y)');
 
 export function leafMaterial(leafTex: THREE.Texture) {
@@ -213,7 +213,7 @@ export function leafMaterial(leafTex: THREE.Texture) {
     fragment: /* glsl */ `
       vec4 t=leaf(vUv,vMisc.x); alpha=t.a;
       float hue=hash12(vMisc.zw);
-      albedo=t.rgb*t.rgb*mix(vec3(.62,.76,.66),vec3(.98,.9,.68),hue)*mix(.9,1.28,texture(uNoise,p.xz*.021).g);
+      albedo=t.rgb*t.rgb*mix(vec3(.66,.8,.74),vec3(.95,.94,.78),hue)*mix(.9,1.28,texture(uNoise,p.xz*.021).g);
       albedo=mix(albedo,vec3(.7,.75,.82),smoothstep(168.,205.,p.y)*smoothstep(.0,.6,n.y+hue*.3)*.85);
       n=dot(n,vN)<0.?-n:n; thin=.85; open=vMisc.y*vMisc.y; gloss=uWet*.15;`,
   });
@@ -268,7 +268,7 @@ export class Trees {
         glslVersion: THREE.GLSL3, side: THREE.DoubleSide, vertexColors: true, uniforms: { uLeaf: { value: leafTex } },
         vertexShader: 'out vec2 vUv; out vec3 vC; out vec3 vN; void main(){ vUv=uv; vC=color; vN=normal; gl_Position=projectionMatrix*viewMatrix*modelMatrix*vec4(position,1.); }',
         fragmentShader: `${LEAF_GLSL} in vec2 vUv; in vec3 vC; in vec3 vN; out vec4 o; void main(){ ${
-          cut ? 'vec4 t=leaf(vUv,floor(vC.r*16.+.5)); if(t.a<.45) discard; o=vec4(t.rgb*mix(.45,1.1,vC.g)*(.72+.38*vN.y),1.);' : 'o=vec4(vec3(.27,.26,.17)*(.7+.3*vN.x),1.);'
+          cut ? 'vec4 t=leaf(vUv,floor(vC.r*16.+.5)); if(t.a<.45) discard; o=vec4(t.rgb*mix(.45,1.1,vC.g)*(.72+.38*vN.y),1.);' : 'o=vec4(vec3(.2,.21,.17)*(.7+.3*vN.x),1.);'
         } }`,
       });
     const barkFlat = flat(false);
@@ -320,7 +320,7 @@ export class Trees {
         vMisc=vec4(floor(aPlace.w),fract(aPlace.w),position.y,0.); vUv=vec2((vMisc.x+uv.x)*.25,uv.y);`,
       fragment: /* glsl */ `
         vec4 t=texture(uShots,vUv); alpha=t.a*1.25;
-        albedo=t.rgb*t.rgb/max(t.a,.2)*mix(vec3(.62,.76,.66),vec3(.98,.9,.68),vMisc.y)*mix(.9,1.28,texture(uNoise,p.xz*.021).g);
+        albedo=t.rgb*t.rgb/max(t.a,.2)*mix(vec3(.66,.8,.74),vec3(.95,.94,.78),vMisc.y)*mix(.9,1.28,texture(uNoise,p.xz*.021).g);
         albedo=mix(albedo,vec3(.7,.75,.82),smoothstep(168.,205.,p.y)*.6);
         thin=.7; open=mix(.4,1.,vMisc.z);`,
     });

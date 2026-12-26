@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { clamp01, dist3, hash2, smooth, type V3 } from '../core/math';
+import { clamp01, dist3, hash2, mix, smooth, type V3 } from '../core/math';
 import type { Game, GameEvent } from '../game/game';
 import { place } from '../world/places';
 import type { Rgb } from './kit';
@@ -215,7 +215,8 @@ export class Effects {
     const indoors = Math.hypot(eye.x, eye.z) < 3.3 && eye.y < this.tower.lamp.y - 2;
     const raining = g.raining;
     this.wet += ((raining ? 1 : 0) - this.wet) * (1 - Math.exp(-dt * 0.5));
-    U.uWet.value = this.wet * (1 - cold);
+    // Nothing here ever quite dries out.
+    U.uWet.value = mix(0.5, 1, this.wet) * (1 - cold);
     this.rain.uAmount.value = indoors ? 0 : this.wet * (1 - cold) * 0.6;
     this.snow.uAmount.value = indoors ? 0 : cold * 0.75;
     const low = 1 - smooth(12, 30, up);

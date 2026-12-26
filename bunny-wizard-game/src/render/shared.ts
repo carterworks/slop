@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { ORIGIN_X, ORIGIN_Z, SIZE, SPAN, type Land } from '../world/land';
 import { hash2 } from '../core/math';
+import { MOSS_GLSL } from './moss';
 
 export const MAX_LIGHTS = 10;
 export const MAX_CLEARINGS = 3;
@@ -71,7 +72,7 @@ vec3 sway(vec3 p,float bend){
   float s=sin(uTime*1.7+p.x*.35+p.z*.27)*.5+sin(uTime*2.9+p.x*.8-p.z*.6)*.22;
   p.xz+=uWind*bend*(g*uGust*1.5+s*uGust*.6); p.y-=bend*abs(g)*uGust*.35; return p;
 }
-`;
+${MOSS_GLSL}`;
 
 export const LIGHTING = /* glsl */ `
 float sunSeen(vec3 p){
@@ -109,7 +110,9 @@ vec3 lightUp(vec3 albedo,vec3 n,vec3 p,float thin,float open,float gloss){
   vec3 col=albedo*(uSunCol*seen*(lit+back*1.15*(albedo*.6+.7))+amb+lamps(p,n,.35+thin));
   vec3 h=normalize(v+uSunDir);
   float spec=pow(max(0.,dot(n,h)),mix(12.,90.,gloss))*gloss;
-  col+=uSunCol*seen*spec*.8+uSkyCol*gloss*pow(1.-max(0.,dot(n,v)),5.)*.6*open;
+  vec3 r=reflect(-v,n);
+  float graze=pow(1.-max(0.,dot(n,v)),4.);
+  col+=uSunCol*seen*spec*.8+mix(uHorizon,uZenith,clamp(r.y,0.,1.))*gloss*(.05+.95*graze)*open*smoothstep(-.15,.35,r.y)*mix(1.,.5,under);
   return col;
 }
 `;

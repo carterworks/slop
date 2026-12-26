@@ -43,7 +43,7 @@ export function leafSheet(): THREE.Texture {
           const k = i / n;
           const px = x + Math.sin(a) * len * k;
           const py = y - Math.cos(a) * len * k;
-          for (const s of [-1, 1]) blade(c, px, py, a + s * j(0.7, 1.15), j(7, 12) * (1 - k * 0.45), 1.5, 0, hsl(j(88, 122), j(30, 46), j(13, 30) + k * 8));
+          for (const s of [-1, 1]) blade(c, px, py, a + s * j(0.7, 1.15), j(7, 12) * (1 - k * 0.45), 1.5, 0, hsl(j(112, 150), j(18, 32), j(11, 25) + k * 8));
           if (depth && i % 4 === 2 && k < 0.92) for (const s of [-1, 1]) twig(px, py, a + s * j(0.75, 1.05), len * 0.46 * (1.05 - k), depth - 1);
         }
         c.strokeStyle = hsl(28, 26, 17);
@@ -61,7 +61,7 @@ export function leafSheet(): THREE.Texture {
         for (let k = 0; k < 1; k += 0.055) {
           const px = T / 2 + Math.sin(a) * len * k;
           const py = y - Math.cos(a) * len * k + k * k * 9;
-          for (const q of [-1, 1]) blade(c, px, py, a + q * 0.75, j(7, 11), 1.4, 0, hsl(j(120, 158), j(18, 32), j(12, 25) + k * 9));
+          for (const q of [-1, 1]) blade(c, px, py, a + q * 0.75, j(7, 11), 1.4, 0, hsl(j(140, 172), j(14, 25), j(12, 24) + k * 8));
         }
       }
       c.fillStyle = hsl(25, 24, 15); c.fillRect(T / 2 - 1.5, 10, 3, T);
@@ -73,20 +73,22 @@ export function leafSheet(): THREE.Texture {
         const x = T / 2 + Math.cos(a) * d;
         const y = T / 2 + Math.sin(a) * d;
         const size = j(9, 17);
-        const color = hsl(j(66, 100), j(42, 62), j(17, 40));
+        const color = hsl(j(82, 122), j(22, 40), j(14, 33));
         const turn = j(0, 6.28);
         for (let p = -2; p <= 2; p++) blade(c, x, y, turn + p * 0.62, size * (1 - Math.abs(p) * 0.16), 3.3, 0, color);
       }
     },
     [LEAF.beard]: (c) => {
-      for (let i = 0; i < 90; i++) {
-        const x = T / 2 + (r() + r() - 1) * T * 0.4;
-        const len = T * j(0.3, 0.97) * (1 - Math.abs(x / T - 0.5) * 1.3);
-        c.strokeStyle = hsl(j(64, 86), j(24, 40), j(24, 48));
-        c.lineWidth = j(1.2, 3);
-        c.beginPath(); c.moveTo(T / 2 + (x - T / 2) * 0.35, 0);
-        c.bezierCurveTo(x + j(-9, 9), len * 0.3, x + j(-9, 9), len * 0.7, x + j(-12, 12), len); c.stroke();
-        for (let y = 14; y < len; y += 9) blade(c, T / 2 + (x - T / 2) * Math.min(1, 0.35 + (y / len) * 2) + j(-3, 3), y, j(1.8, 4.4), j(5, 10), 1.6, 0, hsl(j(64, 88), 36, j(28, 50)));
+      // Caught all along the twig, which is the bottom edge, and hanging in thin tails of every length.
+      for (let i = 0; i < 120; i++) {
+        const x = T * (0.06 + 0.88 * ((i * 0.618) % 1));
+        const len = T * 0.96 * (0.16 + 0.84 * r() ** 1.7) * (1 - Math.abs(x / T - 0.5) * 0.9);
+        const end = x + j(-14, 14);
+        c.strokeStyle = hsl(j(92, 130), j(9, 19), j(28, 54));
+        c.lineWidth = j(0.9, 2.3);
+        c.beginPath(); c.moveTo(x, T);
+        c.bezierCurveTo(x + j(-8, 8), T - len * 0.35, end + j(-9, 9), T - len * 0.7, end, T - len); c.stroke();
+        for (let y = 8; y < len; y += 11) blade(c, x + (end - x) * (y / len) + j(-2, 2), T - y, j(-1.3, 1.3), j(4, 9) * (1 - (y / len) * 0.5), 1.1, 0, hsl(j(90, 128), 14, j(30, 52)));
       }
     },
     [LEAF.fern]: (c) => {
@@ -96,14 +98,14 @@ export function leafSheet(): THREE.Texture {
         const len = T * 0.44 * Math.sin(Math.PI * Math.min(1, 0.16 + k * 0.92)) ** 0.8;
         const a = s * (1.36 - k * 0.55);
         // A solid blade beneath the leaflets keeps the frond whole when it is seen small.
-        blade(c, T / 2, y, a, len, 9 * (1 - k * 0.6), 0, hsl(j(88, 104), 46, j(19, 25)));
+        blade(c, T / 2, y, a, len, 9 * (1 - k * 0.6), 0, hsl(j(104, 122), 34, j(15, 21)));
         for (let q = 0.05; q < 1; q += 0.085) for (const e of [-1, 1])
-          blade(c, T / 2 + Math.sin(a) * len * q, y - Math.cos(a) * len * q, a + e * 1.05, 15 * (1 - q * 0.75) * (1 - k * 0.5), 4.4, 0, hsl(j(84, 106), j(44, 60), j(20, 34) + q * 9));
+          blade(c, T / 2 + Math.sin(a) * len * q, y - Math.cos(a) * len * q, a + e * 1.05, 15 * (1 - q * 0.75) * (1 - k * 0.5), 4.4, 0, hsl(j(98, 124), j(30, 44), j(17, 29) + q * 8));
       }
       c.fillStyle = hsl(70, 34, 26); c.fillRect(T / 2 - 1.5, 6, 3, T);
     },
     [LEAF.grass]: (c) => {
-      for (let i = 0; i < 54; i++) blade(c, j(T * 0.2, T * 0.8), T, j(-0.36, 0.36), T * j(0.4, 0.95), j(1.6, 3.6), j(-0.2, 0.2), hsl(j(62, 94), j(34, 52), j(22, 44)));
+      for (let i = 0; i < 54; i++) blade(c, j(T * 0.2, T * 0.8), T, j(-0.36, 0.36), T * j(0.4, 0.95), j(1.6, 3.6), j(-0.2, 0.2), hsl(j(52, 100), j(18, 34), j(19, 40)));
     },
     [LEAF.sorrel]: (c) => {
       for (let i = 0; i < 24; i++) {
@@ -114,7 +116,7 @@ export function leafSheet(): THREE.Texture {
         const l = j(24, 42);
         for (let p = 0; p < 3; p++) {
           const a = (p / 3) * 6.283 + j(-0.2, 0.2);
-          c.fillStyle = hsl(j(84, 112), 52, l + p * 3);
+          c.fillStyle = hsl(j(100, 124), 36, l * 0.8 + p * 3);
           c.beginPath(); c.ellipse(x + Math.cos(a) * 9, y + Math.sin(a) * 6, 10, 7.5, a, 0, 6.3); c.fill();
         }
       }
@@ -126,12 +128,12 @@ export function leafSheet(): THREE.Texture {
         const len = T * 0.45 * (1 - k * 0.85);
         const y = T * 0.8 - k * T * 0.74;
         for (let q = 0.05; q < 1; q += 0.05) for (const e of [-1, 1])
-          blade(c, T / 2 + Math.sin(a) * len * q, y - Math.cos(a) * len * q, a + e * 1.2, 12 * (1 - q * 0.8), 2.4, 0, hsl(j(34, 74), j(44, 60), j(24, 40)));
+          blade(c, T / 2 + Math.sin(a) * len * q, y - Math.cos(a) * len * q, a + e * 1.2, 12 * (1 - q * 0.8), 2.4, 0, hsl(j(18, 44), j(34, 50), j(17, 30)));
       }
       c.fillStyle = hsl(36, 40, 24); c.fillRect(T / 2 - 2, 14, 4, T);
     },
     [LEAF.reed]: (c) => {
-      for (let i = 0; i < 26; i++) blade(c, j(T * 0.25, T * 0.75), T, j(-0.16, 0.16), T * j(0.55, 0.97), j(1.6, 2.8), j(-0.07, 0.07), hsl(j(46, 78), j(26, 40), j(26, 46)));
+      for (let i = 0; i < 26; i++) blade(c, j(T * 0.25, T * 0.75), T, j(-0.16, 0.16), T * j(0.55, 0.97), j(1.6, 2.8), j(-0.07, 0.07), hsl(j(44, 72), j(16, 28), j(24, 42)));
       for (let i = 0; i < 5; i++) { const x = j(T * 0.3, T * 0.7); c.fillStyle = hsl(26, 38, 30); c.beginPath(); c.ellipse(x, j(20, 60), 3, 13, 0, 0, 6.3); c.fill(); }
     },
     [LEAF.flower]: (c) => {
@@ -140,8 +142,8 @@ export function leafSheet(): THREE.Texture {
         const y = j(T * 0.1, T * 0.6);
         c.strokeStyle = hsl(88, 34, 28); c.lineWidth = 2;
         c.beginPath(); c.moveTo(T / 2 + (x - T / 2) * 0.6, T); c.quadraticCurveTo(x, T * 0.7, x, y); c.stroke();
-        for (let p = 0; p < 6; p++) { const a = (p / 6) * 6.283; c.fillStyle = hsl(j(214, 262), j(20, 60), j(74, 92)); c.beginPath(); c.ellipse(x + Math.cos(a) * 7, y + Math.sin(a) * 7, 6, 3.6, a, 0, 6.3); c.fill(); }
-        c.fillStyle = hsl(46, 85, 62); c.beginPath(); c.arc(x, y, 3.4, 0, 6.3); c.fill();
+        for (let p = 0; p < 6; p++) { const a = (p / 6) * 6.283; c.fillStyle = hsl(j(204, 230), j(10, 30), j(72, 90)); c.beginPath(); c.ellipse(x + Math.cos(a) * 7, y + Math.sin(a) * 7, 6, 3.6, a, 0, 6.3); c.fill(); }
+        c.fillStyle = hsl(50, 50, 60); c.beginPath(); c.arc(x, y, 3.4, 0, 6.3); c.fill();
       }
       for (let i = 0; i < 22; i++) blade(c, j(T * 0.3, T * 0.7), T, j(-0.5, 0.5), T * j(0.2, 0.45), 3.2, 0, hsl(j(80, 104), 44, j(22, 36)));
     },
@@ -151,7 +153,7 @@ export function leafSheet(): THREE.Texture {
         const a = (x / T - 0.5) * 1.1;
         const len = T * j(0.45, 0.92);
         blade(c, x, T, a, len, 2, 0, hsl(82, 24, 24));
-        for (let k = 0.35; k < 1; k += 0.035) { c.fillStyle = hsl(j(296, 326), j(24, 44), j(34, 58)); c.beginPath(); c.arc(x + Math.sin(a) * len * k + j(-5, 5), T - Math.cos(a) * len * k, j(2, 4.2), 0, 6.3); c.fill(); }
+        for (let k = 0.35; k < 1; k += 0.035) { c.fillStyle = hsl(j(284, 316), j(14, 28), j(24, 44)); c.beginPath(); c.arc(x + Math.sin(a) * len * k + j(-5, 5), T - Math.cos(a) * len * k, j(2, 4.2), 0, 6.3); c.fill(); }
       }
     },
     [LEAF.bloom]: (c) => {

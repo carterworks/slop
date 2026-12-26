@@ -209,13 +209,13 @@ export class Game {
 
   // ---- The day --------------------------------------------------------------------------------
 
-  /** Weather is a mood for the day: mist 0.6 to 1.7, cloud 0.35 to 0.95. */
+  /** Weather is a mood for the day, and mostly a wet one: mist 0.85 to 1.8, cloud 0.55 to 0.95. */
   get weather() {
     const r = rng(this.day * 7919 + 3);
-    if (this.day === 1) return { mist: 0.95, cloud: 0.52, drizzle: false };
-    const mist = 0.6 + r() * r() * 1.1;
-    const cloud = 0.36 + r() * 0.55;
-    return { mist, cloud, drizzle: cloud > 0.78 };
+    if (this.day === 1) return { mist: 1.05, cloud: 0.74, drizzle: true };
+    const mist = 0.85 + r() * r() * 0.95;
+    const cloud = 0.55 + r() * 0.4;
+    return { mist, cloud, drizzle: cloud > 0.66 };
   }
 
   get raining() {

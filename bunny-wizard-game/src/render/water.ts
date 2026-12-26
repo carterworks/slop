@@ -66,16 +66,16 @@ const WATER = /* glsl */ `
   vec4 a=texture(uNoise,(p.xz-dir*ph*4.)*.21+flow), b=texture(uNoise,(p.xz-dir*ph2*4.)*.21+.37-flow);
   vec4 rip=mix(a,b,abs(ph*2.-1.));
   vec4 fine=texture(uNoise,p.xz*.83+vec2(t*.03,-t*.021)-dir*t*.05);
-  float rough=mix(.09,.3,1.-still)*mix(1.,.35,smoothstep(8.,60.,distance(uEye,p)))+fall;
+  float rough=mix(.09,.2,1.-still)*mix(1.,.35,smoothstep(8.,60.,distance(uEye,p)))+fall;
   n=normalize(vec3((rip.g-.5)*rough+(fine.b-.5)*rough*.55,1.,(rip.b-.5)*rough+(fine.g-.5)*rough*.55));
   float rings=0.;
-  if(uWet>.3){ vec2 q=p.xz*1.6; vec2 c=floor(q); float h=hash12(c), k=fract(t*.9+h); float r=length(fract(q)-.5-(vec2(hash12(c+7.),hash12(c+3.))-.5)*.5); rings=smoothstep(.05,.0,abs(r-k*.4))*(1.-k); n.xz+=rings*.5; n=normalize(n); }
+  if(uWet>.7){ vec2 q=p.xz*1.6; vec2 c=floor(q); float h=hash12(c), k=fract(t*.9+h); float r=length(fract(q)-.5-(vec2(hash12(c+7.),hash12(c+3.))-.5)*.5); rings=smoothstep(.05,.0,abs(r-k*.4))*(1.-k); n.xz+=rings*.5; n=normalize(n); }
   vec3 v=normalize(uEye-p), r=reflect(-v,n); r.y=abs(r.y);
   float fres=.03+.97*pow(1.-max(0.,dot(n,v)),5.);
   float hid=textureLod(uCover,landUv(p.xz+r.xz/max(r.y,.12)*7.),3.).a*smoothstep(.95,.25,r.y);
   vec3 sky=mix(uHorizon,uZenith,pow(r.y,.6))*.9+uSunCol*(pow(max(0.,dot(r,uSunDir)),260.)*5.+pow(max(0.,dot(r,uSunDir)),12.)*.12);
-  sky=mix(sky,uSkyCol*vec3(.05,.075,.04),min(1.,hid*1.4));
-  vec3 body=mix(vec3(.055,.07,.045),vec3(.012,.02,.016),smoothstep(.0,1.2,deep))*(uSkyCol+uSunCol*.18)*mix(1.4,.8,still);
+  sky=mix(sky,uSkyCol*vec3(.07,.09,.075),min(1.,hid*1.4)); sky*=.72;
+  vec3 body=mix(vec3(.05,.06,.045),vec3(.006,.013,.014),smoothstep(.0,1.2,deep))*(uSkyCol+uSunCol*.18)*mix(1.4,.8,still);
   float foam=smoothstep(.55,.85,rip.r*.55+fine.b*.35+fall*.9+smoothstep(.22,.0,deep)*(1.-still)*.2);
   // Where it falls it breaks into threads, thinner toward the banks.
   float thread=texture(uNoise,vec2(p.x*.16+p.z*.05,p.y*.035+t*.33)).b*.6+texture(uNoise,vec2(p.x*.41,p.y*.09+t*.61)).g*.5;
