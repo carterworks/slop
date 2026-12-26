@@ -412,6 +412,7 @@ async function main() {
     game,
     scene,
     air: pipe.air,
+    passes: () => gpu?.measure(() => draw(STEP)),
     drawnBy: gpu ? 'webgpu' : 'webgl',
     shaders: () => [...shaders.used],
     /** Every state of the tower, for whoever wants all the shaders. */

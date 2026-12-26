@@ -48,6 +48,8 @@ export class Terrain {
     mat.vertexShader = mat.vertexShader.replace('void main(){', 'in vec3 aNode;\nvoid main(){');
     this.mesh = new THREE.InstancedMesh(geo, mat, MAX);
     this.mesh.frustumCulled = false;
+    // Drawn after all that stands on it, as it costs the most a pixel and most of it is hidden.
+    this.mesh.renderOrder = 1;
   }
 
   update(eye: THREE.Vector3, frustum: THREE.Frustum) {

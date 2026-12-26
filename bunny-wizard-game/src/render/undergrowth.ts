@@ -13,6 +13,12 @@ import { fragmentMaterial, Stones, type Perch } from './stones';
 /** One level of detail of a layer: what is drawn between two distances. */
 interface Band { meshes: THREE.InstancedMesh[]; from: number; to: number; every: number }
 
+/** Milliseconds a frame for keeping up with the eye. */
+const BUDGET = 1.2;
+/** How far the eye goes, in metres, before a layer wants filling again, and how far before it must be. */
+const STRIDE = 1.4;
+const SLACK = 3;
+
 interface Layer {
   bands: Band[];
   cell: number;
@@ -27,6 +33,8 @@ interface Layer {
   sunk: number;
   tall: boolean;
   cells: Map<string, Float32Array>;
+  /** Where the eye was when it was last filled. */
+  at: THREE.Vector3;
 }
 
 interface Sowing {
@@ -70,6 +78,7 @@ export class Undergrowth {
   readonly group = new THREE.Group();
   private readonly layers: Layer[] = [];
   private readonly last = new THREE.Vector3(1e9, 0, 0);
+  private ahead = 0;
   private readonly solid = new Map<string, { x: number; z: number; r: number }[]>();
   private readonly finds = new Map<string, { x: number; z: number }[]>();
   private readonly perches = new Map<string, Perch[]>();
@@ -217,7 +226,7 @@ export class Undergrowth {
       });
       return { meshes, from: i ? from * (1 - BLEND) : 0, to, every: last ? (o.thinned ?? 1) : 1 };
     });
-    this.layers.push({ bands, cell: o.cell, reach, per: o.per, seed, grow: o.grow, perch: o.perch, lean: o.lean, sunk: o.sunk ?? 0.03, tall: o.tall ?? false, cells: new Map() });
+    this.layers.push({ bands, cell: o.cell, reach, per: o.per, seed, grow: o.grow, perch: o.perch, lean: o.lean, sunk: o.sunk ?? 0.03, tall: o.tall ?? false, cells: new Map(), at: new THREE.Vector3(1e9, 0, 0) });
   }
 
   private leaves(sheet: THREE.Texture, uniforms: Record<string, THREE.IUniform>, extra: string) {
@@ -299,15 +308,30 @@ export class Undergrowth {
   }
 
   update(eye: THREE.Vector3) {
-    if (this.last.distanceToSquared(eye) < 2) return;
-    this.last.copy(eye);
-    this.stones.update(eye);
-    for (const l of this.layers) this.fill(l, eye);
+    const until = performance.now() + BUDGET;
+    const late = this.layers.map((l) => ({ l, by: Math.hypot(l.at.x - eye.x, l.at.y - eye.y, l.at.z - eye.z) })).filter((q) => q.by > STRIDE).sort((a, b) => b.by - a.by);
+    for (const { l, by } of late) {
+      // Those that would show a gap cannot wait. The rest take their turns.
+      if (by < SLACK && performance.now() > until) return;
+      this.fill(l, eye);
+    }
+    if (performance.now() < until && Math.hypot(this.last.x - eye.x, this.last.z - eye.z) > 4) {
+      this.last.copy(eye);
+      this.stones.update(eye);
+    }
+    // Whatever time is left goes into the ground that he will come to next.
+    for (let tries = 0; tries < 60 && performance.now() < until; tries++) {
+      this.ahead = (this.ahead + 1) % (this.layers.length * 64);
+      const l = this.layers[this.ahead % this.layers.length];
+      const a = (Math.floor(this.ahead / this.layers.length) / 64) * Math.PI * 2;
+      const i = Math.floor((eye.x + Math.cos(a) * (l.reach + l.cell * 1.6)) / l.cell);
+      const j = Math.floor((eye.z + Math.sin(a) * (l.reach + l.cell * 1.6)) / l.cell);
+      if (!l.cells.has(`${i},${j}`)) l.cells.set(`${i},${j}`, this.sow(l, i, j));
+    }
   }
 
   private fill(l: Layer, eye: THREE.Vector3) {
-    // The eye moves this far before the next filling.
-    const slack = 1.5;
+    l.at.copy(eye);
     const counts = l.bands.map((b) => b.meshes.map(() => 0));
     // From high up nothing this small can be seen.
     if (eye.y - this.land.heightAt(eye.x, eye.z) < l.reach) {
@@ -322,15 +346,21 @@ export class Undergrowth {
         const take = Math.ceil((got.length / 16) * this.density);
         for (let k = 0; k < take; k++) {
           const d = Math.hypot(got[k * 16 + 12] - eye.x, got[k * 16 + 14] - eye.z);
-          l.bands.forEach((b, q) => {
-            if (d < b.from - slack || d > b.to + slack || k % b.every) return;
+          for (let q = 0; q < l.bands.length; q++) {
+            const b = l.bands[q];
+            if (d < b.from - SLACK || d > b.to + SLACK || k % b.every) continue;
             const v = k % b.meshes.length;
-            const mesh = b.meshes[v];
-            if (counts[q][v] < mesh.instanceMatrix.count) (mesh.instanceMatrix.array as Float32Array).set(got.subarray(k * 16, k * 16 + 16), counts[q][v]++ * 16);
-          });
+            const { instanceMatrix } = b.meshes[v];
+            if (counts[q][v] >= instanceMatrix.count) continue;
+            const to = counts[q][v]++ * 16;
+            for (let e = 0; e < 16; e++) instanceMatrix.array[to + e] = got[k * 16 + e];
+          }
         }
       }
-      if (l.cells.size > 1800) l.cells.clear();
+      if (l.cells.size > 2400) for (const key of l.cells.keys()) {
+        const [i, j] = key.split(',').map(Number);
+        if (Math.hypot(i - ci, j - cj) > span * 2) l.cells.delete(key);
+      }
     }
     l.bands.forEach((b, q) => b.meshes.forEach((mesh, v) => {
       mesh.count = counts[q][v];

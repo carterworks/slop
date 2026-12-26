@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { U } from '../shared';
 import { CAMERA, FIRST_TEXTURE, layOut, nameOf, OBJECT, translate, type Block, type Dim, type Field, type Program, type Type } from './glsl';
 import type { Shaders } from './shaders';
+import { Sieve, type Sifted } from './sieve';
 
 /** What the game asks of whatever draws it. Three's own WebGL renderer has all of it. */
 export interface Renderer {
@@ -16,7 +17,7 @@ export interface Renderer {
 }
 
 // The browser's own names for these, which the types leave out.
-const BUFFER = { copyTo: 8, index: 16, vertex: 32, uniform: 64 } as const;
+const BUFFER = { read: 1, copyFrom: 4, copyTo: 8, index: 16, vertex: 32, uniform: 64, storage: 128, query: 512 } as const;
 const TEXTURE = { copyTo: 2, read: 4, draw: 16 } as const;
 const BOTH_STAGES = 3;
 
@@ -155,6 +156,8 @@ export class Gpu implements Renderer {
   private readonly m = new THREE.Matrix4();
   private readonly solid: { mesh: THREE.Mesh; z: number; order: number }[] = [];
   private readonly clear_: { mesh: THREE.Mesh; z: number; order: number }[] = [];
+  private readonly sieve: Sieve;
+  private sifted = new Map<THREE.Mesh, Sifted>();
   private bound: (GPUBuffer | null)[] = [];
   private drawn: GPURenderPipeline | null = null;
   private indexed: GPUBuffer | null = null;
@@ -162,7 +165,8 @@ export class Gpu implements Renderer {
   private constructor(readonly device: GPUDevice, private readonly canvas: HTMLCanvasElement, private readonly context: GPUCanvasContext, private readonly store: Shaders) {
     const format = navigator.gpu.getPreferredCanvasFormat();
     context.configure({ device, format, alphaMode: 'opaque' });
-    this.ring = device.createBuffer({ size: RING, usage: BUFFER.uniform | BUFFER.copyTo });
+    this.ring = device.createBuffer({ size: RING, usage: BUFFER.uniform | BUFFER.copyTo | BUFFER.copyFrom });
+    this.sieve = new Sieve(device);
     this.nothing = device.createBuffer({ size: 64, usage: BUFFER.vertex });
     this.blit = device.createShaderModule({ code: BLIT });
     this.over = this.full(this.blit, 'over', format);
@@ -178,7 +182,7 @@ export class Gpu implements Renderer {
   static async open(canvas: HTMLCanvasElement, store: Shaders): Promise<Gpu | null> {
     const adapter = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' }).catch(() => null);
     if (!adapter || adapter.info.isFallbackAdapter) return null;
-    const device = await adapter.requestDevice().catch(() => null);
+    const device = await adapter.requestDevice({ requiredFeatures: adapter.features.has('timestamp-query') ? ['timestamp-query'] : [] }).catch(() => null);
     const context = device && canvas.getContext('webgpu') as GPUCanvasContext | null;
     if (!context) return null;
     device.addEventListener('uncapturederror', (e) => console.error(e.error.message));
@@ -299,6 +303,7 @@ export class Gpu implements Renderer {
     const { to, wipe } = this;
     this.encoder ??= this.device.createCommandEncoder();
     this.pass = this.encoder.beginRenderPass({
+      timestampWrites: this.timed(),
       colorAttachments: to.color.map((view, i) => ({ view, resolveTarget: to.resolve[i], loadOp: wipe.color ? 'clear' : 'load', storeOp: 'store', clearValue: this.clearColor })),
       depthStencilAttachment: to.depth && { view: to.depth, depthLoadOp: wipe.depth ? 'clear' : 'load', depthStoreOp: 'store', depthClearValue: 1 },
     });
@@ -306,6 +311,42 @@ export class Gpu implements Renderer {
     this.bound = [];
     this.drawn = this.indexed = null;
     return this.pass;
+  }
+
+  private clock: { set: GPUQuerySet; names: string[] } | null = null;
+
+  private timed(): GPURenderPassTimestampWrites | undefined {
+    const { clock, to } = this;
+    if (!clock || clock.names.length >= 60) return undefined;
+    const i = clock.names.push(`${to.width}x${to.height}${to.samples > 1 ? ` x${to.samples}` : ''}${to.formats.length ? '' : ' depth'}`) - 1;
+    return { querySet: clock.set, beginningOfPassWriteIndex: i * 2, endOfPassWriteIndex: i * 2 + 1 };
+  }
+
+  /** What each pass of a picture costs the GPU, in milliseconds, middling over some frames. */
+  async measure(draw: () => void, frames = 24) {
+    if (!this.device.features.has('timestamp-query')) return [];
+    const set = this.device.createQuerySet({ type: 'timestamp', count: 120 });
+    const all = new Map<string, number[]>();
+    for (let f = 0; f < frames; f++) {
+      this.clock = { set, names: [] };
+      draw();
+      const { names } = this.clock;
+      this.clock = null;
+      const size = names.length * 16;
+      const [to, out] = [BUFFER.query | BUFFER.copyFrom, BUFFER.read | BUFFER.copyTo].map((usage) => this.device.createBuffer({ size, usage }));
+      const encoder = this.device.createCommandEncoder();
+      encoder.resolveQuerySet(set, 0, names.length * 2, to, 0);
+      encoder.copyBufferToBuffer(to, 0, out, 0, size);
+      this.device.queue.submit([encoder.finish()]);
+      await out.mapAsync(1);
+      const t = new BigUint64Array(out.getMappedRange());
+      const seen = new Map<string, number>();
+      names.forEach((n, i) => { const k = seen.get(n) ?? 0; seen.set(n, k + 1); const name = `${n} #${k + 1}`; all.set(name, [...(all.get(name) ?? []), Number(t[i * 2 + 1] - t[i * 2]) / 1e6]); });
+      out.destroy();
+      to.destroy();
+    }
+    set.destroy();
+    return [...all].map(([name, ms]) => ({ name, ms: ms.sort((a, b) => a - b)[ms.length >> 1], share: ms.length / frames }));
   }
 
   private frame(pass: GPURenderPassEncoder) {
@@ -481,7 +522,7 @@ export class Gpu implements Renderer {
     if (gpu && gpu.size === size && plain && updateRanges.length) {
       for (const r of updateRanges) if (r.count) queue.writeBuffer(gpu, r.start * data.BYTES_PER_ELEMENT, data, r.start, r.count);
     } else {
-      if (!gpu || gpu.size !== size) gpu = this.device.createBuffer({ size, usage: BUFFER.copyTo | (index ? BUFFER.index : BUFFER.vertex) });
+      if (!gpu || gpu.size !== size) gpu = this.device.createBuffer({ size, usage: BUFFER.copyTo | (index ? BUFFER.index : BUFFER.vertex | BUFFER.storage) });
       const odd = data.byteLength % 4;
       queue.writeBuffer(gpu, 0, data.buffer, data.byteOffset, data.byteLength - odd);
       if (odd) { const last = new Uint8Array(4); last.set(new Uint8Array(data.buffer, data.byteOffset + data.byteLength - odd, odd)); queue.writeBuffer(gpu, data.byteLength - odd, last); }
@@ -665,16 +706,18 @@ export class Gpu implements Renderer {
       } else break;
     }
     pass.setBindGroup(0, c.group, offsets);
+    const sifted = this.sifted.get(mesh);
     for (let i = 0; i < c.inputs.length; i++) {
       const { name } = c.inputs[i];
       const a = name === 'instanceMatrix' ? inst.instanceMatrix : g.attributes[name];
-      const b = a ? this.buffer(a) : this.nothing;
+      const b = name === 'instanceMatrix' && sifted ? sifted.kept : a ? this.buffer(a) : this.nothing;
       if (this.bound[i] !== b) { pass.setVertexBuffer(i, b); this.bound[i] = b; }
     }
     if (g.index) {
       const b = this.buffer(g.index, true);
       if (this.indexed !== b) { pass.setIndexBuffer(b, g.index.array instanceof Uint16Array ? 'uint16' : 'uint32'); this.indexed = b; }
-      pass.drawIndexed(count, many, first);
+      if (sifted) pass.drawIndexedIndirect(sifted.draws, sifted.at);
+      else pass.drawIndexed(count, many, first);
     } else pass.draw(count, many, first);
     this.info.render.calls++;
     this.info.render.triangles += count / 3 * many;
@@ -694,9 +737,24 @@ export class Gpu implements Renderer {
     this.gather(scene, camera);
     this.solid.sort((a, b) => a.order - b.order || a.z - b.z);
     this.clear_.sort((a, b) => a.order - b.order || b.z - a.z);
+    this.sifted = this.pass ? new Map() : this.sift(camera);
     this.frame(this.begin());
     for (const { mesh } of this.solid) this.draw(mesh, scene, camera);
     for (const { mesh } of this.clear_) this.draw(mesh, scene, camera);
+  }
+
+  private sift(camera: THREE.Camera) {
+    const list = this.solid.flatMap(({ mesh }) => {
+      const m = mesh as THREE.InstancedMesh;
+      const corners = m.geometry.index ? Math.min(m.geometry.index.count - m.geometry.drawRange.start, m.geometry.drawRange.count) : 0;
+      return corners && Sieve.worth(m, corners / 3) ? [{ mesh: m, corners, from: this.buffer(m.instanceMatrix) }] : [];
+    });
+    if (!list.length) return new Map<THREE.Mesh, Sifted>();
+    this.encoder ??= this.device.createCommandEncoder();
+    const flat = camera as THREE.OrthographicCamera;
+    // In a shadow map, whatever is narrower than a texel throws nothing.
+    const small = flat.isOrthographicCamera ? (flat.right - flat.left) / (this.rt?.viewport.z ?? this.to.width) * 0.5 : 0;
+    return this.sieve.sift(this.encoder, { gpu: this.ring, f32: this.f32, i32: this.i32, take: (n) => this.take(n) }, list, this.frustum, small);
   }
 
   private gather(o: THREE.Object3D, camera: THREE.Camera) {

@@ -232,6 +232,10 @@ export class Stones {
       const mesh = p.kind.meshes[Math.min(lod, p.kind.meshes.length - 1)];
       if (mesh.count < mesh.instanceMatrix.count) mesh.setMatrixAt(mesh.count++, p.m);
     }
-    for (const k of this.kinds) for (const m of k.meshes) m.instanceMatrix.needsUpdate = true;
+    for (const k of this.kinds) for (const m of k.meshes) {
+      m.instanceMatrix.clearUpdateRanges();
+      m.instanceMatrix.addUpdateRange(0, m.count * 16);
+      m.instanceMatrix.needsUpdate = true;
+    }
   }
 }
