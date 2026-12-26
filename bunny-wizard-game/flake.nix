@@ -20,6 +20,10 @@
             pkgs.pnpm
             pkgs.ffmpeg
             pkgs.unzip
+            # The game's GLSL goes through these to become WGSL.
+            pkgs.glslang
+            pkgs.spirv-tools
+            pkgs.wgpu-utils
           ]
           ++ pkgs.lib.optional pkgs.stdenv.isLinux pkgs.chromium;
           # tools/play.mjs drives this browser; elsewhere it looks for an installed Chrome.
