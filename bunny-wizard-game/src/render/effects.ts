@@ -226,6 +226,7 @@ export class Effects {
     const inside = Math.hypot(eye.x, eye.z) < 9 && eye.y < t.lamp.y - 1;
     if (inside) all.push({ p: { x: t.cauldron.x + 0.1, y: t.cauldron.y - 0.1, z: t.cauldron.z + 0.3 }, r: 6, c: [1, 0.42, 0.14], k: 1.6 * flick }, { p: { x: 0.78, y: t.cauldron.y + 0.35, z: -2.2 }, r: 5, c: [1, 0.6, 0.28], k: 1.1 * flick }, { p: { x: 0.6, y: t.cauldron.y + 1.2, z: 0.9 }, r: 5.5, c: [1, 0.66, 0.4], k: 0.6 });
     all.push({ p: t.lamp, r: 13, c: [1, 0.55, 0.22], k: (0.5 + night * 1.6) * flick });
+    all.push({ p: t.porch, r: 8, c: [1, 0.55, 0.22], k: (0.4 + night * 1.3) * flick });
     for (const l of LANE_LAMPS) all.push({ p: { x: l.x, y: this.game.land.heightAt(l.x, l.z) + LANE_LAMP_HEIGHT, z: l.z }, r: 11, c: [1, 0.55, 0.22], k: (0.75 + night * 1.2) * flick });
     for (const b of this.game.near) if (b.treasure) all.push({ p: { ...b.at, y: b.at.y + b.h * 0.6 }, r: 7, c: RUNE_COLOR[b.treasure.natures[0]], k: 0.7 });
     for (const e of this.game.effects) {

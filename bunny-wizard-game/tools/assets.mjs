@@ -59,7 +59,7 @@ async function surface([name, id]) {
     '-c:v', 'libwebp', '-quality', '68', `${OUT}/${name}.data.webp`);
 }
 
-async function model([name, { from, size = 1024, lods, keep }]) {
+async function model([name, { from, size = 1024, lods, keep, whole }]) {
   const g = (await files(from)).gltf['1k'].gltf;
   const root = join(tmp, name);
   await save(g.url, join(root, 'model.gltf'));
@@ -73,13 +73,15 @@ async function model([name, { from, size = 1024, lods, keep }]) {
     const mesh = node.getMesh();
     if (!mesh) continue;
     if (keep && !keep.includes(node.getName())) { node.dispose(); continue; }
-    // Where a piece lay in its set means nothing here, so each one stands on its own origin.
+    // Where a piece lay in its set means nothing here, so each one stands on its own origin, unless the set is one thing.
     const m = node.getWorldMatrix();
-    m[12] = m[13] = m[14] = 0;
+    if (!whole) m[12] = m[13] = m[14] = 0;
     transformMesh(mesh, m);
     for (const [i, ratio] of lods.entries()) {
       const copy = doc.createMesh(`${node.getName()}_lod${i}`);
       for (const prim of mesh.listPrimitives()) {
+        // Glass is modelled by the game.
+        if (whole && prim.getMaterial()?.getAlphaMode() === 'BLEND') continue;
         const p = prim.clone();
         for (const s of p.listSemantics()) p.setAttribute(s, p.getAttribute(s).clone());
         if (p.getIndices()) p.setIndices(p.getIndices().clone());
