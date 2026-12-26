@@ -71,7 +71,7 @@ const WATER = /* glsl */ `
   float rings=0.;
   if(uWet>.7){ vec2 q=p.xz*1.6; vec2 c=floor(q); float h=hash12(c), k=fract(t*.9+h); float r=length(fract(q)-.5-(vec2(hash12(c+7.),hash12(c+3.))-.5)*.5); rings=smoothstep(.05,.0,abs(r-k*.4))*(1.-k); n.xz+=rings*.5; n=normalize(n); }
   vec3 v=normalize(uEye-p), r=reflect(-v,n); r.y=abs(r.y);
-  float fres=.03+.97*pow(1.-max(0.,dot(n,v)),5.);
+  float fres=.03+.97*pow(clamp(1.-dot(n,v),0.,1.),5.);
   float hid=textureLod(uCover,landUv(p.xz+r.xz/max(r.y,.12)*7.),3.).a*smoothstep(.95,.25,r.y);
   vec3 sky=mix(uHorizon,uZenith,pow(r.y,.6))*.9+uSunCol*(pow(max(0.,dot(r,uSunDir)),260.)*5.+pow(max(0.,dot(r,uSunDir)),12.)*.12);
   sky=mix(sky,uSkyCol*vec3(.07,.09,.075),min(1.,hid*1.4)); sky*=.72;

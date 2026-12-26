@@ -63,7 +63,7 @@ export class Items {
       const mat = litMaterial({
         side: THREE.DoubleSide,
         fragment: /* glsl */ `
-          vec4 q=texture(uNoise,p.xz*2.+p.y); albedo=vColor*mix(.6,1.3,q.b); vec3 v=normalize(uEye-p); float f=pow(1.-abs(dot(n,v)),2.);
+          vec4 q=texture(uNoise,p.xz*2.+p.y); albedo=vColor*mix(.6,1.3,q.b); vec3 v=normalize(uEye-p); float f=pow(max(0.,1.-abs(dot(n,v))),2.);
           float d=distance(uEye,p), pulse=.6+.4*sin(uTime*1.7+p.x+p.z);
           glow=vec3(${r},${g},${b})*(${kind === 'ember' ? '.55*vColor.r' : '.1'}+f*.5)*pulse*mix(.7,1.7,uNight)*mix(1.,2.4,smoothstep(6.,26.,d));
           thin=.5; gloss=${kind === 'dew' ? '.95' : '.15'};`,

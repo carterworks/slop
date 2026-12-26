@@ -50,7 +50,7 @@ export class Undergrowth {
       this.layers.push({ mesh, cell, reach, per, seed: this.layers.length * 13 + 5, grow, lean, cells: new Map() });
       this.group.add(mesh);
     };
-    add(clump(LEAF.fern, 9, 0.44, 1.05, 1.35, 4, 0.75, 0.16), 8, 66, 17, 0.7, (x, z, r) => {
+    add(clump(LEAF.fern, 10, 0.42, 1.05, 1.15, 5, 0.46, 0.16), 8, 66, 17, 0.7, (x, z, r) => {
       if (bare(x, z) || !dryland(x, z)) return 0;
       const d = smooth(-0.18, 0.12, drift(x, z, 0.05, 301)) * (0.25 + smooth(0.05, 0.35, wood(x, z)));
       return r < d ? 0.55 + hash2(x * 9, z * 9) * 0.85 : 0;
@@ -64,7 +64,7 @@ export class Undergrowth {
       if (bare(x, z) || !dryland(x, z)) return 0;
       return r < smooth(0.1, 0.5, wood(x, z)) * smooth(-0.2, 0.15, drift(x, z, 0.12, 305)) ? 0.7 + hash2(x * 5, z * 5) * 0.8 : 0;
     });
-    add(clump(LEAF.bracken, 6, 0.75, 1.3, 1.1, 3, 0.6, 0.2), 9, 60, 7, 0.6, (x, z, r) => {
+    add(clump(LEAF.bracken, 7, 0.66, 1.25, 0.95, 4, 0.4, 0.2), 9, 60, 7, 0.6, (x, z, r) => {
       if (bare(x, z) || !dryland(x, z)) return 0;
       return r < smooth(0.02, 0.2, drift(x, z, 0.03, 307)) * (1 - smooth(0.25, 0.6, wood(x, z))) ? 0.6 + hash2(x * 5, z * 3) * 0.6 : 0;
     });
@@ -129,8 +129,9 @@ export class Undergrowth {
       vertex: `float d=distance(origin.xz,uEye.xz); vMisc=vec4(position.y*2.2,0.,origin.xz);
         p+=n*(mossLump(p.xz*2.3+origin.xz)-.5)*.13*length(M[0].xyz); p.y-=smoothstep(${(reach * 0.7).toFixed(1)},${reach.toFixed(1)},d)*.8;`,
       fragment: `
-        float lump=mossLump(p.xz*2.1), lx=mossLump((p.xz+vec2(.05,0.))*2.1), lz=mossLump((p.xz+vec2(0.,.05))*2.1);
-        vec4 q=texture(uNoise,p.xz*1.9+p.y), s=texture(uNoise,p.zx*4.3+p.y*2.);
+        vec2 on=p.xz+p.y*vec2(.8,-.6);
+        float lump=mossLump(on*2.1), lx=mossLump((on+vec2(.05,0.))*2.1), lz=mossLump((on+vec2(0.,.05))*2.1);
+        vec4 q=texture(uNoise,on*1.9), s=mix(texture(uNoise,on.yx*4.3),texture(uNoise,on*9.7),.5*smoothstep(9.,2.,distance(uEye,p)));
         albedo=mossOf(lump*.7+vMisc.x*.35,q.b*.55+s.g*.45,texture(uNoise,vMisc.zw*.031).g)*mix(.55,1.25,s.b);
         n=normalize(n-vec3(lx-lump,0.,lz-lump)*2.6+(vec3(s.g,s.r,s.b)-.5)*.7);
         thin=.45; open=mix(.25,1.,clamp(vMisc.x,0.,1.)); gloss=uWet*.05;`,
@@ -138,17 +139,7 @@ export class Undergrowth {
   }
 
   private boulders() {
-    const g = new THREE.IcosahedronGeometry(1, 4);
-    const p = g.attributes.position;
-    const v = new THREE.Vector3();
-    for (let i = 0; i < p.count; i++) {
-      v.fromBufferAttribute(p, i);
-      const lump = fbm(v.x * 1.1 + 9, v.y * 1.1 + v.z * 1.3, 3, 401) * 0.55 + Math.abs(fbm(v.z * 2.3, v.x * 2.1 + v.y, 2, 403)) * 0.3;
-      v.multiplyScalar(0.92 + lump);
-      p.setXYZ(i, v.x, v.y, v.z);
-    }
-    g.computeVertexNormals();
-    const smoothed = weld(g);
+    const smoothed = boulder();
     const mesh = new THREE.InstancedMesh(smoothed, litMaterial({ fragment: ROCK_FRAGMENT }), 600);
     mesh.frustumCulled = false;
     return mesh;
@@ -239,6 +230,21 @@ export class Undergrowth {
     }
     return new Float32Array(out);
   }
+}
+
+/** One lumpy stone, a metre or so in radius. */
+export function boulder(rough = 1, detail = 4) {
+  const g = new THREE.IcosahedronGeometry(1, detail);
+  const p = g.attributes.position;
+  const v = new THREE.Vector3();
+  for (let i = 0; i < p.count; i++) {
+    v.fromBufferAttribute(p, i);
+    const lump = fbm(v.x * 1.1 + 9, v.y * 1.1 + v.z * 1.3, 3, 401) * 0.55 + Math.abs(fbm(v.z * 2.3, v.x * 2.1 + v.y, 2, 403)) * 0.3;
+    v.multiplyScalar(1 + (lump - 0.08) * rough);
+    p.setXYZ(i, v.x, v.y, v.z);
+  }
+  g.computeVertexNormals();
+  return weld(g);
 }
 
 /** Gives touching corners one shared normal, so a lump reads as one stone. */

@@ -1,7 +1,7 @@
 import type { Forest } from '../world/forest';
 import { TREE_SIZE } from '../world/forest';
 import { CRAG_TOP, type Land } from '../world/land';
-import { PLACES, TOWER, place, type PlaceId } from '../world/places';
+import { HOME_TRAIL, PLACES, TOWER, place, type PlaceId } from '../world/places';
 import type { V3 } from '../core/math';
 import { Solids, type Solid } from './solids';
 
@@ -18,6 +18,15 @@ export const LANTERN_SPOTS = [0, 1, 2].map((i) => {
   const p = place('lanterns');
   return { x: p.x + Math.sin(a) * 9, z: p.z + Math.cos(a) * 9 };
 });
+/** Small lamps on the bank of the sunken lane, near enough that one is always in sight of the next. */
+export const LANE_LAMPS = [3, 7, 11, 15, 19, 23].map((i) => {
+  const [ax, az] = HOME_TRAIL[i - 1];
+  const [bx, bz] = HOME_TRAIL[i + 1];
+  const l = Math.hypot(bx - ax, bz - az);
+  return { x: HOME_TRAIL[i][0] + ((bz - az) / l) * 5.6, z: HOME_TRAIL[i][1] - ((bx - ax) / l) * 5.6 };
+});
+export const LANE_LAMP_HEIGHT = 1.5;
+
 export const LANTERN_HEIGHT = 3.6;
 export const BARROW_DOOR = { x: place('barrow').x + 4.6, z: place('barrow').z };
 

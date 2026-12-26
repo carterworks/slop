@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { ease, hash2, mix, rng } from '../core/math';
 import type { Game } from '../game/game';
-import { LANTERN_HEIGHT, LANTERN_SPOTS, STUMP } from '../game/sites';
+import { LANE_LAMPS, LANE_LAMP_HEIGHT, LANTERN_HEIGHT, LANTERN_SPOTS, STUMP } from '../game/sites';
 import { PILLAR_R, PLACES, place, type PlaceId } from '../world/places';
 import { at, loft, merge, tinted, tube, type Rgb } from './kit';
 import { litMaterial, U } from './shared';
@@ -81,6 +81,18 @@ export class Places {
       this.wicks.push(wick);
       this.group.add(mesh, wick);
     }
+    const crook = merge([
+      tube([V(0, -0.4, 0), V(0.04, 0.8, 0), V(-0.02, 1.75, 0.02), V(0.12, 2.05, 0), V(0.34, 1.98, 0)], 0.055, 0.03, 7, 14, [1, 1], [0.1, 0.085, 0.07]),
+      ...[1.32, 1.68].map((h) => at(cyl(0.11, 0.11, 0.03, 8, [0.05, 0.05, 0.055]), 0.34, h, 0)),
+      at(tinted(new THREE.ConeGeometry(0.15, 0.14, 8).toNonIndexed(), [0.05, 0.05, 0.055]), 0.34, 1.77, 0),
+      ...[0, 1, 2, 3].map((i) => at(box(0.014, 0.36, 0.014, [0.05, 0.05, 0.055]), 0.34 + Math.sin(i * 1.571) * 0.09, LANE_LAMP_HEIGHT, Math.cos(i * 1.571) * 0.09)),
+    ]);
+    const spark = at(tinted(new THREE.SphereGeometry(0.075, 10, 8).scale(1, 1.5, 1), [1, 0.6, 0.24]), 0.34, LANE_LAMP_HEIGHT, 0);
+    for (const l of LANE_LAMPS) {
+      const post = new THREE.Mesh(crook, this.prop);
+      const light = new THREE.Mesh(spark, glowMaterial(9));
+      for (const m of [post, light]) { m.position.set(l.x, y(l.x, l.z), l.z); m.rotation.y = Math.atan2(l.x, l.z); this.group.add(m); }
+    }
     const ringOf = (id: PlaceId, n: number, R: number, seed: number, tall: number) => {
       const h = ground(id);
       const r = rng(seed);
@@ -134,7 +146,7 @@ export class Places {
       loft([{ y: -0.6, rx: 1.2 }, { y: 0.1, rx: 0.95 }, { y: 0.45, rx: 0.7 }, { y: 0.8, rx: 1.35 }, { y: 1.15, rx: 1.75 }, { y: 1.2, rx: 1.62 }, { y: 0.92, rx: 1.15 }, { y: 0.8, rx: 0.02 }], 40, { smooth: 4 }),
       ...ringOf('font', 12, 8.5, 61, 2.6),
     ]), this.stone, 'font');
-    const pool = litMaterial({ transparent: true, shadow: false, fragment: 'vec3 v=normalize(uEye-p); vec4 q=texture(uNoise,p.xz*.5+uTime*.02); n=normalize(vec3(q.g-.5,3.,q.b-.5)); vec3 r=reflect(-v,n); glow=mix(vec3(.02,.05,.06),mix(uHorizon,uZenith,abs(r.y))*1.1,.35+.6*pow(1.-max(0.,dot(n,v)),3.)); albedo=vec3(0.); alpha=.95;' });
+    const pool = litMaterial({ transparent: true, shadow: false, fragment: 'vec3 v=normalize(uEye-p); vec4 q=texture(uNoise,p.xz*.5+uTime*.02); n=normalize(vec3(q.g-.5,3.,q.b-.5)); vec3 r=reflect(-v,n); glow=mix(vec3(.02,.05,.06),mix(uHorizon,uZenith,abs(r.y))*1.1,.35+.6*pow(clamp(1.-dot(n,v),0.,1.),3.)); albedo=vec3(0.); alpha=.95;' });
     this.fontWater = put(at(new THREE.CircleGeometry(1.52, 32), 0, 1.09, 0, -Math.PI / 2, 0, 0), pool, 'font');
 
     this.beamMat = new THREE.ShaderMaterial({
@@ -158,7 +170,7 @@ export class Places {
     }
     g.computeVertexNormals();
     const mesh = new THREE.Group();
-    const mat = litMaterial({ shadow: false, fragment: 'vec3 v=normalize(uEye-p); float f=pow(1.-max(0.,dot(n,v)),2.); albedo=vec3(.5); glow=vec3(.55,.75,1.)*(.75+f*1.8+.3*sin(uTime*1.6)); gloss=.6;' });
+    const mat = litMaterial({ shadow: false, fragment: 'vec3 v=normalize(uEye-p); float f=pow(clamp(1.-dot(n,v),0.,1.),2.); albedo=vec3(.5); glow=vec3(.55,.75,1.)*(.75+f*1.8+.3*sin(uTime*1.6)); gloss=.6;' });
     mesh.add(new THREE.Mesh(g, mat));
     const s = this.game.spots[id];
     mesh.position.set(s.x, s.y, s.z);
@@ -201,7 +213,7 @@ export class Places {
       transparent: true, side: THREE.DoubleSide, shadow: false, uniforms: { uMelt: this.iceMelt }, head: 'uniform float uMelt;',
       vertex: 'p.y-=uMelt*2.2*smoothstep(0.,4.,p.y-(modelMatrix*vec4(0.,0.,0.,1.)).y);',
       fragment: /* glsl */ `
-        vec3 v=normalize(uEye-p); vec4 q=texture(uNoise,vec2(vUv.x*2.,p.y*.3)); float f=pow(1.-abs(dot(n,v)),2.);
+        vec3 v=normalize(uEye-p); vec4 q=texture(uNoise,vec2(vUv.x*2.,p.y*.3)); float f=pow(max(0.,1.-abs(dot(n,v))),2.);
         float vein=smoothstep(.12,.0,abs(q.a-.35));
         albedo=mix(vec3(.18,.42,.62),vec3(.75,.88,.95),q.g*.5+f*.5); glow=vec3(.1,.28,.45)*(.35+.25*sin(uTime*.9))*(1.-f)+vein*vec3(.12,.2,.26);
         gloss=.9; thin=.7; alpha=mix(.62,.97,f)*smoothstep(1.,.6,uMelt+q.r*.3);`,

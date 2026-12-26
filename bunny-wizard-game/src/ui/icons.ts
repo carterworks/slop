@@ -1,15 +1,5 @@
 import type { Rune } from '../game/runes';
-
-const PATHS: Record<Rune, string> = {
-  push: 'M4 5v14M8 12h12M15 7l5 5-5 5',
-  pull: 'M4 5v14M20 12H8M13 7l-5 5 5 5',
-  speed: 'M4 6l6 6-6 6M12 6l6 6-6 6',
-  slow: 'M12 4a8 8 0 1 0 .1 0M12 8v4.5l3 1.8',
-  heat: 'M12 3c1 4 6 6 6 11a6 6 0 0 1-12 0c0-3 2-4 2.500-7 2 1 3 2 3.500-4',
-  cool: 'M12 3v18M4.200 7.500l15.600 9M19.800 7.500l-15.600 9',
-  heavy: 'M12 3v9M8 8.500l4 4 4-4M4 16h16v4H4z',
-  light: 'M12 14V4M8 8l4-4 4 4M5 19c2-2.500 4-2.500 7 0s5 2.500 7 0',
-};
+import { RUNE_PATH } from '../render/runes';
 
 export const icon = (r: Rune) =>
-  `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${PATHS[r]}"/></svg>`;
+  `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${RUNE_PATH[r]}"/></svg>`;

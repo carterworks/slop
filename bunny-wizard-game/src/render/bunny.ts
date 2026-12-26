@@ -85,7 +85,7 @@ const furMaterial = (shells: number) => {
       vec4 t=texture(uNoise,vec2(p.x+p.z,p.y)*.9);
       albedo=vColor*${shells ? 'mix(.5,1.3,vMisc.x)' : '.5'};
       thin=.45; open=${shells ? 'mix(.55,1.,vMisc.x)' : '.55'};
-      vec3 v=normalize(uEye-p); glow=vColor*uSkyCol*pow(1.-max(0.,dot(n,v)),3.)*.55;`,
+      vec3 v=normalize(uEye-p); glow=vColor*uSkyCol*pow(clamp(1.-dot(n,v),0.,1.),3.)*.55;`,
   });
   m.vertexColors = true;
   return m;
@@ -453,7 +453,7 @@ export function makeStaff() {
     tube([V(0, 0.47, 0), V(-0.042, 0.53, 0.008), V(-0.055, 0.6, 0.004)], 0.012, 0.005, 7, 12, [1, 1], wood),
     tube([V(0, 0.44, 0), V(0.017, 0.46, 0.012), V(-0.013, 0.48, 0.015), V(0.012, 0.5, 0.013)], 0.006, 0.005, 6, 14, [1, 1], [0.5, 0.36, 0.12]),
   ]);
-  const crystal = new THREE.Mesh(at(tinted(new THREE.OctahedronGeometry(0.032, 1).scale(0.8, 1.35, 0.8), [1, 1, 1]), 0.006, 0.6, 0), glowMaterial(1.4));
+  const crystal = new THREE.Mesh(at(tinted(new THREE.OctahedronGeometry(0.032, 0).scale(0.8, 1.35, 0.8), [1, 1, 1]), 0.006, 0.6, 0), glowMaterial(1.4));
   group.add(new THREE.Mesh(g, propMaterial()), crystal);
   return { group, crystal };
 }

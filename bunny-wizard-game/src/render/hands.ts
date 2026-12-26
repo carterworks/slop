@@ -31,7 +31,7 @@ export class Hands {
     paw.push(tube([V(0.036, 0.02, -0.02), V(0.008, 0.052, -0.022), V(-0.018, 0.045, -0.008)], 0.014, 0.011, 8, 8, [1, 1], PALE));
     paw.push(at(tinted(new THREE.SphereGeometry(0.036, 16, 12).scale(0.8, 1.2, 1), FUR), 0.034, 0.004, -0.008));
     paw.push(tube([V(0.045, -0.01, -0.012), V(0.09, -0.08, -0.05), V(0.14, -0.2, -0.12)], 0.028, 0.034, 10, 8, [1, 1], FUR));
-    const fur = litMaterial({ fragment: 'vec4 q=texture(uNoise,vUv*vec2(3.,.9)+vUv.yx*.2), r=texture(uNoise,vUv*vec2(9.,2.)); albedo=vColor*mix(.5,1.5,q.b*.5+r.b*.5); thin=.4; vec3 v=normalize(uEye-p); glow=vColor*uSkyCol*pow(1.-max(0.,dot(n,v)),2.5)*.5; n=normalize(n+(vec3(r.g,r.b,q.b)-.5)*.6);' });
+    const fur = litMaterial({ fragment: 'vec4 q=texture(uNoise,vUv*vec2(3.,.9)+vUv.yx*.2), r=texture(uNoise,vUv*vec2(9.,2.)); albedo=vColor*mix(.5,1.5,q.b*.5+r.b*.5); thin=.4; vec3 v=normalize(uEye-p); glow=vColor*uSkyCol*pow(clamp(1.-dot(n,v),0.,1.),2.5)*.5; n=normalize(n+(vec3(r.g,r.b,q.b)-.5)*.6);' });
     fur.vertexColors = true;
     const sleeve = at(loft([
       { y: 0, rx: 0.075, rz: 0.082, color: [0.6, 0.4, 0.12] }, { y: 0.008, rx: 0.078, rz: 0.085, color: [0.6, 0.4, 0.12] },

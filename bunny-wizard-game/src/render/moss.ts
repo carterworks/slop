@@ -8,7 +8,7 @@ float mossLump(vec2 q){
   return clamp(a*.62+b*.38+(texture(uNoise,q*.011).g-.5)*.4,0.,1.);
 }
 vec3 mossOf(float lump,float sprig,float patchy){
-  vec3 deep=vec3(.02,.04,.016), tip=mix(vec3(.1,.185,.038),vec3(.215,.27,.045),smoothstep(.35,.75,patchy));
+  vec3 deep=vec3(.02,.04,.016), tip=mix(vec3(.088,.155,.038),vec3(.185,.225,.045),smoothstep(.35,.75,patchy));
   return mix(deep,tip,clamp(lump*.75+sprig*.55-.22,0.,1.));
 }
 `;

@@ -10,7 +10,6 @@ import { Sound } from './audio/sound';
 import { Bunny } from './render/bunny';
 import { Creatures } from './render/creatures';
 import { Effects } from './render/effects';
-import { Greybox } from './render/greybox';
 import { Hands } from './render/hands';
 import { Items } from './render/items';
 import { leafSheet } from './render/leaves';
@@ -19,6 +18,7 @@ import { Places } from './render/places';
 import { RUNE_COLOR } from './render/runes';
 import { landTextures, U } from './render/shared';
 import { setHour } from './render/sky';
+import { Things } from './render/things';
 import { Terrain } from './render/terrain';
 import { Tower } from './render/tower';
 import { Trees } from './render/trees';
@@ -77,9 +77,9 @@ async function main() {
   const bunny = new Bunny();
   const hands = new Hands();
   const effects = new Effects(game, tower);
-  const greybox = new Greybox(game);
+  const things = new Things(game);
   const creatures = new Creatures(game, trees.leafMat, (at) => sound.thump(Math.hypot(at.x - game.pos.x, at.y - game.pos.y, at.z - game.pos.z)));
-  scene.add(terrain.mesh, trees.group, under.group, water(), tower.group, places.group, items.group, bunny.root, hands.group, creatures.group, effects.group, greybox.group);
+  scene.add(terrain.mesh, trees.group, under.group, water(), tower.group, places.group, items.group, bunny.root, hands.group, creatures.group, effects.group, things.group);
 
   let grade: 'low' | 'medium' | 'high' = settings.quality === 'auto' ? 'high' : settings.quality;
   const resize = () => {
@@ -313,7 +313,7 @@ async function main() {
     const trench = game.effects.find((e) => e.kind === 'trench');
     if (trench) U.uTrench.value.set(trench.at.x, trench.at.z, trench.dir.x, trench.dir.z);
     U.uTrenchSize.value.set(trench?.h ?? 0, trench?.r ?? 0);
-    greybox.update(time, cam.position);
+    things.update(time, cam.position);
     creatures.update(dt, time);
     effects.update(dt, time, cam.position, pipe.size.y * QUALITY[grade].scale);
     fade = fadeTo > fade ? Math.min(1, fade + dt * 1.5) : Math.max(0, fade - dt * 0.75);

@@ -43,7 +43,7 @@ He starts with Push and Pull. He can throw himself once for each landing, and mo
 the ground, so there is no flying all the way home. Materials make longer wands, boots, a sail, a belt that carries more
 wands, and gloves for steep ground. Eight places in the valley hold gifts, and each makes his tower taller.
 
-New things are drawn as plain shapes (`src/render/greybox.ts`) until the game is settled.
+Everything loose, grown or laid out for the day is drawn by `src/render/things.ts`, from the models in `src/render/stuff.ts`.
 
 Run everything in `nix develop`:
 

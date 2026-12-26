@@ -33,7 +33,7 @@ export const propMaterial = () => {
 export const glowMaterial = (strength = 1) => {
   const uGlow = { value: strength };
   const uTint = { value: new THREE.Color(1, 1, 1) };
-  const m = litMaterial({ side: THREE.DoubleSide, shadow: false, uniforms: { uGlow, uTint }, head: 'uniform float uGlow; uniform vec3 uTint;', fragment: 'vec3 c=vColor*uTint; albedo=c*.4; glow=c*uGlow;' });
+  const m = litMaterial({ side: THREE.DoubleSide, shadow: false, uniforms: { uGlow, uTint }, head: 'uniform float uGlow; uniform vec3 uTint;', fragment: 'vec3 c=vColor*uTint; float face=abs(dot(n,normalize(uEye-p))); albedo=c*.4; glow=c*uGlow*(.3+.85*face*face*face); gloss=.6;' });
   m.vertexColors = true;
   m.userData.glow = uGlow;
   return m;
@@ -67,12 +67,14 @@ export class Tower {
     this.shape.clear();
     const roof = roofOf(built);
     const r = rng(90);
-    const block = weld(new THREE.BoxGeometry(1, 1, 1, 2, 2, 2));
+    // Flat faces with worn edges. Rounded all over, wet stones shine like beads.
+    const block = new THREE.BoxGeometry(1, 1, 1, 3, 3, 3);
     const p = block.attributes.position;
     for (let i = 0; i < p.count; i++) {
-      const v = V(p.getX(i), p.getY(i), p.getZ(i));
-      v.lerp(v.clone().normalize().multiplyScalar(0.62), 0.16);
-      p.setXYZ(i, v.x, v.y, v.z);
+      const q = [p.getX(i), p.getY(i), p.getZ(i)].map((c) => (Math.abs(c) < 0.3 ? Math.sign(c) * 0.41 : c));
+      const edges = q.filter((c) => Math.abs(c) > 0.45).length;
+      const worn = edges > 1 ? 0.93 + hash2(i, 5, 7) * 0.05 : 1;
+      p.setXYZ(i, q[0] * worn, q[1] * worn, q[2] * worn);
     }
     block.computeVertexNormals();
     weld(block);

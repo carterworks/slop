@@ -111,7 +111,7 @@ vec3 lightUp(vec3 albedo,vec3 n,vec3 p,float thin,float open,float gloss){
   vec3 h=normalize(v+uSunDir);
   float spec=pow(max(0.,dot(n,h)),mix(12.,90.,gloss))*gloss;
   vec3 r=reflect(-v,n);
-  float graze=pow(1.-max(0.,dot(n,v)),4.);
+  float graze=pow(clamp(1.-dot(n,v),0.,1.),4.);
   col+=uSunCol*seen*spec*.8+mix(uHorizon,uZenith,clamp(r.y,0.,1.))*gloss*(.05+.95*graze)*open*smoothstep(-.15,.35,r.y)*mix(1.,.5,under);
   return col;
 }
