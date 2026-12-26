@@ -119,7 +119,12 @@ async function draw(sources) {
   const wet = tint(cut.blades, (r, g, b) => [r * 0.8, g * 0.84, b * 0.66]);
   [[36, 8, 160, 980], [160, 160, 130, 700], [366, 232, 68, 512], [470, 52, 186, 730], [688, 165, 160, 750], [900, 16, 112, 1010]].forEach((box, i) => put(wet, box, [i * 86, 1024, 86, 512]));
   // Thin blades, straight from the turf scan where they stand side by side.
-  [[738, 212, 22, 390], [764, 200, 22, 380], [822, 180, 20, 440], [866, 236, 24, 420]].forEach((box, i) => put(cut.turf, box, [516 + i * 60, 1024, 60, 512]));
+  [[738, 212, 22, 390], [764, 200, 22, 380], [822, 180, 20, 440], [866, 236, 24, 420]].forEach((box, i) => {
+    // Their outline is cut by the mesh, so any gap in the scan is filled in.
+    out.fillStyle = ['#5d7434', '#6b7a3a', '#a08c58', '#57702f'][i];
+    out.fillRect(516 + i * 60, 1024, 60, 512);
+    put(cut.turf, box, [516 + i * 60, 1024, 60, 512]);
+  });
   [[205, 760, 300, 145], [600, 770, 215, 108], [36, 890, 172, 112], [250, 908, 262, 98], [590, 884, 220, 132]].forEach((box, i) => put(cut.turf, box, [768 + (i % 2) * 256, 1024 + (i >> 1) * 170, 256, 170]));
 
   const K = 1024 / 966;

@@ -17,18 +17,18 @@ const COVERED = /* glsl */ `
   float hollow=1.-dot(albedo,vec3(.33));`;
 
 /** Moss takes the tops and the shaded feet, thick enough to have an edge. Snow and sand keep it off. */
-const MOSSED = /* glsl */ `
+const mossed = (more: string, drinks: string) => /* glsl */ `
   float kept=smoothstep(185.,140.,p.y)*(1.-cov.g)*(1.-cov.r);
-  float mossy=smoothstep(.34,.6,face.y*.62+(big.r-.5)*.9+(mid.g-.5)*.4+smoothstep(.5,.0,h)*.22+hollow*.12-.02+MORE)*kept;
+  float mossy=smoothstep(.34,.6,face.y*.62+(big.r-.5)*.9+(mid.g-.5)*.4+smoothstep(.5,.0,h)*.22+hollow*.12-.02+${more})*kept;
   Scan m=scan3(S_CARPET,p*.95,normalize(mix(face,vec3(0.,1.,0.),.35)));
   float thick=smoothstep(.18,.62,mossy+(m.height-.6)*.55*(1.-abs(mossy*2.-1.)));
   float rim=smoothstep(.0,.35,mossy)*(1.-thick);
-  soak(albedo,rough,rain,.3); albedo*=1.-rim*.55;
+  soak(albedo,rough,rain,${drinks}); albedo*=1.-rim*.55;
   vec3 green=m.albedo*mix(vec3(.62,.8,.74),vec3(1.18,1.,.62),smoothstep(.3,.75,big.g))*mix(.7,1.25,mid.b);
   albedo=mix(albedo,green,thick); n=normalize(mix(n,m.n,thick*.85));
   rough=mix(rough,mix(.9,.62,rain),thick); thin=thick*.35;
   open*=mix(1.,m.open*1.2,thick)*mix(.35,1.,smoothstep(-.05,.45,h+face.y*.25));
-  albedo=mix(albedo,vec3(.72,.77,.84),smoothstep(.35,.65,n.y+big.r*.3)*max(cov.r,smoothstep(168.,195.,p.y)));`;
+  albedo=mix(albedo,vec3(.72,.77,.84),smoothstep(.35,.65,n.y+big.r*.3)*max(cov.r,smoothstep(168.,195.,p.y)*(1.-cov.g)));`;
 
 const stoneMaterial = (maps: Part['maps'], more = '0.') => scannedMaterial(maps, {
   vertex: STRETCHED,
@@ -40,7 +40,7 @@ const stoneMaterial = (maps: Part['maps'], more = '0.') => scannedMaterial(maps,
     albedo=lichen*clamp(light*4.6,.3,1.5); n=normalize(n+(fine.n-face)*1.1); rough=mix(.75,fine.rough,.6);
     albedo=mix(albedo,light*vec3(1.5,.8,.45),cov.g);
     open=mix(1.,fine.open,.6);
-    ${MOSSED.replace('MORE', more)}`,
+    ${mossed(more, '.5')}`,
 });
 
 const logMaterial = (maps: Part['maps']) => scannedMaterial(maps, {
@@ -52,13 +52,13 @@ const logMaterial = (maps: Part['maps']) => scannedMaterial(maps, {
     float shed=smoothstep(.45,.62,big.b+(mid.r-.5)*.3);
     albedo=mix(bark.albedo*.8,albedo*vec3(.55,.56,.58),shed); n=normalize(mix(grain,n,shed*.7)); rough=mix(bark.rough,.75,shed);
     open=mix(bark.open,1.,shed*.6);
-    ${MOSSED.replace('MORE', '.08')}`,
+    ${mossed('.08', '.95')}`,
 });
 
 export const fragmentMaterial = (maps: Part['maps'], band: { vertex: string; head: string; fragment: string; uniforms: Record<string, THREE.IUniform> }, tint: string, mossy: string) => scannedMaterial(maps, {
   uniforms: band.uniforms, head: band.head,
   vertex: `${STRETCHED} ${band.vertex}`,
-  fragment: `${band.fragment} ${COVERED} albedo*=${tint}; ${MOSSED.replace('MORE', mossy)}`,
+  fragment: `${band.fragment} ${COVERED} albedo*=${tint}; ${mossed(mossy, '.8')}`,
 });
 
 const across = (g: THREE.BufferGeometry) => { g.computeBoundingBox(); return g.boundingBox!; };
@@ -95,7 +95,11 @@ function unitLog(part: Part) {
       const t = Math.max(0, Math.min(BINS - 0.001, ((a.getX(i) - b.min.x) / s.x) * BINS));
       const q = Math.floor(t);
       const mid = (k: 'x' | 'y') => { const at = (j: number) => (lo[j][k] + hi[j][k]) / 2; return at(q) + (at(q + 1) - at(q)) * (t - q); };
-      a.setXYZ(i, ((a.getX(i) - b.min.x) / s.x) * 2 - 1, (a.getY(i) - mid('x')) / r, (a.getZ(i) - mid('y')) / r);
+      const [y, z] = [(a.getY(i) - mid('x')) / r, (a.getZ(i) - mid('y')) / r];
+      // Forks and stubs are drawn in, since a bunny would walk through whatever stood far off the trunk.
+      const out = Math.hypot(y, z);
+      const k = out > 1.05 ? (1.05 + (out - 1.05) * 0.4) / out : 1;
+      a.setXYZ(i, ((a.getX(i) - b.min.x) / s.x) * 2 - 1, y * k, z * k);
       n.setXYZ(i, n.getX(i) * s.x * 0.5, n.getY(i) * r, n.getZ(i) * r);
     }
     g.normalizeNormals();
@@ -199,6 +203,7 @@ export class Stones {
       for (let k = 0; k < n; k++) this.stand(trunk.tops[roll], new THREE.Vector3(((k + 0.5) / n) * 1.92 - 0.96, 0, (hash2(i, k, 67) - 0.5) * 1.1), flat, true);
       if (hash2(i, 5, 63) > 0.6) return;
       const [x, z, s] = [l.x - dir.x * (l.half + l.r * 0.9), l.z - dir.y * (l.half + l.r * 0.9), l.r * 2.1];
+      if (!forest.spots.room(x, z)) return;
       this.placed.push({ x, z, kind: stumps, m: new THREE.Matrix4().makeRotationY(i).scale(new THREE.Vector3(s, s * 1.25, s)).setPosition(x, land.heightAt(x, z) - 0.02 * s - land.slopeAt(x, z) * 0.3 * s, z) });
     });
   }
@@ -214,6 +219,7 @@ export class Stones {
     if (!top(v, n)) return;
     n.applyNormalMatrix(new THREE.Matrix3().getNormalMatrix(m));
     v.applyMatrix4(m);
+    if (Math.max(this.land.coverAt(v.x, v.z, 0), this.land.coverAt(v.x, v.z, 1)) > 0.25 || v.y > 165) return;
     if (n.y > 0.45 && v.y > this.land.heightAt(v.x, v.z)) this.perches.push({ x: v.x, y: v.y, z: v.z, n, log });
   }
 

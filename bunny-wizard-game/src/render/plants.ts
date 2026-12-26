@@ -140,12 +140,12 @@ const TUFT = 0.24;
 export const grass: Shape = (detail, variant) => {
   const r = rng(71 + variant * 29);
   const j = (a: number, b: number) => a + r() * (b - a);
-  if (detail !== 'near') return mergeGeometries(Array.from({ length: detail === 'mid' ? 4 : 2 }, (_, i) => {
-    const wide = j(0.62, 0.8);
-    return place(ribbon(SHEET.tufts[(i * 2 + variant) % 5], { long: wide * j(0.62, 0.8), wide, lean: j(0, 0.2), bend: 0.35, segs: 2, sway: 0.1, shade: [0.3, 1], tone: r() }), j(-0.1, 0.1), 0, j(-0.1, 0.1), i * 1.6 + r());
+  if (detail !== 'near') return mergeGeometries(Array.from({ length: detail === 'mid' ? 3 : 2 }, (_, i) => {
+    const wide = j(0.62, 0.8) * (detail === 'far' ? 1.35 : 1);
+    return place(ribbon(SHEET.tufts[(i * 2 + variant) % 5], { long: j(0.4, 0.62), wide, lean: j(0, 0.2), bend: 0.35, segs: 2, sway: 0.1, shade: [0.3, 1], tone: r() }), j(-0.1, 0.1), 0, j(-0.1, 0.1), i * 1.6 + r());
   }));
   const parts: THREE.BufferGeometry[] = [];
-  const BLADES = 46;
+  const BLADES = 36;
   for (let i = 0; i < BLADES; i++) {
     const out = Math.sqrt((i + 0.5) / BLADES);
     const a = i * GOLDEN;
@@ -230,7 +230,7 @@ export const reed: Shape = (detail, variant) => {
   return mergeGeometries(Array.from({ length: n }, (_, i) => {
     const out = Math.sqrt((i + 0.5) / n);
     const old = r() < 0.4;
-    return place(ribbon(old ? SHEET.thin[2] : SHEET.thin[i % 2], { long: j(0.8, 1.6), wide: { near: 0.015, mid: 0.032, far: 0.06 }[detail], taper: detail === 'near' ? 0.15 : 0.6, lean: out * 0.16, bend: j(0.05, 0.55), segs: detail === 'near' ? 5 : 2, sway: 0.24, shade: [0.2, 1], tone: old ? 1 : r() }),
+    return place(ribbon(old ? SHEET.thin[2] : SHEET.thin[i % 2], { long: j(0.8, 1.6), wide: { near: 0.017, mid: 0.042, far: 0.075 }[detail], taper: detail === 'near' ? 0.6 : 0.9, lean: out * 0.16, bend: j(0.05, 0.55), segs: detail === 'near' ? 5 : 2, sway: 0.24, shade: [0.2, 1], tone: old ? 1 : r() }),
       Math.sin(i * GOLDEN) * out * 0.3, 0, Math.cos(i * GOLDEN) * out * 0.3, i * GOLDEN + j(-0.6, 0.6));
   }));
 };

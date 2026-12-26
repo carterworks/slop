@@ -11,7 +11,7 @@ import { litMaterial } from './shared';
 import { fragmentMaterial, Stones, type Perch } from './stones';
 
 /** One level of detail of a layer: what is drawn between two distances. */
-interface Band { meshes: THREE.InstancedMesh[]; from: number; to: number }
+interface Band { meshes: THREE.InstancedMesh[]; from: number; to: number; every: number }
 
 interface Layer {
   bands: Band[];
@@ -25,6 +25,7 @@ interface Layer {
   perch?: (p: Perch, r: number) => number;
   lean: number;
   sunk: number;
+  tall: boolean;
   cells: Map<string, Float32Array>;
 }
 
@@ -34,12 +35,16 @@ interface Sowing {
   per: number;
   lean: number;
   sunk?: number;
+  /** Too tall to let stand where a trial or a find must be seen. */
+  tall?: boolean;
   grow: Layer['grow'];
   perch?: Layer['perch'];
   /** Where each level of detail ends, in metres. The last is where the layer thins out to nothing. */
   ends: number[];
   /** Plants stand exactly where those of another layer with the same seed, cell and rule do. */
   seed?: number;
+  /** The last band draws only one plant in so many, for shapes made wide enough to stand for the rest. */
+  thinned?: number;
   /** Casts shadows out to the end of this many bands. */
   shadows?: number;
 }
@@ -66,6 +71,7 @@ export class Undergrowth {
   private readonly layers: Layer[] = [];
   private readonly last = new THREE.Vector3(1e9, 0, 0);
   private readonly solid = new Map<string, { x: number; z: number; r: number }[]>();
+  private readonly finds = new Map<string, { x: number; z: number }[]>();
   private readonly perches = new Map<string, Perch[]>();
   /** Share of plants drawn: lower on slow machines. */
   density = 1;
@@ -95,7 +101,7 @@ export class Undergrowth {
     });
 
     this.add(planted(plants.fern, ['near', 'mid', 'far']), {
-      cell: 8, per: 46, lean: 0.5, ends: [13, 32, 68], shadows: 2,
+      tall: true, cell: 8, per: 46, lean: 0.5, ends: [13, 32, 68], shadows: 1,
       grow: (x, z, r, edge) => {
         if (edge < 0.05 || bare(x, z)) return 0;
         const shade = 0.25 + smooth(0.05, 0.35, wood(x, z)) * 0.75;
@@ -110,11 +116,11 @@ export class Undergrowth {
       perch: (p, r) => (r > 0.86 ? size(p.x, p.z, 0.3, 0.35) : 0),
     });
     this.add(planted(plants.bracken, ['near', 'mid', 'far']), {
-      cell: 9, per: 30, lean: 0.4, ends: [13, 30, 62], shadows: 2,
+      tall: true, cell: 9, per: 30, lean: 0.4, ends: [13, 30, 62], shadows: 1,
       grow: (x, z, r, edge) => (edge < 0.1 || bare(x, z) ? 0 : r < smooth(0.1, 0.32, drift(x, z, 0.035, 307)) * (1 - smooth(0.25, 0.6, wood(x, z))) * 0.75 ? size(x, z, 0.45, 0.65) : 0),
     });
     this.add(planted(plants.grass, ['near', 'mid', 'far'], 3), {
-      cell: 4, per: 92, lean: 0.8, ends: [11, 27, 46],
+      cell: 4, per: 92, lean: 0.8, ends: [10, 24, 44], thinned: 2,
       grow: (x, z, r, edge) => {
         if (edge < 0 || bare(x, z)) return 0;
         const open = 1 - smooth(0.1, 0.45, wood(x, z));
@@ -132,7 +138,7 @@ export class Undergrowth {
       grow: (x, z, r, edge) => (edge < 0 || bare(x, z) ? 0 : r < smooth(0.16, 0.34, drift(x, z, 0.06, 309)) * (1 - smooth(0.3, 0.7, wood(x, z))) * 0.35 ? size(x, z, 0.7, 0.7) : 0),
     });
     this.add(planted(plants.nettle, ['near', 'mid']), {
-      cell: 8, per: 30, lean: 0.2, ends: [14, 40],
+      tall: true, cell: 8, per: 30, lean: 0.2, ends: [14, 40],
       grow: (x, z, r, edge) => (edge < 0.05 || bare(x, z) ? 0 : r < smooth(0.27, 0.42, drift(x, z, 0.05, 325)) * 0.7 ? size(x, z, 0.6, 0.5) : 0),
     });
     this.add(planted(plants.heather, ['near', 'mid', 'far']), {
@@ -165,9 +171,9 @@ export class Undergrowth {
       return r < d ? 0.45 + hash2(x * 11, z * 7) ** 2 * 1.05 : 0;
     };
     const mound = (fine: number) => merge(plants.MOUNDS.map(([x, z, r, h]) => at(new THREE.SphereGeometry(1, 7 * fine, 3 * fine, 0, 6.2832, 0, 1.7).scale(r, h, r), x, 0, z)));
-    const cushion = { seed: 900, cell: 5, per: 20, lean: 1, sunk: 0.05, grow: mossy };
+    const cushion = { seed: 900, tall: true, cell: 5, per: 20, lean: 1, sunk: 0.05, grow: mossy };
     this.add((band, uniforms) => ({ shapes: [mound(band ? 1 : 2)], material: this.cushions(uniforms) }), { ...cushion, ends: [14, 42] });
-    this.add(planted(plants.pelt, ['near'], 1), { ...cushion, ends: [9] });
+    this.add(planted(plants.pelt, ['near'], 1), { ...cushion, ends: [7] });
     this.add(planted(plants.sprigs, ['near']), { cell: 4, per: 0, lean: 1, ends: [9], grow: () => 0, perch: (p, r) => (r < 0.8 ? size(p.x, p.z, 0.7, 0.6) : 0) });
     this.add(scanned(low, 'vec3(.5,.55,.6)', '-.05'), {
       cell: 6, per: 26, lean: 0.9, sunk: 0.03, ends: [12, 40],
@@ -180,11 +186,11 @@ export class Undergrowth {
     });
     const littered = (x: number, z: number) => (bare(x, z) ? 0 : smooth(0.05, 0.4, wood(x, z)));
     this.add(scanned(branches, 'vec3(.5,.47,.45)', '-.16'), {
-      cell: 7, per: 16, lean: 1, sunk: 0, ends: [11, 34],
+      tall: true, cell: 7, per: 16, lean: 1, sunk: 0, ends: [11, 34],
       grow: (x, z, r, edge) => (edge < 0.1 ? 0 : r < littered(x, z) * (0.12 + by(edge, 1.8) * 0.35) ? size(x, z, 0.8, 1.2) : 0),
     });
     this.add(scanned(bark, 'vec3(.55,.5,.46)', '-.1'), {
-      cell: 5, per: 18, lean: 1, sunk: 0.01, ends: [16],
+      cell: 5, per: 18, lean: 1, sunk: 0.05, ends: [16],
       grow: (x, z, r, edge) => (edge < 0 ? 0 : r < littered(x, z) * (0.06 + by(edge, 0.7) * 0.5) ? size(x, z, 0.35, 0.7) : 0),
     });
   }
@@ -209,9 +215,9 @@ export class Undergrowth {
         this.group.add(mesh);
         return mesh;
       });
-      return { meshes, from: i ? from * (1 - BLEND) : 0, to };
+      return { meshes, from: i ? from * (1 - BLEND) : 0, to, every: last ? (o.thinned ?? 1) : 1 };
     });
-    this.layers.push({ bands, cell: o.cell, reach, per: o.per, seed, grow: o.grow, perch: o.perch, lean: o.lean, sunk: o.sunk ?? 0.03, cells: new Map() });
+    this.layers.push({ bands, cell: o.cell, reach, per: o.per, seed, grow: o.grow, perch: o.perch, lean: o.lean, sunk: o.sunk ?? 0.03, tall: o.tall ?? false, cells: new Map() });
   }
 
   private leaves(sheet: THREE.Texture, uniforms: Record<string, THREE.IUniform>, extra: string) {
@@ -256,7 +262,7 @@ export class Undergrowth {
         if(dot_>smoothstep(-.015,.045,p.y-landHeight(p.xz)+(mossLump(p.xz*9.)-.5)*.05)) discard;
         vec2 on=p.xz+p.y*vec2(.8,-.6);
         float lump=mossLump(on*3.1), lx=mossLump((on+vec2(.04,0.))*3.1), lz=mossLump((on+vec2(0.,.04))*3.1);
-        Scan m=scan3(S_CARPET,p*1.05,n); vec4 big=texture(uNoise,p.xz*.09);
+        Scan m=scanOn(scan(S_CARPET,on*1.05),n); vec4 big=texture(uNoise,p.xz*.09);
         albedo=m.albedo*mix(vec3(.62,.82,.72),vec3(1.2,1.02,.6),smoothstep(.3,.75,big.g*.7+vColor.y*.3))*mix(.55,1.15,lump);
         n=normalize(m.n-vec3(lx-lump,0.,lz-lump)*2.2);
         thin=.4; rough=mix(.9,.64,uWet); open=m.open*1.15*mix(.35,1.,clamp(vColor.x,0.,1.));`,
@@ -275,6 +281,10 @@ export class Undergrowth {
     for (const l of this.forest.logs) for (let d = -l.half; d <= l.half; d += l.r) {
       const [x, z] = [l.x + Math.cos(l.yaw) * d, l.z - Math.sin(l.yaw) * d];
       put(this.solid, x, z, { x, z, r: l.r });
+    }
+    for (const s of this.forest.spots.list) for (const x of [-8, 0, 8]) for (const z of [-8, 0, 8]) {
+      const key = `${Math.floor((s.x + x) / 8)},${Math.floor((s.z + z) / 8)}`;
+      this.finds.set(key, [...(this.finds.get(key) ?? []), s]);
     }
     for (const p of this.stones.perches) put(this.perches, p.x, p.z, p);
   }
@@ -313,7 +323,7 @@ export class Undergrowth {
         for (let k = 0; k < take; k++) {
           const d = Math.hypot(got[k * 16 + 12] - eye.x, got[k * 16 + 14] - eye.z);
           l.bands.forEach((b, q) => {
-            if (d < b.from - slack || d > b.to + slack) return;
+            if (d < b.from - slack || d > b.to + slack || k % b.every) return;
             const v = k % b.meshes.length;
             const mesh = b.meshes[v];
             if (counts[q][v] < mesh.instanceMatrix.count) (mesh.instanceMatrix.array as Float32Array).set(got.subarray(k * 16, k * 16 + 16), counts[q][v]++ * 16);
@@ -345,6 +355,7 @@ export class Undergrowth {
     for (let k = 0; k < l.per; k++) {
       const x = (i + hash2(i * 31 + k, j, l.seed)) * l.cell;
       const z = (j + hash2(i, j * 31 + k, l.seed + 1)) * l.cell;
+      if (l.tall && (this.finds.get(`${Math.floor(x / 8)},${Math.floor(z / 8)}`) ?? []).some((s) => Math.hypot(s.x - x, s.z - z) < 4 + hash2(k, i, 11))) continue;
       const size = l.grow(x, z, hash2(i * 17 + k, j * 13, l.seed + 2), this.edge(x, z));
       if (!size) continue;
       const e = 0.6;
