@@ -18,6 +18,8 @@
 - Every tree wears boughs from one sheet, `public/scans/boughs*.webp`, which `node tools/boughs.mjs` lays out from scanned
   twigs and leaves. `src/render/treeModels.ts` grows the shapes, three details each; far trees are pictures taken at start.
 - `node tools/views.mjs <folder> [view ...]` takes the same pictures each time and times a frame at each.
+- `src/render/sculpt.ts` makes bodies from melded eggs and limbs, `fur.ts` gives them a coat, `cloth.ts` weaves and
+  `drape.ts` hangs. `wizard('spy([x, y, z], [x, y, z], fov)')` looks from one point at another; `spy()` stops.
 - Judge rendering changes by looking at pictures, not by reasoning about shaders.
 - Every kind of trial has a test that solves it with a wand. A new kind or rune needs one too.
 - `tests/sweep.test.ts` casts every three runes at each material. A new rune joins it by itself.

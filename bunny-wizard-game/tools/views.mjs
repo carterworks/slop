@@ -42,7 +42,10 @@ const VIEWS = {
   bell: [[-63, -794], [-70, -800], 0.12, 11],
   font: [[1192, 18], [1190, 10], -0.05, 11],
   stone: null, thorns: null, heap: null, braziers: null, perch: null, glide: null,
+  hero: null, back: null, wand: null, wand3: null, stag: null, strider: null, jewels: null,
 };
+/** Close pictures of the bunny and what he meets: from where, around the way it faces, towards what height, how wide. */
+const near = (o, turn, away, up, at, fov) => wizard(`spy([${o.x + Math.sin(turn) * away}, ${o.y + up}, ${o.z + Math.cos(turn) * away}], [${o.x}, ${o.y + at}, ${o.z}], ${fov})`);
 const [out = 'shots', ...names] = process.argv.slice(2);
 const wanted = names.length ? names : Object.keys(VIEWS);
 rmSync(`${out}/sheet.png`, { force: true });
@@ -64,7 +67,32 @@ const look = async ([x, z], to, tilt, hour, y) => {
 };
 for (const name of wanted) {
   if (!(name in VIEWS)) throw new Error(`No view called ${name}. There are: ${Object.keys(VIEWS).join(', ')}`);
+  await wizard('spy()');
   if (VIEWS[name]) await look(...VIEWS[name]);
+  else if (name === 'hero' || name === 'back') {
+    await look([3, 24], [0, 0], 0, 11);
+    const o = await wizard('game.pos');
+    await near(o, name === 'hero' ? 3.6 : 0.75, 2.5, 1.05, 0.62, 38); await step(0.3);
+  } else if (name === 'wand' || name === 'wand3') {
+    await wizard(name === 'wand' ? 'wand("speed")' : 'wand("push", "heat", "light")');
+    await look([3, 24], [40, 0], -0.05, name === 'wand' ? 11 : 21);
+  } else if (name === 'stag' || name === 'strider') {
+    const find = () => page.evaluate((stag) => {
+      const { deer: [d], strider: s } = wizard.creatures;
+      return stag ? { ...d.root.position, yaw: d.yaw } : { x: s.at.x, y: s.body.position.y, z: s.at.z, yaw: s.turn };
+    }, name === 'stag');
+    let o = await find();
+    await look([o.x - 24, o.z], [o.x, o.z], 0, 11);
+    o = await find();
+    await (name === 'stag' ? near(o, o.yaw + 0.9, 3.6, 1.5, 1.15, 40) : near(o, o.yaw + 1.1, 36, 11, -3, 56)); await step(0.1);
+  } else if (name === 'jewels') {
+    const at = await page.evaluate(() => {
+      const { land, items } = wizard.game;
+      return items.filter((i) => i.kind === 'frost').map((i) => ({ ...i.at, slope: land.slopeAt(i.at.x, i.at.z) })).sort((a, b) => a.slope - b.slope)[0];
+    });
+    await look([at.x + 3, at.z + 3], [at.x, at.z], -0.3, 11);
+    await near(at, 0.7, 0.8, 0.62, 0.1, 38); await step(0.1);
+  }
   else if (name === 'stone') {
     const { at } = (await wizard('treasures()'))[1];
     await look([at.x + 3, at.z + 2.4], [at.x, at.z], -0.1, 9);

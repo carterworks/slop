@@ -91,6 +91,8 @@ ${MOSS_GLSL}
 ${SCAN_NAMES}`;
 
 export const LIGHTING = /* glsl */ `
+// Small things set this to look for shade beyond themselves, because their own shadow is only a few texels wide.
+float lift=0.;
 float grain(){ return ign(gl_FragCoord.xy+uDither); }
 float cascadeSeen(int c,vec3 s,float turn){
   vec3 z=uShadowSize[c]; float texel=1./z.z, bias=(.02+z.x*texel*1.6)/z.y, here=s.z-bias;
@@ -155,7 +157,7 @@ vec3 lightUp(vec3 albedo,vec3 n,vec3 p,float thin,float open,float rough,float m
   vec3 v=normalize(uEye-p);
   float far=distance(uEye,p);
   float ndl=dot(n,uSunDir);
-  float seen=max(ndl,thin)>0.?sunSeen(p+n*mix(.03,.12,smoothstep(8.,24.,far))):0.;
+  float seen=max(ndl,thin)>0.?sunSeen(p+n*mix(.03,.12,smoothstep(8.,24.,far))+uSunDir*lift):0.;
   float lit=max(0.,mix(ndl,ndl*.5+.5,thin*.55));
   float back=pow(max(0.,dot(-v,uSunDir)),4.)*thin;
   float high=max(0.,p.y-landHeight(p.xz));
@@ -186,10 +188,18 @@ vec3 lightUp(vec3 albedo,vec3 n,vec3 p,float thin,float open,float rough,float m
 
 export interface MatOptions {
   uniforms?: Uniforms;
+  /** How far towards the sun it looks for shade, in metres, so as not to be blotted by its own coarse shadow. */
+  lift?: number;
   /** Declarations for both stages. */
   head?: string;
-  /** Declarations for the fragment alone, after those that read the scans. */
+  /** Declarations for one stage alone. The scans and their helpers can be read only in the fragment. */
   fragmentHead?: string;
+  vertexHead?: string;
+  /** Extra inputs of a corner, and extra values handed from corners to fragments, by name and type. */
+  attributes?: Record<string, string>;
+  pass?: Record<string, string>;
+  /** For what works out its own light: only `glow` is drawn. */
+  unlit?: boolean;
   /** Runs with `p` (world position), `n` (world normal), `uv` and `color`; may move `p`. */
   vertex?: string;
   /** Must set `albedo`; may set `n`, `thin`, `open`, `rough`, `metal`, `glow`, `alpha`.
@@ -204,10 +214,13 @@ export interface MatOptions {
 /** A lit material and the matching one that draws it into the shadow map. */
 export function litMaterial(o: MatOptions): THREE.ShaderMaterial {
   const uniforms = { ...U, ...o.uniforms };
+  const declare = (how: string, of: Record<string, string> = {}) => Object.entries(of).map(([k, t]) => `${how} ${t} ${k};`).join(' ');
   const vertexShader = /* glsl */ `
     ${COMMON}
+    ${declare('in', o.attributes)} ${declare('out', o.pass)}
     out vec3 vP; out vec3 vN; out vec2 vUv; out vec3 vColor; out vec4 vMisc;
     ${o.head ?? ''}
+    ${o.vertexHead ?? ''}
     void main(){
       mat4 M=modelMatrix;
       #ifdef USE_INSTANCING
@@ -238,6 +251,7 @@ export function litMaterial(o: MatOptions): THREE.ShaderMaterial {
         ${COMMON}
         ${SCAN_GLSL}
         in vec3 vP; in vec3 vN; in vec2 vUv; in vec3 vColor; in vec4 vMisc;
+        ${declare('in', o.pass)}
         ${o.head ?? ''}
         ${o.fragmentHead ?? ''}
         ${main}`,
@@ -247,9 +261,9 @@ export function litMaterial(o: MatOptions): THREE.ShaderMaterial {
   const mat = make(
     /* glsl */ `out vec4 outColor;
     ${LIGHTING}
-    void main(){ ${body}
+    void main(){ lift=${(o.lift ?? 0).toFixed(2)}; ${body}
       ${o.cutout ? 'alpha=clamp((alpha-.5)/max(fwidth(alpha),.0001)+.25+grain()*.5,0.,1.); if(alpha<.02) discard;' : ''}
-      outColor=vec4(lightUp(albedo,normalize(n),p,thin,open,clamp(rough,.04,1.),metal)+glow,alpha);
+      outColor=vec4(${o.unlit ? '' : 'lightUp(albedo,normalize(n),p,thin,open,clamp(rough,.04,1.),metal)+'}glow,alpha);
     }`,
     { alphaToCoverage: o.cutout ?? false, transparent: o.transparent ?? false },
   );
