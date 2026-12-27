@@ -1,10 +1,14 @@
 namespace aeyes.api
 
-bundle Backend = { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, sql.sqlite.Memory, aeyes.accounts.Gate.Memory }
+bundle Backend = { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, sql.sqlite.Memory, aeyes.accounts.Gate.Memory, aeyes.zones.Zones.OnlyDenver }
 
 priv fn ask(method: http.Method, target: str, body: str = "") -> (u16, str) needs { http.App } {
     let r = http.call(method, target, "x-auth-user: ada\r\nx-auth-key: k\r\n", body)
     (r.status, std.text.from_utf8_lossy(r.body.as_bytes()))
+}
+
+priv fn pass(day: str) -> str {
+    "{\"started\":null,\"finished\":\"$day\",\"stopped\":null,\"last_date\":\"$day\",\"seconds\":0,\"fraction\":null}"
 }
 
 test "the diary reads back by day and by work" {
@@ -17,10 +21,10 @@ test "the diary reads back by day and by work" {
             aeyes.diary.Sighting { work: film.clone(), at: aeyes.diary.Moment { unix: 1_766_448_000 }, event: .Finished { key: "1" } },
             aeyes.diary.Sighting { work: film, at: aeyes.diary.Moment { unix: 1_766_361_600 }, event: .Finished { key: "2" } },
         ])?
-        let work = r#""source":"letterboxd","id":"f","medium":"movie","title":"Heat","creator":"","year":1995,"seconds":0"#
-        let line = "\"works\":[{$work,\"fraction\":null,\"finished\":1}]}"
+        let work = r#""source":"letterboxd","id":"f","medium":"movie","title":"Heat","creator":"","year":1995"#
+        let line = "\"works\":[{$work,\"seconds\":0,\"fraction\":null,\"finished\":1}]}"
         assert ask(.Get, "/diary?from=2025-12-22&to=2025-12-23") == (200, "{\"from\":\"2025-12-22\",\"to\":\"2025-12-23\",\"days\":[{\"date\":\"2025-12-23\",$line,{\"date\":\"2025-12-22\",$line]}")
-        assert ask(.Get, "/diary/works") == (200, "{\"works\":[{$work,\"finished\":2,\"last_date\":\"2025-12-23\"}]}")
+        assert ask(.Get, "/diary/works") == (200, "{\"works\":[{$work,\"seconds\":0,\"undated_seconds\":0,\"last_date\":\"2025-12-23\",\"years\":[{\"year\":2025,\"seconds\":0,\"last_date\":\"2025-12-23\"}],\"passes\":[${pass("2025-12-22")},${pass("2025-12-23")}]}]}")
         for bad in ["/diary?from=x", "/diary?from=2025-12-23&to=2025-12-22", "/diary?from=2020-01-01&to=2025-01-01"] {
             assert ask(.Get, bad).0 == 403
         }
@@ -39,5 +43,36 @@ test "sources can be followed and dropped, and only where the server can" {
         assert !ask(.Delete, "/sources/letterboxd").1.contains("dave")
         assert http.call(.Get, "/sources").status == 401
         assert http.call(.Get, "/diary").status == 401
+    }
+}
+
+test "an owner's marks make and unmake a time through" {
+    provide { Backend, aeyes.app.Server(aeyes.app.Config {}) } {
+        aeyes.schema.migrate()?
+        aeyes.accounts.register("ada", "k")?
+        let ada = sql"SELECT id FROM accounts".scalar<i64>()?
+        let game = aeyes.diary.Work { source: "steam", id: "a b/c", medium: .Game, title: "Portal" }
+        aeyes.diary.record(ada, [aeyes.diary.Sighting { work: game, at: aeyes.diary.Moment { unix: 1_766_448_000 }, event: .Spent { key: "1", seconds: 60, ended_at: 1_766_448_060 } }])?
+        let mark = "/diary/marks?source=steam&id=a%20b%2Fc&mark=finished&date=2025-12-24"
+        assert ask(.Put, mark).1.contains(r#""finished":"2025-12-24""#)
+        assert ask(.Put, mark) == ask(.Put, mark)
+        assert ask(.Delete, mark).1.contains(r#""finished":null"#)
+        assert ask(.Put, "/diary/marks?source=steam&id=other&mark=finished&date=2025-12-24").0 == 404
+        for bad in ["mark=eaten&date=2025-12-24", "mark=finished&date=soon", "mark=finished"] {
+            assert ask(.Put, "/diary/marks?source=steam&id=other&$bad").0 == 403
+        }
+        assert http.call(.Put, mark).status == 401
+    }
+}
+
+test "an account's time zone is one that exists" {
+    provide { Backend, aeyes.app.Server(aeyes.app.Config {}) } {
+        aeyes.schema.migrate()?
+        aeyes.accounts.register("ada", "k")?
+        assert ask(.Get, "/diary/time-zone") == (200, r#"{"time_zone":""}"#)
+        assert ask(.Put, "/diary/time-zone", r#"{"time_zone":"America/Denver"}"#) == (200, r#"{"time_zone":"America/Denver"}"#)
+        assert ask(.Put, "/diary/time-zone", r#"{"time_zone":"Mars/Olympus"}"#).0 == 404
+        assert ask(.Put, "/diary/time-zone", "{}").0 == 403
+        assert ask(.Get, "/diary/time-zone") == (200, r#"{"time_zone":"America/Denver"}"#)
     }
 }

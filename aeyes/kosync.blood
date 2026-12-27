@@ -43,7 +43,7 @@ pub fn change_password(req: http.Request, username: str, account: i64) -> http.R
 /// `PUT /syncs/progress`. The newest write always wins, even one further back in the book: the
 /// reader has already asked its owner.
 pub fn push(req: http.Request, account: i64) -> http.Response
-    needs { sql.Db, std.sys.Clock } fails { aeyes.web.Refusal, sql.Error }
+    needs { sql.Db, aeyes.zones.Zones, std.sys.Clock } fails { aeyes.web.Refusal, sql.Error }
 {
     let body = aeyes.web.object_in(req.body_bytes())?
     let document = match aeyes.web.field(body, "document") {

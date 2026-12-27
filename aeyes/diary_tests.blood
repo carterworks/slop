@@ -11,7 +11,7 @@ priv fn book(title: str) -> Work { Work { source: "kosync", id: "abc", medium: .
 priv fn game() -> Work { Work { source: "steam", id: "620", medium: .Game, title: "Portal 2" } }
 
 test "seeing a sighting twice counts it once" {
-    provide { sql.sqlite.Memory } {
+    provide { sql.sqlite.Memory, aeyes.zones.Zones.OnlyDenver } {
         let ada = seed()?
         let seen = [
             Sighting { work: book("Emma"), at: Moment { unix: NOON }, event: .Spent { key: "s1", seconds: 600, ended_at: NOON + 700 } },
@@ -27,7 +27,7 @@ test "seeing a sighting twice counts it once" {
 }
 
 test "a session grows but never shrinks" {
-    provide { sql.sqlite.Memory } {
+    provide { sql.sqlite.Memory, aeyes.zones.Zones.OnlyDenver } {
         let ada = seed()?
         for seconds in [600i64, 900i64, 300i64] {
             record(ada, [Sighting { work: book(""), at: Moment { unix: NOON }, event: .Spent { key: "s1", seconds, ended_at: NOON + seconds } }])?
@@ -37,12 +37,12 @@ test "a session grows but never shrinks" {
 }
 
 test "an empty title does not erase a known one" {
-    provide { sql.sqlite.Memory } {
+    provide { sql.sqlite.Memory, aeyes.zones.Zones.OnlyDenver } {
         let ada = seed()?
         for title in ["", "Emma", ""] {
             record(ada, [Sighting { work: book(title), at: Moment { unix: NOON }, event: .Reached { fraction: 0.5 } }])?
         }
-        assert works(ada)?[0].title == "Emma"
+        assert works(ada)?[0].work.title == "Emma"
     }
 }
 
@@ -51,7 +51,7 @@ priv fn tally(at: i64, seconds: i64) -> Sighting {
 }
 
 test "a lifetime counter becomes time spent only once it grows" {
-    provide { sql.sqlite.Memory } {
+    provide { sql.sqlite.Memory, aeyes.zones.Zones.OnlyDenver } {
         let ada = seed()?
         record(ada, [tally(NOON, 36_000)])?
         assert days(ada, 0, 99_999)?.len() == 0
@@ -71,13 +71,13 @@ test "a lifetime counter becomes time spent only once it grows" {
 }
 
 test "the day is the one lived, not the one in UTC" {
-    assert day_of(Moment { unix: 1_766_457_000, utc_offset_minutes: -420 }) == 20444
-    assert day_of(Moment { unix: 1_766_457_000 }) == 20445
-    assert day_of(Moment { unix: -1 }) == -1
+    assert day_of(1_766_457_000, -420) == 20444
+    assert day_of(1_766_457_000, 0) == 20445
+    assert day_of(-1, 0) == -1
 }
 
 test "a day keeps the last position seen, even if it arrives first" {
-    provide { sql.sqlite.Memory } {
+    provide { sql.sqlite.Memory, aeyes.zones.Zones.OnlyDenver } {
         let ada = seed()?
         record(ada, [Sighting { work: book("Emma"), at: Moment { unix: NOON + 60 }, event: .Reached { fraction: 0.4 } }])?
         record(ada, [Sighting { work: book("Emma"), at: Moment { unix: NOON }, event: .Reached { fraction: 0.9 } }])?
@@ -86,10 +86,103 @@ test "a day keeps the last position seen, even if it arrives first" {
 }
 
 test "one bad sighting leaves nothing behind, and a deleted account records nothing" {
-    provide { sql.sqlite.Memory } {
+    provide { sql.sqlite.Memory, aeyes.zones.Zones.OnlyDenver } {
         let _ = seed()?
         let r = try record(999, [Sighting { work: book("Emma"), at: Moment { unix: NOON }, event: .Reached { fraction: 0.5 } }])
         assert r is .Err(.ForeignKeyViolation)
         assert sql"SELECT count(*) FROM works".scalar<i64>()? == 0
+    }
+}
+
+priv fn reading(at: i64, fraction: f64) -> Sighting {
+    Sighting { work: book("Emma"), at: Moment { unix: at }, event: .Reached { fraction } }
+}
+
+test "a book finished and started again the same evening keeps its finish" {
+    provide { sql.sqlite.Memory, aeyes.zones.Zones.OnlyDenver } {
+        let ada = seed()?
+        record(ada, [reading(NOON - 172_800, 0.1), reading(NOON, 1.0), reading(NOON + 120, 0.02)])?
+        let line = days(ada, 20445, 20445)?[0]
+        assert line.finished == 1 && line.fraction == .Some(0.02)
+
+        record(ada, [reading(NOON + 86_400, 0.3), reading(NOON + 172_800, 0.6), reading(NOON + 259_200, 1.0)])?
+        let passes = works(ada)?[0].passes
+        assert passes.len() == 2
+        assert passes[0].finished == .Some(20445)
+        assert passes[1].started == .Some(20445) && passes[1].finished == .Some(20448)
+    }
+}
+
+test "a reader reporting every page is stored by the quarter hour" {
+    provide { sql.sqlite.Memory, aeyes.zones.Zones.OnlyDenver } {
+        let ada = seed()?
+        let seen: Vec<Sighting> = []
+        for i in 0i64..300i64 { seen.push(reading(NOON + i * 10, 0.2 + i.to_f64() / 10_000.0)) }
+        record(ada, seen)?
+        assert sql"SELECT count(*) FROM entries".scalar<i64>()? == 4
+        assert days(ada, 20445, 20445)?[0].fraction == .Some(0.2 + 299.0 / 10_000.0)
+    }
+}
+
+test "eight hours in august and eight in october are told apart by day and year, and can be two playthroughs" {
+    provide { sql.sqlite.Memory, aeyes.zones.Zones.OnlyDenver } {
+        let ada = seed()?
+        let august: i64 = 1_787_313_600 // 2026-08-21T12:00:00Z, day 20686
+        let october = august + 61 * 86_400
+        let january = october + 90 * 86_400
+        record(ada, [tally(NOON, 36_000), tally(august, 64_800), tally(october, 93_600), tally(january, 97_200)])?
+        let game = works(ada)?[0]
+        assert game.seconds == 97_200 && game.undated_seconds == 36_000
+        assert game.years == [YearLine { year: 2026, seconds: 57_600, last_day: 20747 }, YearLine { year: 2027, seconds: 3_600, last_day: 20837 }]
+        assert game.passes.len() == 1 && game.passes[0].started == .None
+
+        mark(ada, "steam", "620", .Finished, 20686)?
+        mark(ada, "steam", "620", .Started, 20747)?
+        let passes = works(ada)?[0].passes
+        assert passes.len() == 2
+        assert passes[0].seconds == 28_800 && passes[0].finished == .Some(20686)
+        assert passes[1].seconds == 32_400 && passes[1].started == .Some(20747)
+        unmark(ada, "steam", "620", .Started, 20747)?
+        assert works(ada)?[0].passes.len() == 1
+        let unknown: Option<()> = try mark(ada, "steam", "621", .Finished, 20686)
+        assert unknown is .None
+    }
+}
+
+test "setting a time zone moves the days no source gave a zone for, and only those" {
+    provide { sql.sqlite.Memory, aeyes.zones.Zones.OnlyDenver } {
+        let ada = seed()?
+        let late: i64 = 1_766_457_000 // 2025-12-23T02:30Z, still the 22nd in Denver
+        record(ada, [
+            reading(late, 0.5),
+            tally(late, 60), tally(late + 60, 120),
+            Sighting { work: Work { source: "letterboxd", id: "f", medium: .Movie }, at: Moment { unix: late, utc_offset_minutes: .Some(0) }, event: .Finished { key: "1" } },
+        ])?
+        assert days(ada, 20444, 20444)?.len() == 0 && days(ada, 20445, 20445)?.len() == 3
+        set_time_zone(ada, "America/Denver")?
+        assert days(ada, 20444, 20444)?.len() == 2 && days(ada, 20445, 20445)?.len() == 1
+        record(ada, [reading(late + 86_400, 0.6)])?
+        assert days(ada, 20445, 20445)?.len() == 2
+        let unknown: Option<()> = try set_time_zone(ada, "Mars/Olympus")
+        assert unknown is .None
+        assert time_zone(ada)? == "America/Denver"
+    }
+}
+
+test "a version 1 diary opens, and its unzoned days can then be put right" {
+    provide { sql.sqlite.Memory, aeyes.zones.Zones.OnlyDenver } {
+        let _ = sql.migrate([sql.Migration { version: 1, name: "core", up: aeyes.schema.CORE }])?
+        let _ = sql"INSERT INTO accounts (id, username, salt, key_hash, created_at) VALUES (1, 'ada', x'00', x'00', 0)".exec()?
+        let _ = sql"INSERT INTO works (id, account_id, source, source_id, medium, title, creator) VALUES (1, 1, 'kosync', 'a', 'book', 'Emma', '')".exec()?
+        for (kind, key) in [("reached", "20445"), ("spent", "tally:1:2"), ("spent", "x4/s1")] {
+            let _ = sql"INSERT INTO entries (account_id, work_id, kind, entry_key, day, started_at, ended_at, utc_offset_minutes, seconds, fraction) VALUES (1, 1, ${kind}, ${key}, 20445, 1766457000, 1766457000, 0, 60, 0.5)".exec()?
+        }
+        aeyes.schema.migrate()?
+        assert days(1, 0, 99_999)?.len() == 1
+        set_time_zone(1, "America/Denver")?
+        let lines = days(1, 0, 99_999)?
+        assert lines.len() == 2
+        assert lines[0].day == 20445 && lines[0].seconds == 60
+        assert lines[1].day == 20444 && lines[1].fraction == .Some(0.5)
     }
 }

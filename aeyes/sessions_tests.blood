@@ -1,6 +1,6 @@
 namespace aeyes.sessions
 
-bundle Backend = { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, sql.sqlite.Memory, aeyes.accounts.Gate.Memory }
+bundle Backend = { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, sql.sqlite.Memory, aeyes.accounts.Gate.Memory, aeyes.zones.Zones.OnlyDenver }
 
 priv const DOC: str = "0123456789abcdef0123456789abcdef"
 

@@ -5,7 +5,7 @@ priv fn ask(who: str, method: http.Method, target: str, body: str = "") -> (u16,
     (r.status, std.text.from_utf8_lossy(r.body.as_bytes()))
 }
 
-bundle Backend = { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, sql.sqlite.Memory, aeyes.accounts.Gate.Memory }
+bundle Backend = { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, sql.sqlite.Memory, aeyes.accounts.Gate.Memory, aeyes.zones.Zones.OnlyDenver }
 
 priv fn join(who: str) needs { sql.Db, std.sys.Clock, std.sys.Random } fails { sql.Error, aeyes.accounts.Taken, aeyes.accounts.CannotHash } {
     aeyes.schema.migrate()?
@@ -106,6 +106,6 @@ test "syncing a position puts the book in the diary" {
         let account = sql"SELECT id FROM accounts".scalar<i64>()?
         let lines = aeyes.diary.days(account, 0, 999_999)?
         assert lines.len() == 1
-        assert lines[0].title == "Emma" && lines[0].creator == "Jane Austen" && lines[0].fraction == .Some(0.6)
+        assert lines[0].work.title == "Emma" && lines[0].work.creator == "Jane Austen" && lines[0].fraction == .Some(0.6)
     }
 }

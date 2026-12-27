@@ -87,7 +87,7 @@ priv struct Due { account_id: i64, source: str, handle: str, failures: i64 }
 /// Pulls the connection that has waited longest, if one is due, and says whether it did. Claiming
 /// is atomic, so any number of workers may call this at once. A claim that never finishes comes
 /// due again by itself.
-pub fn pull_next(keys: Keys) -> bool needs { sql.Db, http.Client, std.sys.Clock } fails { sql.Error } {
+pub fn pull_next(keys: Keys) -> bool needs { sql.Db, http.Client, aeyes.zones.Zones, std.sys.Clock } fails { sql.Error } {
     let now = aeyes.accounts.now_unix()
     let claimed = sql"""
         UPDATE connections SET next_pull_at = ${now + PULL_EVERY}
@@ -114,7 +114,7 @@ pub fn pull_next(keys: Keys) -> bool needs { sql.Db, http.Client, std.sys.Clock 
     true
 }
 
-priv fn pull(due: Due, keys: Keys) needs { sql.Db, http.Client, std.sys.Clock } fails { CannotPull } {
+priv fn pull(due: Due, keys: Keys) needs { sql.Db, http.Client, aeyes.zones.Zones, std.sys.Clock } fails { CannotPull } {
     let source = find(due.source) ?? fail CannotPull { why: "this server no longer knows this source" }
     let seen = fetch(source, due.handle, keys)?
     let recorded: Option<()> = try aeyes.diary.record(due.account_id, seen)

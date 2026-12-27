@@ -20,11 +20,12 @@ pub struct Work {
     pub year: Option<i64> = .None,
 }
 
-/// A point in time and the zone it was lived in, which decides the day it counts towards.
+/// A point in time and the zone it was lived in, which decides the day it counts towards. Without
+/// an offset, the account's own time zone decides.
 @derive(Copy, Eq, Show)
 pub struct Moment {
     pub unix: i64,
-    pub utc_offset_minutes: i64 = 0,
+    pub utc_offset_minutes: Option<i64> = .None,
 }
 
 /// What a source saw. A `key` is the source's own stable name for the event, so seeing the event
@@ -38,9 +39,9 @@ pub enum Event {
     /// spent up to the sighting's moment. The first sighting has no known date, so it counts
     /// towards the work's total but towards no day.
     Tally { seconds: i64 },
-    /// How far through the work, from 0 to 1. A day keeps the last one seen.
+    /// How far through the work, from 0 to 1.
     Reached { fraction: f64 },
-    /// Got to the end.
+    /// Got to the end. Each key is another time through, so a rewatch needs one of its own.
     Finished { key: str },
 }
 
@@ -53,24 +54,50 @@ pub struct Sighting {
 
 /// Records `sightings` for `account`, all or none. Recording the same sightings again changes
 /// nothing. Fails `sql.Error.ForeignKeyViolation` when the account is gone.
-pub fn record(account: i64, sightings: [Sighting]) needs { sql.Db } fails { sql.Error } {
+pub fn record(account: i64, sightings: [Sighting]) needs { sql.Db, aeyes.zones.Zones } fails { sql.Error } {
     if sightings.len() == 0 { return }
     sql.tx_write(|mut tx: sql.Tx| -> () {
         provide { sql.InTx(tx.id()) } {
-            for sighting in sightings { record_one(account, sighting)? }
+            let zone = aeyes.zones.Zones.find(time_zone(account)?)
+            for sighting in sightings { record_one(account, zone, sighting)? }
         }
     })?
+}
+
+/// A moment on its day.
+@derive(Copy)
+priv struct Placed { unix: i64, day: i64, utc_offset_minutes: i64, is_zone_known: bool }
+
+/// UTC stands in for a zone nobody knows. Setting the account's time zone puts such days right.
+priv fn place(at: Moment, zone: Option<time.TimeZone>) -> Placed {
+    let guess = match zone {
+        .Some(z) => (time.TimeZone.offset_at(z, at.unix).offset_secs / 60).to_i64(),
+        .None => 0,
+    }
+    let utc_offset_minutes = at.utc_offset_minutes ?? guess
+    Placed {
+        unix: at.unix,
+        day: day_of(at.unix, utc_offset_minutes),
+        utc_offset_minutes,
+        is_zone_known: at.utc_offset_minutes is .Some(_),
+    }
+}
+
+/// The day `unix` falls on that far from UTC, as days since 1970-01-01.
+priv fn day_of(unix: i64, utc_offset_minutes: i64) -> i64 {
+    let local = unix + utc_offset_minutes * 60
+    let day = local / 86_400
+    if local % 86_400 < 0 { day - 1 } else { day }
 }
 
 @derive(Copy, sql.Row)
 priv struct KnownWork { id: i64, tally: Option<i64> }
 
-priv fn record_one(account: i64, s: Sighting) needs { sql.Db } fails { sql.Error } {
+priv fn record_one(account: i64, zone: Option<time.TimeZone>, s: Sighting) needs { sql.Db } fails { sql.Error } {
     let w = s.work
-    let medium = medium_name(w.medium)
     let known = sql"""
         INSERT INTO works (account_id, source, source_id, medium, title, creator, year)
-        VALUES (${account}, ${w.source}, ${w.id}, ${medium}, ${w.title}, ${w.creator}, ${w.year})
+        VALUES (${account}, ${w.source}, ${w.id}, ${medium_name(w.medium)}, ${w.title}, ${w.creator}, ${w.year})
         ON CONFLICT (account_id, source, source_id) DO UPDATE SET
           title = CASE WHEN excluded.title <> '' THEN excluded.title ELSE works.title END,
           creator = CASE WHEN excluded.creator <> '' THEN excluded.creator ELSE works.creator END,
@@ -79,34 +106,40 @@ priv fn record_one(account: i64, s: Sighting) needs { sql.Db } fails { sql.Error
     """.returning_one<KnownWork>()?
 
     match s.event {
-        .Spent { key, seconds, ended_at } => record_spent(account, known.id, key, s.at, ended_at, seconds)?,
-        .Tally { seconds } => record_tally(account, known, s.at, seconds)?,
+        .Spent { key, seconds, ended_at } => record_spent(account, known.id, zone, key, s.at, ended_at, seconds)?,
+        .Tally { seconds } => record_tally(account, known, zone, s.at, seconds)?,
         .Reached { fraction } => {
-            let day = day_of(s.at)
+            let p = place(s.at, zone)
             let _ = sql"""
-                INSERT INTO entries (account_id, work_id, kind, entry_key, day, started_at, ended_at, utc_offset_minutes, fraction)
-                VALUES (${account}, ${known.id}, 'reached', ${"$day"}, ${day}, ${s.at.unix}, ${s.at.unix}, ${s.at.utc_offset_minutes}, ${fraction})
+                INSERT INTO entries (account_id, work_id, kind, entry_key, day, started_at, ended_at, utc_offset_minutes, is_zone_known, fraction)
+                VALUES (${account}, ${known.id}, 'reached', ${reached_key(s.at.unix, fraction)}, ${p.day}, ${p.unix}, ${p.unix}, ${p.utc_offset_minutes}, ${p.is_zone_known}, ${fraction})
                 ON CONFLICT (work_id, kind, entry_key) DO UPDATE SET
-                  started_at = excluded.started_at, ended_at = excluded.ended_at, fraction = excluded.fraction
-                WHERE excluded.started_at >= entries.started_at
+                  started_at = min(entries.started_at, excluded.started_at),
+                  ended_at = max(entries.ended_at, excluded.ended_at),
+                  fraction = CASE WHEN excluded.ended_at >= entries.ended_at THEN excluded.fraction ELSE entries.fraction END
             """.exec()?
         },
         .Finished { key } => {
+            let p = place(s.at, zone)
             let _ = sql"""
-                INSERT INTO entries (account_id, work_id, kind, entry_key, day, started_at, ended_at, utc_offset_minutes)
-                VALUES (${account}, ${known.id}, 'finished', ${key}, ${day_of(s.at)}, ${s.at.unix}, ${s.at.unix}, ${s.at.utc_offset_minutes})
+                INSERT INTO entries (account_id, work_id, kind, entry_key, day, started_at, ended_at, utc_offset_minutes, is_zone_known)
+                VALUES (${account}, ${known.id}, 'finished', ${key}, ${p.day}, ${p.unix}, ${p.unix}, ${p.utc_offset_minutes}, ${p.is_zone_known})
                 ON CONFLICT (work_id, kind, entry_key) DO UPDATE SET
                   day = excluded.day, started_at = excluded.started_at, ended_at = excluded.ended_at,
-                  utc_offset_minutes = excluded.utc_offset_minutes
+                  utc_offset_minutes = excluded.utc_offset_minutes, is_zone_known = excluded.is_zone_known
             """.exec()?
         },
     }
 }
 
+/// A reader reports every few pages. One entry per quarter hour and tenth of the book is far less,
+/// yet still tells a finish from the look back that follows it.
+priv fn reached_key(unix: i64, fraction: f64) -> str { "${unix / 900}:${aeyes.passes.tenth(fraction)}" }
+
 @derive(Copy, sql.Row)
 priv struct Span { started_at: i64, ended_at: i64, seconds: i64 }
 
-priv fn record_spent(account: i64, work: i64, key: str, at: Moment, ended_at: i64, seconds: i64)
+priv fn record_spent(account: i64, work: i64, zone: Option<time.TimeZone>, key: str, at: Moment, ended_at: i64, seconds: i64)
     needs { sql.Db } fails { sql.Error }
 {
     let start = at.unix
@@ -121,16 +154,17 @@ priv fn record_spent(account: i64, work: i64, key: str, at: Moment, ended_at: i6
         // The start only moves back, and only far enough for the span to hold the time spent in it.
         start = std.num.min(old.started_at, end - spent)
     }
-    let day = day_of(Moment { unix: start, ..at })
+    let p = place(Moment { unix: start, ..at }, zone)
     let _ = sql"""
-        INSERT INTO entries (account_id, work_id, kind, entry_key, day, started_at, ended_at, utc_offset_minutes, seconds)
-        VALUES (${account}, ${work}, 'spent', ${key}, ${day}, ${start}, ${end}, ${at.utc_offset_minutes}, ${spent})
+        INSERT INTO entries (account_id, work_id, kind, entry_key, day, started_at, ended_at, utc_offset_minutes, is_zone_known, seconds)
+        VALUES (${account}, ${work}, 'spent', ${key}, ${p.day}, ${p.unix}, ${end}, ${p.utc_offset_minutes}, ${p.is_zone_known}, ${spent})
         ON CONFLICT (work_id, kind, entry_key) DO UPDATE SET
-          day = excluded.day, started_at = excluded.started_at, ended_at = excluded.ended_at, seconds = excluded.seconds
+          day = excluded.day, started_at = excluded.started_at, ended_at = excluded.ended_at, seconds = excluded.seconds,
+          utc_offset_minutes = excluded.utc_offset_minutes, is_zone_known = excluded.is_zone_known
     """.exec()?
 }
 
-priv fn record_tally(account: i64, work: KnownWork, at: Moment, seconds: i64) needs { sql.Db } fails { sql.Error } {
+priv fn record_tally(account: i64, work: KnownWork, zone: Option<time.TimeZone>, at: Moment, seconds: i64) needs { sql.Db } fails { sql.Error } {
     match work.tally {
         .None => {
             let _ = sql"UPDATE works SET tally = ${seconds}, undated_seconds = ${seconds} WHERE id = ${work.id}".exec()?
@@ -140,7 +174,7 @@ priv fn record_tally(account: i64, work: KnownWork, at: Moment, seconds: i64) ne
             // A counter that shrank was reset by its owner: start over from the new value.
             let grown = seconds - previous
             if grown > 0 {
-                record_spent(account, work.id, "tally:${at.unix}:$seconds", Moment { unix: at.unix - grown, ..at }, at.unix, grown)?
+                record_spent(account, work.id, zone, "tally:${at.unix}:$seconds", Moment { unix: at.unix - grown, ..at }, at.unix, grown)?
             }
             let _ = sql"UPDATE works SET tally = ${seconds} WHERE id = ${work.id}".exec()?
         },
@@ -161,16 +195,74 @@ pub fn find_spent(account: i64, source: str, key: str) -> Option<SpentAt> needs 
     """.query_opt<SpentAt>()?
 }
 
-/// One work on one day.
-@derive(sql.Row, Eq, Show)
+/// What only a work's owner knows, by the day.
+@derive(Copy, Eq, Show)
+pub enum Mark {
+    /// A new time through began. What came before stays with the earlier one.
+    Started,
+    Finished,
+    /// Gave up, until the work is picked up again.
+    Stopped,
+}
+
+@derive(Copy, Eq, Show)
+pub struct NoSuchWork {}
+
+/// Puts `mark` on a work already in the diary. Marking the same day again changes nothing.
+pub fn mark(account: i64, source: str, id: str, mark: Mark, day: i64) needs { sql.Db } fails { sql.Error, NoSuchWork } {
+    let work = find_work(account, source, id)?
+    let noon = day * 86_400 + 43_200
+    let _ = sql"""
+        INSERT INTO entries (account_id, work_id, kind, entry_key, day, started_at, ended_at, utc_offset_minutes, is_by_owner)
+        VALUES (${account}, ${work}, ${mark_name(mark)}, ${"owner:$day"}, ${day}, ${noon}, ${noon}, 0, 1)
+        ON CONFLICT (work_id, kind, entry_key) DO NOTHING
+    """.exec()?
+}
+
+/// Takes a mark back. Taking back one that was never made changes nothing.
+pub fn unmark(account: i64, source: str, id: str, mark: Mark, day: i64) needs { sql.Db } fails { sql.Error, NoSuchWork } {
+    let work = find_work(account, source, id)?
+    let _ = sql"DELETE FROM entries WHERE work_id = ${work} AND kind = ${mark_name(mark)} AND entry_key = ${"owner:$day"} AND is_by_owner = 1".exec()?
+}
+
+priv fn find_work(account: i64, source: str, id: str) -> i64 needs { sql.Db } fails { sql.Error, NoSuchWork } {
+    let found = sql"SELECT id FROM works WHERE account_id = ${account} AND source = ${source} AND source_id = ${id}".scalar_opt<i64>()?
+    found ?? fail NoSuchWork {}
+}
+
+@derive(Copy, Eq, Show)
+pub struct NoSuchZone {}
+
+/// The zone `account` lives in, as `America/Denver`. Empty until it says so.
+pub fn time_zone(account: i64) -> str needs { sql.Db } fails { sql.Error } {
+    sql"SELECT time_zone FROM accounts WHERE id = ${account}".scalar_opt<str>()? ?? ""
+}
+
+@derive(Copy, sql.Row)
+priv struct Unplaced { id: i64, started_at: i64, day: i64, utc_offset_minutes: i64 }
+
+/// Moves `account` to the zone `name`, and with it every day that no source gave a zone for.
+pub fn set_time_zone(account: i64, name: str) needs { sql.Db, aeyes.zones.Zones } fails { sql.Error, NoSuchZone } {
+    let zone = aeyes.zones.Zones.find(name)
+    if zone is .None { fail NoSuchZone {} }
+    sql.tx_write(|mut tx: sql.Tx| -> () {
+        provide { sql.InTx(tx.id()) } {
+            let _ = sql"UPDATE accounts SET time_zone = ${name} WHERE id = ${account}".exec()?
+            let guessed = sql"SELECT id, started_at, day, utc_offset_minutes FROM entries WHERE account_id = ${account} AND is_zone_known = 0".query_as<Unplaced>()?
+            for e in guessed {
+                let p = place(Moment { unix: e.started_at }, zone)
+                if p.day == e.day && p.utc_offset_minutes == e.utc_offset_minutes { continue }
+                let _ = sql"UPDATE entries SET day = ${p.day}, utc_offset_minutes = ${p.utc_offset_minutes} WHERE id = ${e.id}".exec()?
+            }
+        }
+    })?
+}
+
+/// One work on one day. `finished` counts the times through that ended then.
+@derive(Eq, Show)
 pub struct DayLine {
     pub day: i64,
-    pub source: str,
-    pub id: str,
-    pub medium: str,
-    pub title: str,
-    pub creator: str,
-    pub year: Option<i64>,
+    pub work: Work,
     pub seconds: i64,
     pub fraction: Option<f64>,
     pub finished: i64,
@@ -179,57 +271,184 @@ pub struct DayLine {
 /// What held `account`'s attention on each day from `from` to `to` (days since 1970-01-01, both
 /// included), newest day first and the longest-held work first within it.
 pub fn days(account: i64, from: i64, to: i64) -> Vec<DayLine> needs { sql.Db } fails { sql.Error } {
-    sql"""
-        SELECT e.day AS day, w.source AS source, w.source_id AS id, w.medium AS medium, w.title AS title,
-               w.creator AS creator, w.year AS year, sum(e.seconds) AS seconds, max(e.fraction) AS fraction,
-               sum(CASE WHEN e.kind = 'finished' THEN 1 ELSE 0 END) AS finished
-        FROM entries e JOIN works w ON w.id = e.work_id
-        WHERE e.account_id = ${account} AND e.day BETWEEN ${from} AND ${to}
-        GROUP BY e.day, w.id, w.source, w.source_id, w.medium, w.title, w.creator, w.year
-        ORDER BY e.day DESC, seconds DESC, w.id
-    """.query_as<DayLine>()?
+    let lines: Vec<DayLine> = []
+    for h in histories(account)? {
+        let passes = passes_of(h)
+        let i: u64 = 0
+        while i < h.entries.len() {
+            let day = h.entries[i].day
+            let line = DayLine { day, work: h.work.clone(), seconds: 0, fraction: .None, finished: 0 }
+            let last_seen: i64 = 0
+            while i < h.entries.len() && h.entries[i].day == day {
+                let e = h.entries[i]
+                line.seconds = line.seconds + e.seconds
+                if e.fraction is .Some(_) && (line.fraction is .None || e.ended_at >= last_seen) {
+                    line.fraction = e.fraction
+                    last_seen = e.ended_at
+                }
+                i = i + 1
+            }
+            if day < from || day > to { continue }
+            for p in passes { if p.finished == .Some(day) { line.finished = line.finished + 1 } }
+            if line.seconds > 0 || line.fraction is .Some(_) || line.finished > 0 { lines.push(line) }
+        }
+    }
+    lines.sort_by(|a: DayLine, b: DayLine| -> Ordering {
+        if a.day != b.day { b.day.cmp(a.day) } else { b.seconds.cmp(a.seconds) }
+    })
+    lines
 }
 
-/// One work over its whole life. `seconds` includes time from before aeyes started counting.
-@derive(sql.Row, Eq, Show)
+@derive(Copy, Eq, Show)
+pub struct YearLine { pub year: i64, pub seconds: i64, pub last_day: i64 }
+
+/// One work over its whole life. `seconds` includes `undated_seconds`: time from before aeyes
+/// started counting, which belongs to no day, year or pass.
+@derive(Eq, Show)
 pub struct WorkLine {
-    pub source: str,
-    pub id: str,
-    pub medium: str,
-    pub title: str,
-    pub creator: str,
-    pub year: Option<i64>,
+    pub work: Work,
     pub seconds: i64,
-    pub finished: i64,
+    pub undated_seconds: i64,
     pub last_day: Option<i64>,
+    pub years: Vec<YearLine>,
+    pub passes: Vec<aeyes.passes.Pass>,
 }
 
 /// Every work `account` has spent attention on, most recent first.
 pub fn works(account: i64) -> Vec<WorkLine> needs { sql.Db } fails { sql.Error } {
-    sql"""
-        SELECT w.source AS source, w.source_id AS id, w.medium AS medium, w.title AS title, w.creator AS creator,
-               w.year AS year, w.undated_seconds + coalesce(sum(e.seconds), 0) AS seconds,
-               coalesce(sum(CASE WHEN e.kind = 'finished' THEN 1 ELSE 0 END), 0) AS finished, max(e.day) AS last_day
-        FROM works w LEFT JOIN entries e ON e.work_id = w.id
-        WHERE w.account_id = ${account}
-        GROUP BY w.id, w.source, w.source_id, w.medium, w.title, w.creator, w.year, w.undated_seconds
-        HAVING w.undated_seconds > 0 OR count(e.id) > 0
-        ORDER BY last_day DESC, seconds DESC, w.id
-    """.query_as<WorkLine>()?
+    let lines: Vec<WorkLine> = []
+    for h in histories(account)? {
+        if h.undated_seconds == 0 && h.entries.len() == 0 { continue }
+        let line = WorkLine {
+            work: h.work.clone(),
+            seconds: h.undated_seconds,
+            undated_seconds: h.undated_seconds,
+            last_day: .None,
+            years: [],
+            passes: passes_of(h),
+        }
+        for e in h.entries {
+            line.seconds = line.seconds + e.seconds
+            line.last_day = .Some(e.day)
+            let year = std.time.civil_from_days(e.day).year.to_i64()
+            let n = line.years.len()
+            if n > 0 && line.years[n - 1].year == year {
+                line.years[n - 1] = YearLine { year, seconds: line.years[n - 1].seconds + e.seconds, last_day: e.day }
+            } else {
+                line.years.push(YearLine { year, seconds: e.seconds, last_day: e.day })
+            }
+        }
+        lines.push(line)
+    }
+    lines.sort_by(|a: WorkLine, b: WorkLine| -> Ordering {
+        let (x, y) = (a.last_day ?? -1_000_000, b.last_day ?? -1_000_000)
+        if x != y { y.cmp(x) } else { b.seconds.cmp(a.seconds) }
+    })
+    lines
 }
 
-/// The day `at` falls on where it was lived, as days since 1970-01-01.
-pub fn day_of(at: Moment) -> i64 {
-    let local = at.unix + at.utc_offset_minutes * 60
-    let day = local / 86_400
-    if local % 86_400 < 0 { day - 1 } else { day }
+/// A work and everything recorded about it, oldest day first.
+priv struct History { work: Work, undated_seconds: i64, entries: Vec<Entry> }
+
+@derive(sql.Row)
+priv struct WorkRow {
+    id: i64,
+    source: str,
+    source_id: str,
+    medium: str,
+    title: str,
+    creator: str,
+    year: Option<i64>,
+    undated_seconds: i64,
 }
 
-priv fn medium_name(m: Medium) -> str {
+@derive(sql.Row)
+priv struct Entry {
+    work_id: i64,
+    kind: str,
+    day: i64,
+    started_at: i64,
+    ended_at: i64,
+    seconds: i64,
+    fraction: Option<f64>,
+    is_by_owner: bool,
+}
+
+priv fn histories(account: i64) -> Vec<History> needs { sql.Db } fails { sql.Error } {
+    let works = sql"""
+        SELECT id, source, source_id, medium, title, creator, year, undated_seconds
+        FROM works WHERE account_id = ${account} ORDER BY id
+    """.query_as<WorkRow>()?
+    let entries = sql"""
+        SELECT work_id, kind, day, started_at, ended_at, seconds, fraction, is_by_owner
+        FROM entries WHERE account_id = ${account} ORDER BY work_id, day, started_at, id
+    """.query_as<Entry>()?
+    let out: Vec<History> = []
+    let next: u64 = 0
+    for w in works {
+        let own: Vec<Entry> = []
+        // A work added between the two reads is not in `works`, so its entries are passed over.
+        while next < entries.len() && entries[next].work_id <= w.id {
+            if entries[next].work_id == w.id { own.push(entries[next].clone()) }
+            next = next + 1
+        }
+        out.push(History {
+            work: Work {
+                source: w.source.clone(),
+                id: w.source_id.clone(),
+                medium: medium_named(w.medium),
+                title: w.title.clone(),
+                creator: w.creator.clone(),
+                year: w.year,
+            },
+            undated_seconds: w.undated_seconds,
+            entries: own,
+        })
+    }
+    out
+}
+
+priv fn passes_of(h: History) -> Vec<aeyes.passes.Pass> {
+    let points: Vec<aeyes.passes.Point> = []
+    for e in h.entries { points.push(aeyes.passes.Point { day: e.day, unix: e.started_at, what: what_of(e) }) }
+    let passes = aeyes.passes.of(points)
+    // Time from before aeyes was counting means the first pass began before anything we saw of it.
+    if h.undated_seconds > 0 && passes.len() > 0 {
+        let is_told = false
+        for e in h.entries { if e.kind == "started" && passes[0].started == .Some(e.day) { is_told = true } }
+        if !is_told { passes[0] = aeyes.passes.Pass { started: .None, ..passes[0] } }
+    }
+    passes
+}
+
+priv fn what_of(e: Entry) -> aeyes.passes.What {
+    match e.kind {
+        "reached" => .Reached { fraction: e.fraction ?? 0.0 },
+        "finished" => .Finished { by: if e.is_by_owner { .Owner } else { .Source } },
+        "started" => .Started,
+        "stopped" => .Stopped,
+        _ => .Spent { seconds: e.seconds },
+    }
+}
+
+priv fn mark_name(m: Mark) -> str {
+    match m { .Started => "started", .Finished => "finished", .Stopped => "stopped" }
+}
+
+pub fn medium_name(m: Medium) -> str {
     match m {
         .Book => "book",
         .Movie => "movie",
         .Show => "show",
         .Game => "game",
+    }
+}
+
+priv fn medium_named(name: str) -> Medium {
+    match name {
+        "movie" => .Movie,
+        "show" => .Show,
+        "game" => .Game,
+        _ => .Book,
     }
 }

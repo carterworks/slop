@@ -1,6 +1,6 @@
 namespace aeyes.sources
 
-bundle Backend = { std.sys.Clock.Test, std.sys.Random.Live, std.sys.Stdio.Null, sql.sqlite.Memory, aeyes.accounts.Gate.Memory }
+bundle Backend = { std.sys.Clock.Test, std.sys.Random.Live, std.sys.Stdio.Null, sql.sqlite.Memory, aeyes.accounts.Gate.Memory, aeyes.zones.Zones.OnlyDenver }
 
 priv const FEED: str = """
 <?xml version='1.0' encoding='utf-8'?>
@@ -30,7 +30,7 @@ test "a letterboxd feed gives one dated finish per watch" {
     let seen = aeyes.sources.letterboxd.parse(FEED)?
     assert seen.len() == 2
     assert seen[0].work == aeyes.diary.Work { source: "letterboxd", id: "tmdb:movie/533535", medium: .Movie, title: "Deadpool & Wolverine", year: .Some(2024) }
-    assert aeyes.diary.day_of(seen[0].at) == 20444
+    assert seen[0].at == aeyes.diary.Moment { unix: 20444 * 86_400, utc_offset_minutes: .Some(0) }
     assert seen[1].work.medium == .Show && seen[1].work.id == "tmdb:tv/95396"
     assert (try aeyes.sources.letterboxd.parse("<rss><item></rss")) is .Err(_)
 }

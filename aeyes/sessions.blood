@@ -30,7 +30,7 @@ priv enum Verdict {
 
 /// `PUT /api/v1/stats/sessions`
 pub fn push(req: http.Request, account: i64) -> http.Response
-    needs { sql.Db, std.sys.Clock } fails { aeyes.web.Refusal, sql.Error }
+    needs { sql.Db, aeyes.zones.Zones, std.sys.Clock } fails { aeyes.web.Refusal, sql.Error }
 {
     let body = aeyes.web.object_in(req.body_bytes())?
     let device = aeyes.web.text_in(body, "device_id", 128)? ?? ""
@@ -64,7 +64,7 @@ pub fn push(req: http.Request, account: i64) -> http.Response
                 accepted.push(aeyes.web.text(s.id))
                 sightings.push(aeyes.diary.Sighting {
                     work: aeyes.diary.Work { source: aeyes.kosync.SOURCE, id: s.document.clone(), medium: .Book },
-                    at: aeyes.diary.Moment { unix: s.started_at - lead, utc_offset_minutes: s.utc_offset_minutes },
+                    at: aeyes.diary.Moment { unix: s.started_at - lead, utc_offset_minutes: .Some(s.utc_offset_minutes) },
                     event: .Spent { key: key(device, s.id), seconds: s.seconds, ended_at: s.ended_at - lead },
                 })
             },

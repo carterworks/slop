@@ -85,7 +85,7 @@ priv fn sighting(item: Item) -> Option<aeyes.diary.Sighting> {
             title: item.title.clone(),
             year,
         },
-        at: aeyes.diary.Moment { unix: day * 86_400 },
+        at: aeyes.diary.Moment { unix: day * 86_400, utc_offset_minutes: .Some(0) },
         event: .Finished { key: item.guid.clone() },
     })
 }

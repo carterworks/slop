@@ -1,0 +1,15 @@
+namespace aeyes.zones
+
+/// Knows only Denver, seven hours behind all year.
+pub layer Zones.OnlyDenver: Zones {
+    fn find(name: str) -> Option<time.TimeZone> {
+        if name == "America/Denver" { .Some(time.TimeZone.fixed(-25_200, "MST")) } else { .None }
+    }
+}
+
+test "a folder without zones finds none, and a name cannot leave it" {
+    provide { std.sys.MemFs, Zones.Folder("/nonexistent") } {
+        assert Zones.find("America/Denver") is .None
+        assert Zones.find("../../etc/passwd") is .None
+    }
+}

@@ -1,0 +1,15 @@
+/// Time zones by name, as `America/Denver`. Rules change every year, so they come from the machine
+/// and are read afresh each time instead of being built in.
+namespace aeyes.zones
+
+pub service Zones {
+    fn find(name: str) -> Option<time.TimeZone>
+}
+
+/// Reads zones from a zoneinfo folder. Finds nothing if the folder is missing.
+pub layer Zones.Folder(move dir: str): Zones needs { std.sys.Fs } {
+    fn find(name: str) -> Option<time.TimeZone> {
+        let zone: Option<time.TimeZone> = try time.load_from_dir(dir, name)
+        zone
+    }
+}

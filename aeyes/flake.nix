@@ -61,6 +61,7 @@
             BLOOD_CC = "${pkgs.clang}/bin/clang";
             # The flake pins the compiler, so never let blood download another one into ~/.blood.
             BLOOD_TOOLCHAIN_AUTO = "0";
+            TZDIR = "${pkgs.tzdata}/share/zoneinfo";
           };
         }
       );

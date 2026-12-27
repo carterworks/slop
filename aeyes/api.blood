@@ -20,9 +20,9 @@ pub fn days(req: http.Request, account: i64) -> http.Response
     for i in 0..lines.len() {
         let line = lines[i]
         let o = std.json.object()
-        describe(mut o, line.source, line.id, line.medium, line.title, line.creator, line.year)
+        describe(mut o, line.work)
         o.push("seconds", aeyes.web.number(line.seconds))
-        o.push("fraction", match line.fraction { .Some(f) => std.json.Value.from_f64(f), .None => .Null })
+        o.push("fraction", maybe_fraction(line.fraction))
         o.push("finished", aeyes.web.number(line.finished))
         works.push(o.finish())
         if i + 1 == lines.len() || lines[i + 1].day != line.day {
@@ -40,29 +40,120 @@ pub fn days(req: http.Request, account: i64) -> http.Response
     aeyes.web.answer(200, o.finish())
 }
 
-/// `GET /diary/works`: everything ever recorded, most recent first.
+/// `GET /diary/works`: everything ever recorded, most recent first, with its hours by year and
+/// every time through.
 pub fn works(account: i64) -> http.Response needs { sql.Db } fails { sql.Error } {
     let out: Vec<std.json.Value> = []
-    for line in aeyes.diary.works(account)? {
-        let o = std.json.object()
-        describe(mut o, line.source, line.id, line.medium, line.title, line.creator, line.year)
-        o.push("seconds", aeyes.web.number(line.seconds))
-        o.push("finished", aeyes.web.number(line.finished))
-        o.push("last_date", match line.last_day { .Some(day) => aeyes.web.text(date(day)), .None => .Null })
-        out.push(o.finish())
-    }
+    for line in aeyes.diary.works(account)? { out.push(work_value(line)) }
     let o = std.json.object()
     o.push("works", aeyes.web.list(out))
     aeyes.web.answer(200, o.finish())
 }
 
-priv fn describe(mut o: std.json.ObjectBuilder, source: str, id: str, medium: str, title: str, creator: str, year: Option<i64>) {
-    o.push("source", aeyes.web.text(source))
-    o.push("id", aeyes.web.text(id))
-    o.push("medium", aeyes.web.text(medium))
-    o.push("title", aeyes.web.text(title))
-    o.push("creator", aeyes.web.text(creator))
-    o.push("year", aeyes.web.maybe_number(year))
+priv fn work_value(line: aeyes.diary.WorkLine) -> std.json.Value {
+    let years: Vec<std.json.Value> = []
+    for y in line.years {
+        let o = std.json.object()
+        o.push("year", aeyes.web.number(y.year))
+        o.push("seconds", aeyes.web.number(y.seconds))
+        o.push("last_date", aeyes.web.text(date(y.last_day)))
+        years.push(o.finish())
+    }
+    let passes: Vec<std.json.Value> = []
+    for p in line.passes {
+        let o = std.json.object()
+        o.push("started", maybe_date(p.started))
+        o.push("finished", maybe_date(p.finished))
+        o.push("stopped", maybe_date(p.stopped))
+        o.push("last_date", aeyes.web.text(date(p.last)))
+        o.push("seconds", aeyes.web.number(p.seconds))
+        o.push("fraction", maybe_fraction(p.fraction))
+        passes.push(o.finish())
+    }
+    let o = std.json.object()
+    describe(mut o, line.work)
+    o.push("seconds", aeyes.web.number(line.seconds))
+    o.push("undated_seconds", aeyes.web.number(line.undated_seconds))
+    o.push("last_date", maybe_date(line.last_day))
+    o.push("years", aeyes.web.list(years))
+    o.push("passes", aeyes.web.list(passes))
+    o.finish()
+}
+
+priv fn describe(mut o: std.json.ObjectBuilder, work: aeyes.diary.Work) {
+    o.push("source", aeyes.web.text(work.source))
+    o.push("id", aeyes.web.text(work.id))
+    o.push("medium", aeyes.web.text(aeyes.diary.medium_name(work.medium)))
+    o.push("title", aeyes.web.text(work.title))
+    o.push("creator", aeyes.web.text(work.creator))
+    o.push("year", aeyes.web.maybe_number(work.year))
+}
+
+/// `PUT /diary/marks?source=steam&id=620&mark=finished&date=2026-08-20`. Answers with the work as
+/// it now stands.
+pub fn mark(req: http.Request, account: i64) -> http.Response needs { sql.Db } fails { aeyes.web.Refusal, sql.Error } {
+    let m = marking(req)?
+    try { aeyes.diary.mark(account, m.source, m.id, m.mark, m.day)? } catch {
+        aeyes.diary.NoSuchWork {} => fail aeyes.web.NO_SUCH_WORK,
+        _ => ?,
+    }
+    marked(account, m)?
+}
+
+/// `DELETE /diary/marks?source=steam&id=620&mark=finished&date=2026-08-20`
+pub fn unmark(req: http.Request, account: i64) -> http.Response needs { sql.Db } fails { aeyes.web.Refusal, sql.Error } {
+    let m = marking(req)?
+    try { aeyes.diary.unmark(account, m.source, m.id, m.mark, m.day)? } catch {
+        aeyes.diary.NoSuchWork {} => fail aeyes.web.NO_SUCH_WORK,
+        _ => ?,
+    }
+    marked(account, m)?
+}
+
+priv struct Marking { source: str, id: str, mark: aeyes.diary.Mark, day: i64 }
+
+priv fn marking(req: http.Request) -> Marking fails { aeyes.web.Refusal } {
+    let mark: aeyes.diary.Mark = match aeyes.web.query(req, "mark") ?? "" {
+        "started" => .Started,
+        "finished" => .Finished,
+        "stopped" => .Stopped,
+        _ => fail aeyes.web.INVALID,
+    }
+    Marking {
+        source: aeyes.web.query(req, "source") ?? fail aeyes.web.INVALID,
+        id: aeyes.web.query(req, "id") ?? fail aeyes.web.INVALID,
+        mark,
+        day: day_in(aeyes.web.query(req, "date") ?? "")?,
+    }
+}
+
+priv fn marked(account: i64, m: Marking) -> http.Response needs { sql.Db } fails { sql.Error } {
+    let o = std.json.object()
+    let found: std.json.Value = .Null
+    for line in aeyes.diary.works(account)? {
+        if line.work.source == m.source && line.work.id == m.id { found = work_value(line) }
+    }
+    o.push("work", found)
+    aeyes.web.answer(200, o.finish())
+}
+
+/// `GET /diary/time-zone`
+pub fn time_zone(account: i64) -> http.Response needs { sql.Db } fails { sql.Error } {
+    let o = std.json.object()
+    o.push("time_zone", aeyes.web.text(aeyes.diary.time_zone(account)?))
+    aeyes.web.answer(200, o.finish())
+}
+
+/// `PUT /diary/time-zone` with `{"time_zone":"America/Denver"}`
+pub fn set_time_zone(req: http.Request, account: i64) -> http.Response
+    needs { sql.Db, aeyes.zones.Zones } fails { aeyes.web.Refusal, sql.Error }
+{
+    let name = aeyes.web.text_in(aeyes.web.object_in(req.body_bytes())?, "time_zone", 64)? ?? fail aeyes.web.INVALID
+    try { aeyes.diary.set_time_zone(account, name)? } catch {
+        aeyes.diary.NoSuchZone {} => fail aeyes.web.NO_SUCH_ZONE,
+        _ => ?,
+    }
+    time_zone(account)?
 }
 
 /// `GET /sources`: every source this server has, and who it follows there for this account.
@@ -119,9 +210,20 @@ priv fn source_in(req: http.Request) -> aeyes.sources.Source fails { aeyes.web.R
 }
 
 priv fn day_query(req: http.Request, key: str) -> Option<i64> fails { aeyes.web.Refusal } {
-    let raw = aeyes.web.query(req, key)?
-    let parsed: Option<std.time.Date> = try std.time.parse_date(raw)
-    .Some(std.time.days_from_civil(parsed ?? fail aeyes.web.INVALID))
+    .Some(day_in(aeyes.web.query(req, key)?)?)
+}
+
+priv fn day_in(date: str) -> i64 fails { aeyes.web.Refusal } {
+    let parsed: Option<std.time.Date> = try std.time.parse_date(date)
+    std.time.days_from_civil(parsed ?? fail aeyes.web.INVALID)
 }
 
 priv fn date(day: i64) -> str { std.time.format_date(std.time.civil_from_days(day)) }
+
+priv fn maybe_date(day: Option<i64>) -> std.json.Value {
+    match day { .Some(d) => aeyes.web.text(date(d)), .None => .Null }
+}
+
+priv fn maybe_fraction(fraction: Option<f64>) -> std.json.Value {
+    match fraction { .Some(f) => std.json.Value.from_f64(f), .None => .Null }
+}

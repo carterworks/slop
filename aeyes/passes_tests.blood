@@ -1,0 +1,127 @@
+namespace aeyes.passes
+
+priv const HOUR: i64 = 3600
+
+/// `hour` counts from midnight on `day`.
+priv fn point(day: i64, hour: i64, what: What) -> Point { Point { day, unix: day * 86_400 + hour * HOUR, what } }
+priv fn at(day: i64, hour: i64, fraction: f64) -> Point { point(day, hour, .Reached { fraction }) }
+priv fn spent_on(day: i64, hours: i64) -> Point { point(day, 12, .Spent { seconds: hours * HOUR }) }
+priv fn told(day: i64) -> Point { point(day, 0, .Finished { by: .Source }) }
+priv fn owned(day: i64) -> Point { point(day, 0, .Finished { by: .Owner }) }
+
+test "nothing seen is no pass" { assert of([]).len() == 0 }
+
+test "a break never starts a new pass" {
+    let all = of([spent_on(100, 8), spent_on(160, 8), spent_on(900, 1)])
+    assert all == [Pass { started: .Some(100), last: 900, seconds: 17 * HOUR }]
+}
+
+test "a book read to the end is finished that day, and stays so while its last pages are leafed through" {
+    let all = of([at(1, 20, 0.02), at(2, 20, 0.5), at(3, 20, 1.0), at(3, 21, 0.97), at(3, 22, 0.99), at(4, 9, 0.95)])
+    assert all.len() == 1
+    assert all[0].started == .Some(1) && all[0].finished == .Some(3)
+}
+
+test "looking something up in a finished book is not rereading it" {
+    let all = of([at(1, 20, 0.02), at(3, 20, 1.0), at(9, 9, 0.31), at(9, 10, 1.0), at(12, 9, 0.62), at(12, 10, 0.7)])
+    assert all.len() == 1 && all[0].finished == .Some(3)
+}
+
+test "going back to the start and through again is a second pass" {
+    let all = of([
+        at(1, 20, 0.02), at(2, 20, 0.5), at(3, 20, 1.0),
+        at(3, 22, 0.01), at(5, 20, 0.4), at(6, 20, 0.7), at(7, 20, 0.99),
+    ])
+    assert all.len() == 2
+    assert all[0].finished == .Some(3)
+    assert all[1].started == .Some(3) && all[1].finished == .Some(7)
+}
+
+test "a reread seen only at its start, middle and end counts" {
+    let all = of([at(1, 20, 0.5), at(3, 20, 1.0), at(40, 20, 0.05), at(45, 20, 0.6), at(50, 20, 1.0)])
+    assert all.len() == 2
+    assert all[1].started == .Some(40) && all[1].finished == .Some(50)
+}
+
+test "a reread under way shows how far it is" {
+    let all = of([at(1, 20, 0.5), at(3, 20, 1.0), at(40, 20, 0.05), at(41, 20, 0.15), at(42, 20, 0.25)])
+    assert all.len() == 2
+    assert all[1] == Pass { started: .Some(40), last: 42, fraction: .Some(0.25) }
+}
+
+test "time after a finish goes to the reread, or to the finished pass if there was none" {
+    let reread = of([at(1, 20, 0.5), at(3, 20, 1.0), spent_on(40, 1), at(40, 13, 0.05), at(41, 20, 0.15), at(42, 20, 0.25)])
+    assert reread.len() == 2 && reread[0].seconds == 0 && reread[1].seconds == HOUR
+    let look = of([at(1, 20, 0.5), at(3, 20, 1.0), spent_on(40, 1), at(40, 13, 0.05)])
+    assert look.len() == 1 && look[0].seconds == HOUR && look[0].last == 40
+}
+
+test "a peek at the last page is not a finish once reading goes on" {
+    let first_seen_there = of([at(1, 20, 1.0), at(1, 21, 0.01), at(2, 20, 0.2)])
+    assert first_seen_there == [Pass { started: .Some(1), last: 2, fraction: .Some(0.2) }]
+    let from_the_start = of([at(1, 20, 0.01), Point { day: 1, unix: 86_400 + 20 * HOUR + 60, what: .Reached { fraction: 1.0 } }, at(1, 21, 0.01), at(9, 20, 1.0)])
+    assert from_the_start.len() == 1
+}
+
+test "a book first seen at its end is finished" {
+    assert of([at(5, 20, 1.0)])[0].finished == .Some(5)
+}
+
+test "every viewing a source tells of is its own pass, even two in a day" {
+    let all = of([told(300), told(10), told(10)])
+    assert all.len() == 3
+    assert all[0].finished == .Some(10) && all[1].finished == .Some(10) && all[2].finished == .Some(300)
+    assert all[0].started == .None
+}
+
+test "being told of a finish already seen moves it, but a year later it is another" {
+    let told_soon = of([at(1, 20, 0.5), at(3, 20, 1.0), told(5)])
+    assert told_soon.len() == 1 && told_soon[0].finished == .Some(5)
+    assert of([at(1, 20, 0.5), at(3, 20, 1.0), told(400)]).len() == 2
+}
+
+test "an owner who finished before the reader noticed is believed" {
+    let all = of([at(1, 20, 0.5), owned(3), at(4, 20, 1.0)])
+    assert all.len() == 1 && all[0].finished == .Some(3)
+}
+
+test "an owner marks playthroughs that a platform cannot tell apart" {
+    let all = of([
+        spent_on(100, 8), owned(100), spent_on(101, 2),
+        point(160, 0, .Started), spent_on(160, 8), owned(165),
+    ])
+    assert all == [
+        Pass { started: .Some(100), finished: .Some(100), last: 101, seconds: 10 * HOUR },
+        Pass { started: .Some(160), finished: .Some(165), last: 165, seconds: 8 * HOUR },
+    ]
+}
+
+test "finishing again without saying when it began takes the time since the last finish" {
+    let all = of([spent_on(100, 8), owned(100), spent_on(160, 6), owned(165)])
+    assert all.len() == 2
+    assert all[0].seconds == 8 * HOUR && all[1].seconds == 6 * HOUR && all[1].started == .Some(160)
+}
+
+test "starting over leaves the earlier pass unfinished" {
+    let all = of([spent_on(100, 8), point(160, 0, .Started), spent_on(160, 1)])
+    assert all.len() == 2 && all[0].finished == .None && all[0].seconds == 8 * HOUR
+}
+
+test "giving up lasts until the work is picked up again" {
+    let gave_up = [at(1, 20, 0.3), point(4, 0, .Stopped), at(6, 20, 0.3)]
+    assert of(gave_up)[0].stopped == .Some(4)
+    let went_on = of([at(1, 20, 0.3), point(4, 0, .Stopped), at(6, 20, 0.45), at(9, 20, 1.0)])
+    assert went_on.len() == 1 && went_on[0].stopped == .None && went_on[0].finished == .Some(9)
+}
+
+test "a start marked by hand is where the pass began" {
+    let all = of([point(1, 0, .Started), at(5, 20, 0.6), at(6, 20, 1.0)])
+    assert all.len() == 1 && all[0].started == .Some(1) && all[0].finished == .Some(6)
+}
+
+test "the order points arrive in changes nothing" {
+    let points = [at(1, 20, 0.5), at(3, 20, 1.0), at(40, 20, 0.05), spent_on(40, 1), at(45, 20, 0.6), owned(50), told(900)]
+    let back: Vec<Point> = []
+    for i in 0..points.len() { back.push(points[points.len() - 1 - i]) }
+    assert of(points) == of(back)
+}

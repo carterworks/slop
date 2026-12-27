@@ -24,9 +24,13 @@ priv const WORKS: u32 = 14
 priv const SOURCES: u32 = 15
 priv const CONNECT: u32 = 16
 priv const DISCONNECT: u32 = 17
+priv const MARK: u32 = 18
+priv const UNMARK: u32 = 19
+priv const TIME_ZONE: u32 = 20
+priv const SET_TIME_ZONE: u32 = 21
 
 pub layer Server(move config: Config): http.App
-    needs { sql.Db, aeyes.accounts.Gate, std.sys.Clock, std.sys.Random, std.sys.Stdio }
+    needs { sql.Db, aeyes.accounts.Gate, aeyes.zones.Zones, std.sys.Clock, std.sys.Random, std.sys.Stdio }
 {
     fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
         b.add(http.Method.Get, "/healthcheck", HEALTHCHECK)?
@@ -44,6 +48,10 @@ pub layer Server(move config: Config): http.App
         b.add(http.Method.Put, "/api/v1/stats/sessions", PUSH_SESSIONS)?
         b.add(http.Method.Get, "/diary", DAYS)?
         b.add(http.Method.Get, "/diary/works", WORKS)?
+        b.add(http.Method.Put, "/diary/marks", MARK)?
+        b.add(http.Method.Delete, "/diary/marks", UNMARK)?
+        b.add(http.Method.Get, "/diary/time-zone", TIME_ZONE)?
+        b.add(http.Method.Put, "/diary/time-zone", SET_TIME_ZONE)?
         b.add(http.Method.Get, "/sources", SOURCES)?
         b.add(http.Method.Put, "/sources/{source}", CONNECT)?
         b.add(http.Method.Delete, "/sources/{source}", DISCONNECT)?
@@ -53,7 +61,7 @@ pub layer Server(move config: Config): http.App
 }
 
 priv fn answer(config: Config, req: http.Request) -> http.Response
-    needs { sql.Db, aeyes.accounts.Gate, std.sys.Clock, std.sys.Random, std.sys.Stdio }
+    needs { sql.Db, aeyes.accounts.Gate, aeyes.zones.Zones, std.sys.Clock, std.sys.Random, std.sys.Stdio }
 {
     try { answer_or_break(config, req)? } catch {
         // The account was deleted while this request was on its way.
@@ -63,7 +71,7 @@ priv fn answer(config: Config, req: http.Request) -> http.Response
 }
 
 priv fn answer_or_break(config: Config, req: http.Request) -> http.Response
-    needs { sql.Db, aeyes.accounts.Gate, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { sql.Error }
+    needs { sql.Db, aeyes.accounts.Gate, aeyes.zones.Zones, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { sql.Error }
 {
     try { route(config, req)? } catch {
         aeyes.web.Refusal { status, code, message } => aeyes.web.refuse(aeyes.web.Refusal { status, code, message }),
@@ -78,7 +86,7 @@ priv fn broken(what: str) -> http.Response needs { std.sys.Stdio } {
 }
 
 priv fn route(config: Config, req: http.Request) -> http.Response
-    needs { sql.Db, aeyes.accounts.Gate, std.sys.Clock, std.sys.Random }
+    needs { sql.Db, aeyes.accounts.Gate, aeyes.zones.Zones, std.sys.Clock, std.sys.Random }
     fails { aeyes.web.Refusal, sql.Error, aeyes.accounts.CannotHash }
 {
     if http.unmatched_response(req) is .Some(unmatched) { return unmatched }
@@ -119,6 +127,10 @@ priv fn route(config: Config, req: http.Request) -> http.Response
         PUSH_SESSIONS => aeyes.sessions.push(req, account)?,
         DAYS => aeyes.api.days(req, account)?,
         WORKS => aeyes.api.works(account)?,
+        MARK => aeyes.api.mark(req, account)?,
+        UNMARK => aeyes.api.unmark(req, account)?,
+        TIME_ZONE => aeyes.api.time_zone(account)?,
+        SET_TIME_ZONE => aeyes.api.set_time_zone(req, account)?,
         SOURCES => aeyes.api.sources(account, config.keys)?,
         CONNECT => aeyes.api.connect(req, account, config.keys)?,
         DISCONNECT => aeyes.api.disconnect(req, account, config.keys)?,
