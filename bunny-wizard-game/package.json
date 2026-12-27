@@ -1,0 +1,28 @@
+{
+  "name": "bunny-wizard-game",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "play": "node tools/play.mjs"
+  },
+  "dependencies": {
+    "@fontsource/im-fell-english": "^5.3.1",
+    "three": "0.187.0"
+  },
+  "devDependencies": {
+    "@gltf-transform/core": "^4.5.1",
+    "@gltf-transform/extensions": "^4.5.1",
+    "@gltf-transform/functions": "^4.5.1",
+    "@types/three": "0.187.0",
+    "meshoptimizer": "^1.3.0",
+    "playwright-core": "^1.66.1",
+    "typescript": "7.0.2",
+    "vite": "8.4.0",
+    "vitest": "5.1.2"
+  }
+}
