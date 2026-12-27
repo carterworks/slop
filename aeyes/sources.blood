@@ -1,0 +1,148 @@
+/// Sources we pull from: other services that already know what an account watched or played.
+///
+/// An adapter is one module that checks a handle and turns one service's answer into
+/// [[aeyes.diary.Sighting]]s. This module does the rest for all of them: who is connected, when
+/// each is due, and what went wrong. To add a source, write its module and give it a line in
+/// [[ALL]], [[name]], [[is_handle]] and [[fetch]].
+namespace aeyes.sources
+
+@derive(Copy, Eq, Show)
+pub enum Source { Letterboxd, Steam }
+
+pub const ALL: [Source; 2] = [Source.Letterboxd, Source.Steam]
+
+/// Keys the operator holds for services that want one. Empty turns the source off.
+pub struct Keys { pub steam: str = "" }
+
+/// Why nothing came back, in words for the account's owner.
+@derive(Eq, Show)
+pub struct CannotPull { pub why: str }
+
+pub fn name(source: Source) -> str {
+    match source { .Letterboxd => "letterboxd", .Steam => "steam" }
+}
+
+/// Whether `handle` could name someone at `source`.
+pub fn is_handle(source: Source, handle: str) -> bool {
+    match source {
+        .Letterboxd => aeyes.sources.letterboxd.is_handle(handle),
+        .Steam => aeyes.sources.steam.is_handle(handle),
+    }
+}
+
+priv fn fetch(source: Source, handle: str, keys: Keys) -> Vec<aeyes.diary.Sighting>
+    needs { http.Client, std.sys.Clock } fails { CannotPull }
+{
+    match source {
+        .Letterboxd => aeyes.sources.letterboxd.parse(get(aeyes.sources.letterboxd.url(handle))?)?,
+        .Steam => aeyes.sources.steam.parse(get(aeyes.sources.steam.url(handle, keys.steam))?, aeyes.accounts.now_unix())?,
+    }
+}
+
+pub fn is_configured(source: Source, keys: Keys) -> bool {
+    match source { .Steam => keys.steam != "", _ => true }
+}
+
+pub fn find(wanted: str) -> Option<Source> {
+    for source in ALL { if name(source) == wanted { return .Some(source) } }
+    .None
+}
+
+priv const PULL_EVERY: i64 = 6 * 3600
+priv const RETRY_FIRST: i64 = 15 * 60
+priv const RETRY_LAST: i64 = 86_400
+
+@derive(sql.Row, Eq, Show)
+pub struct Connection {
+    pub source: str,
+    pub handle: str,
+    pub pulled_at: Option<i64>,
+    pub last_error: Option<str>,
+}
+
+pub fn connections(account: i64) -> Vec<Connection> needs { sql.Db } fails { sql.Error } {
+    sql"SELECT source, handle, pulled_at, last_error FROM connections WHERE account_id = ${account} ORDER BY source"
+        .query_as<Connection>()?
+}
+
+/// Follows `handle` at `source` for `account`, in place of any earlier handle there. The first
+/// pull is due at once.
+pub fn connect(account: i64, source: Source, handle: str) needs { sql.Db, std.sys.Clock } fails { sql.Error } {
+    let _ = sql"""
+        INSERT INTO connections (account_id, source, handle, next_pull_at)
+        VALUES (${account}, ${name(source)}, ${handle}, ${aeyes.accounts.now_unix()})
+        ON CONFLICT (account_id, source) DO UPDATE SET
+          handle = excluded.handle, next_pull_at = excluded.next_pull_at, pulled_at = NULL, failures = 0, last_error = NULL
+    """.exec()?
+}
+
+/// Stops following. What was already recorded stays in the diary.
+pub fn disconnect(account: i64, source: Source) needs { sql.Db } fails { sql.Error } {
+    let _ = sql"DELETE FROM connections WHERE account_id = ${account} AND source = ${name(source)}".exec()?
+}
+
+@derive(sql.Row)
+priv struct Due { account_id: i64, source: str, handle: str, failures: i64 }
+
+/// Pulls the connection that has waited longest, if one is due, and says whether it did. Claiming
+/// is atomic, so any number of workers may call this at once. A claim that never finishes comes
+/// due again by itself.
+pub fn pull_next(keys: Keys) -> bool needs { sql.Db, http.Client, std.sys.Clock } fails { sql.Error } {
+    let now = aeyes.accounts.now_unix()
+    let claimed = sql"""
+        UPDATE connections SET next_pull_at = ${now + PULL_EVERY}
+        WHERE rowid = (SELECT rowid FROM connections WHERE next_pull_at <= ${now} ORDER BY next_pull_at LIMIT 1)
+        RETURNING account_id, source, handle, failures
+    """.returning_opt<Due>()?
+    let due = claimed ?? return false
+    let pulled = try pull(due, keys)
+    let after = aeyes.accounts.now_unix()
+    match pulled {
+        .Ok(_) => {
+            let _ = sql"""
+                UPDATE connections SET pulled_at = ${after}, failures = 0, last_error = NULL
+                WHERE account_id = ${due.account_id} AND source = ${due.source} AND handle = ${due.handle}
+            """.exec()?
+        },
+        .Err(CannotPull { why }) => {
+            let _ = sql"""
+                UPDATE connections SET next_pull_at = ${after + retry_wait(due.failures)}, failures = failures + 1, last_error = ${why}
+                WHERE account_id = ${due.account_id} AND source = ${due.source} AND handle = ${due.handle}
+            """.exec()?
+        },
+    }
+    true
+}
+
+priv fn pull(due: Due, keys: Keys) needs { sql.Db, http.Client, std.sys.Clock } fails { CannotPull } {
+    let source = find(due.source) ?? fail CannotPull { why: "this server no longer knows this source" }
+    let seen = fetch(source, due.handle, keys)?
+    let recorded: Option<()> = try aeyes.diary.record(due.account_id, seen)
+    if recorded is .None { fail CannotPull { why: "what it sent could not be stored" } }
+}
+
+priv fn retry_wait(failures: i64) -> i64 {
+    let wait = RETRY_FIRST
+    for _ in 0..std.num.min(failures, 10) { wait = wait * 2 }
+    std.num.min(wait, RETRY_LAST)
+}
+
+priv const BODY_MAX: u64 = 8 * 1024 * 1024
+/// Short enough that a server told to stop is not kept waiting for a slow source.
+priv const PATIENCE: http.ClientTimeout = http.ClientTimeout { connect_ms: 5_000, headers_ms: 10_000, total_ms: 15_000, idle_ms: 5_000 }
+
+priv fn get(url: str) -> Vec<u8> needs { http.Client } fails { CannotPull } {
+    let request: Option<http.ClientRequest> = try http.ClientRequest.get(url).with_max_response_bytes(BODY_MAX).with_timeout(PATIENCE).with_header("User-Agent", "aeyes")
+    // The reasons leave out the URL: it can carry the operator's key.
+    let response = try { http.Client.execute(request ?? fail CannotPull { why: "the request could not be built" })? } catch {
+        http.ClientError.Request { .. } => fail CannotPull { why: "it could not be reached" },
+        http.ClientError.Response { .. } => fail CannotPull { why: "its answer could not be read" },
+        _ => ?,
+    }
+    match response.status {
+        200 => response.body,
+        404 => fail CannotPull { why: "it knows nobody by that handle" },
+        401 | 403 => fail CannotPull { why: "it refused to answer (HTTP ${response.status})" },
+        status => fail CannotPull { why: "it answered HTTP $status" },
+    }
+}

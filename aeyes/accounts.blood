@@ -1,0 +1,182 @@
+/// Who may read and write what. A reader never sends its password: it sends the password's MD5,
+/// which we treat as an opaque key and store only as a salted Argon2id hash.
+namespace aeyes.accounts
+
+// OWASP's smallest-memory Argon2id setting.
+priv const HASH_MEM_KIB: u32 = 7168
+priv const HASH_PASSES: u32 = 5
+priv const HASH_LEN: u64 = 32
+
+priv const FAILURES_ALLOWED: u64 = 10
+priv const FAILURE_WINDOW_NS: u64 = 60_000_000_000
+priv const REMEMBERED: u64 = 50_000
+
+@derive(Copy, Eq, Show)
+pub struct Taken {}
+
+/// The machine could not produce randomness or memory for a key's hash.
+@derive(Eq, Show)
+pub struct CannotHash { pub why: str }
+
+@derive(Copy)
+pub enum Login {
+    Ok { account: i64 },
+    Refused,
+    /// Too many wrong keys for this name lately. The key was not checked.
+    Throttled,
+}
+
+/// Remembers keys that passed, so the slow hash runs once per reader and not once per page turn,
+/// and counts keys that failed, so guessing is slow and cannot keep the server busy hashing.
+pub service Gate {
+    fn passed(username: str, key: str) -> Option<i64>
+    fn remember(username: str, key: str, account: i64)
+    fn forget(username: str)
+    fn is_throttled(username: str) -> bool
+    fn count_failure(username: str)
+}
+
+@derive(Copy)
+priv struct Pass { digest: [u8; 32], account: i64 }
+
+@derive(Copy)
+priv struct Failures { since: u64, count: u64 }
+
+priv struct GateState {
+    passes: std.SecureMap<str, Pass>,
+    failures: std.SecureMap<str, Failures>,
+}
+
+priv fn gate_open() -> std.sync.Shared<std.sync.Mutex<GateState>> needs { std.sys.Random } fails { std.sys.IoError } {
+    let passes: std.SecureMap<str, Pass> = std.SecureMap.new<str, Pass>()?
+    let failures: std.SecureMap<str, Failures> = std.SecureMap.new<str, Failures>()?
+    std.sync.Shared.new_mutex<GateState>(GateState { passes, failures })
+}
+
+priv fn gate_close(move cell: std.sync.Shared<std.sync.Mutex<GateState>>) {
+    std.sync.Shared.release_mutex<GateState>(move cell)
+}
+
+pub layer Gate.Memory: Gate needs { std.sys.Clock, std.sys.Random } fails { std.sys.IoError } {
+    let cell: std.sync.Shared<std.sync.Mutex<GateState>> = gate_open()?
+    defer gate_close(move cell)
+
+    fn passed(username: str, key: str) -> Option<i64> {
+        let digest: [u8; 32] = std.crypto.sha256(key)
+        std.sync.Shared.with_mutex<GateState, Option<i64>>(cell, |mut s: GateState| -> Option<i64> {
+            let pass = s.passes.get_cloned(username)?
+            if std.crypto.ct_eq(pass.digest, digest) { .Some(pass.account) } else { .None }
+        })
+    }
+
+    fn remember(username: str, key: str, account: i64) {
+        let digest: [u8; 32] = std.crypto.sha256(key)
+        std.sync.Shared.with_mutex<GateState, ()>(cell, |mut s: GateState| -> () {
+            if s.passes.len() >= REMEMBERED { s.passes.clear() }
+            s.passes.insert(username.clone(), Pass { digest, account })
+        })
+    }
+
+    fn forget(username: str) {
+        std.sync.Shared.with_mutex<GateState, ()>(cell, |mut s: GateState| -> () {
+            let _ = s.passes.remove(username)
+        })
+    }
+
+    fn is_throttled(username: str) -> bool {
+        let now: u64 = std.sys.Clock.now()
+        std.sync.Shared.with_mutex<GateState, bool>(cell, |mut s: GateState| -> bool {
+            match s.failures.get_cloned(username) {
+                .Some(f) => now - f.since < FAILURE_WINDOW_NS && f.count >= FAILURES_ALLOWED,
+                .None => false,
+            }
+        })
+    }
+
+    fn count_failure(username: str) {
+        let now: u64 = std.sys.Clock.now()
+        std.sync.Shared.with_mutex<GateState, ()>(cell, |mut s: GateState| -> () {
+            let f: Failures = s.failures.get_cloned(username) ?? Failures { since: now, count: 0 }
+            if now - f.since >= FAILURE_WINDOW_NS { f = Failures { since: now, count: 0 } }
+            if s.failures.len() >= REMEMBERED { s.failures.clear() }
+            s.failures.insert(username.clone(), Failures { since: f.since, count: f.count + 1 })
+        })
+    }
+}
+
+/// Whether `name` can be an account. The protocol forbids `:`; the rest keeps names printable and
+/// within what a request header can carry.
+pub fn is_username(name: str) -> bool {
+    if name.len() == 0 || name.len() > 128 || name.trim() != name { return false }
+    for i in 0..name.len() {
+        let b = name.byte(i)
+        if b < ' ' || b == ':' || b == 0x7f { return false }
+    }
+    true
+}
+
+pub fn is_key(key: str) -> bool { key.len() > 0 && key.len() <= 256 && key.trim() == key }
+
+pub fn register(username: str, key: str)
+    needs { sql.Db, std.sys.Clock, std.sys.Random } fails { Taken, sql.Error, CannotHash }
+{
+    let salt = new_salt()?
+    let hash = hash_key(key, salt)?
+    let now = now_unix()
+    let added = sql"INSERT INTO accounts (username, salt, key_hash, created_at) VALUES (${username}, ${salt}, ${hash}, ${now}) ON CONFLICT (username) DO NOTHING".exec()?
+    if added == 0 { fail Taken {} }
+}
+
+@derive(sql.Row)
+priv struct Stored { id: i64, salt: Vec<u8>, key_hash: Vec<u8> }
+
+priv fn find(username: str) -> Option<Stored> needs { sql.Db } fails { sql.Error } {
+    sql"SELECT id, salt, key_hash FROM accounts WHERE username = ${username}".query_opt<Stored>()?
+}
+
+pub fn login(username: str, key: str) -> Login needs { sql.Db, Gate } fails { sql.Error, CannotHash } {
+    if !is_username(username) || !is_key(key) { return .Refused }
+    if Gate.passed(username, key) is .Some(account) { return .Ok { account } }
+    if Gate.is_throttled(username) { return .Throttled }
+    if find(username)? is .Some(stored) && std.crypto.ct_eq(stored.key_hash, hash_key(key, stored.salt)?) {
+        Gate.remember(username, key, stored.id)
+        return .Ok { account: stored.id }
+    }
+    Gate.count_failure(username)
+    .Refused
+}
+
+pub fn exists(username: str) -> bool needs { sql.Db } fails { sql.Error } { find(username)? is .Some(_) }
+
+pub fn change_key(username: str, account: i64, key: str)
+    needs { sql.Db, Gate, std.sys.Random } fails { sql.Error, CannotHash }
+{
+    let salt = new_salt()?
+    let hash = hash_key(key, salt)?
+    let _ = sql"UPDATE accounts SET salt = ${salt}, key_hash = ${hash} WHERE id = ${account}".exec()?
+    Gate.forget(username)
+}
+
+/// Deletes the account and everything it owns.
+pub fn remove(username: str, account: i64) needs { sql.Db, Gate } fails { sql.Error } {
+    let _ = sql"DELETE FROM accounts WHERE id = ${account}".exec()?
+    Gate.forget(username)
+}
+
+priv fn new_salt() -> Vec<u8> needs { std.sys.Random } fails { CannotHash } {
+    let salt = try std.sys.Random.bytes(16)
+    match salt {
+        .Ok(salt) => salt,
+        .Err(e) => fail CannotHash { why: "random source: $e" },
+    }
+}
+
+priv fn hash_key(key: str, salt: Vec<u8>) -> Vec<u8> fails { CannotHash } {
+    let hashed = try std.crypto.argon2id(key, salt, HASH_MEM_KIB, HASH_PASSES, 1, HASH_LEN)
+    match hashed {
+        .Ok(hash) => hash,
+        .Err(e) => fail CannotHash { why: "argon2: $e" },
+    }
+}
+
+pub fn now_unix() -> i64 needs { std.sys.Clock } { std.sys.Clock.wall().ns / 1_000_000_000 }

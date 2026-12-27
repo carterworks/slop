@@ -1,0 +1,250 @@
+/// Bookmarks and clippings: per-document lists that several readers edit and CrossPoint keeps in
+/// step by asking what changed since a cursor.
+///
+/// Every change to a list takes the list's next revision, and a reader's cursor is the last
+/// revision it saw. A deleted item stays as a tombstone, so readers that were away hear of it.
+namespace aeyes.annotations
+
+@derive(Copy, Eq, Show)
+pub enum Kind { Bookmark, Clipping }
+
+priv const BATCH_MAX: u64 = 50
+priv const PAGE_DEFAULT: i64 = 50
+priv const PAGE_MAX: i64 = 100
+priv const U16_MAX: i64 = 65_535
+priv const U32_MAX: i64 = 4_294_967_295
+priv const CURSOR_MAX: i64 = 9_007_199_254_740_991
+
+@derive(sql.Row)
+priv struct Row { id: str, revision: i64, updated_at: i64, fields: Option<str> }
+
+/// `GET /api/v1/{bookmarks,clippings}/{document}?cursor=&limit=`. Without a cursor, `since` is a
+/// time instead: readers from before cursors existed.
+pub fn pull(kind: Kind, req: http.Request, account: i64) -> http.Response
+    needs { sql.Db } fails { aeyes.web.Refusal, sql.Error }
+{
+    let document = aeyes.web.document_in(req)?
+    let limit = std.num.max(1, std.num.min(PAGE_MAX, whole_query(req, "limit")? ?? PAGE_DEFAULT))
+    let cursor = whole_query(req, "cursor")?
+    let since = if cursor is .None { whole_query(req, "since")? ?? 0 } else { 0 }
+    let list = name(kind)
+    let rows = match cursor {
+        .Some(after) => sql"""
+            SELECT id, revision, updated_at, fields FROM annotations
+            WHERE account_id = ${account} AND kind = ${list} AND document = ${document} AND revision > ${after}
+            ORDER BY revision LIMIT ${limit + 1}
+        """.query_as<Row>()?,
+        .None => sql"""
+            SELECT id, revision, updated_at, fields FROM annotations
+            WHERE account_id = ${account} AND kind = ${list} AND document = ${document} AND updated_at > ${since}
+            ORDER BY updated_at, id LIMIT ${limit + 1}
+        """.query_as<Row>()?,
+    }
+    let more = rows.len().to_i64() > limit
+    if more { rows.truncate(limit.to_u64()) }
+
+    let is_reader = aeyes.web.query(req, "format") == .Some("reader")
+    let items: Vec<std.json.Value> = []
+    let last = cursor ?? 0
+    let until = since
+    for row in rows {
+        last = std.num.max(last, row.revision)
+        until = std.num.max(until, row.updated_at)
+        items.push(item(row, is_reader))
+    }
+    let o = std.json.object()
+    o.push("document", aeyes.web.text(document))
+    o.push("sync_version", aeyes.web.number(2))
+    o.push("cursor", aeyes.web.number(last))
+    o.push("until", aeyes.web.number(until))
+    o.push("more", .Bool { value: more })
+    o.push("items", aeyes.web.list(items))
+    aeyes.web.answer(200, o.finish())
+}
+
+priv fn item(row: Row, is_reader: bool) -> std.json.Value {
+    let o = std.json.object()
+    o.push("id", aeyes.web.text(row.id))
+    o.push("revision", aeyes.web.number(row.revision))
+    o.push("updated_at", aeyes.web.number(row.updated_at))
+    let fields = stored(row.fields)
+    o.push("deleted", aeyes.web.number(if fields is .None { 1 } else { 0 }))
+    if fields is .Some(.Object { keys, values }) {
+        for i in 0..keys.len() {
+            let key = keys[i]
+            // A reader has no use for these and little memory.
+            if is_reader && (key == "note" || key == "color" || key == "source_order") { continue }
+            o.push(key, values[i])
+        }
+    }
+    o.finish()
+}
+
+priv enum Change {
+    Delete { id: str },
+    Write { id: str, item: std.json.Value },
+}
+
+/// `PUT /api/v1/{bookmarks,clippings}/{document}`. A batch is stored whole or not at all.
+pub fn push(kind: Kind, req: http.Request, account: i64) -> http.Response
+    needs { sql.Db, std.sys.Clock } fails { aeyes.web.Refusal, sql.Error }
+{
+    let document = aeyes.web.document_in(req)?
+    let now = aeyes.accounts.now_unix()
+    let body = aeyes.web.object_in(req.body_bytes())?
+    let items = aeyes.web.items_in(body, BATCH_MAX)?
+    let changes: Vec<Change> = []
+    for raw in items {
+        let id = aeyes.web.text_in(raw, "id", 64)? ?? fail aeyes.web.INVALID
+        if !is_id(id) { fail aeyes.web.INVALID }
+        if is_deleted(raw) {
+            changes.push(Change.Delete { id })
+        } else {
+            let _ = fields_of(kind, raw, .Null, now)?
+            changes.push(Change.Write { id, item: raw.clone() })
+        }
+    }
+    sql.tx_write(|mut tx: sql.Tx| -> () {
+        provide { sql.InTx(tx.id()) } {
+            for change in changes { apply(kind, account, document, change, now)? }
+        }
+    })?
+    let o = std.json.object()
+    o.push("until", aeyes.web.number(now))
+    o.push("accepted", aeyes.web.number(items.len().to_i64()))
+    aeyes.web.answer(200, o.finish())
+}
+
+priv fn apply(kind: Kind, account: i64, document: str, change: Change, now: i64) needs { sql.Db } fails { sql.Error } {
+    let list = name(kind)
+    let id = match change { .Delete { id } => id.clone(), .Write { id, .. } => id.clone() }
+    let held = sql"SELECT id, revision, updated_at, fields FROM annotations WHERE account_id = ${account} AND kind = ${list} AND document = ${document} AND id = ${id}"
+        .query_opt<Row>()?
+    let is_tombstone = if held is .Some(row) { row.fields is .None } else { false }
+    let fields: Option<str> = match change {
+        .Delete { .. } => .None,
+        .Write { item, .. } => {
+            // A clipping that was deleted anywhere stays deleted; a bookmark may be set again.
+            if is_tombstone && kind == .Clipping { return }
+            let old: Option<std.json.Value> = if held is .Some(row) { stored(row.fields) } else { .None }
+            let checked: Option<std.json.Value> = try fields_of(kind, item, old ?? .Null, now)
+            .Some((checked ?? return).encode())
+        },
+    }
+    if held is .Some(row) && row.fields == fields { return }
+    let revision = sql"SELECT coalesce(max(revision), 0) + 1 FROM annotations WHERE account_id = ${account} AND kind = ${list} AND document = ${document}"
+        .scalar<i64>()?
+    let _ = sql"""
+        INSERT INTO annotations (account_id, kind, document, id, revision, updated_at, fields)
+        VALUES (${account}, ${list}, ${document}, ${id}, ${revision}, ${now}, ${fields})
+        ON CONFLICT (account_id, kind, document, id) DO UPDATE SET
+          revision = excluded.revision, updated_at = excluded.updated_at, fields = excluded.fields
+    """.exec()?
+}
+
+/// The fields to keep for `item`, checked. A field a client may not know of falls back to `old`
+/// when left out, so that client cannot erase it.
+priv fn fields_of(kind: Kind, item: std.json.Value, old: std.json.Value, now: i64) -> std.json.Value fails { aeyes.web.Refusal } {
+    match kind {
+        .Bookmark => bookmark(item, old)?,
+        .Clipping => clipping(item, old, now)?,
+    }
+}
+
+priv fn bookmark(item: std.json.Value, old: std.json.Value) -> std.json.Value fails { aeyes.web.Refusal } {
+    let o = std.json.object()
+    o.push("xpath", aeyes.web.text(aeyes.web.text_in(item, "xpath", 512)? ?? fail aeyes.web.INVALID))
+    let percentage = aeyes.web.field(item, "percentage") ?? fail aeyes.web.INVALID
+    let fraction = percentage.as_f64() ?? fail aeyes.web.INVALID
+    if !(fraction >= 0.0 && fraction <= 1.0) { fail aeyes.web.INVALID }
+    o.push("percentage", percentage)
+    o.push("summary", aeyes.web.text(clipped(item, "summary", 256)))
+    for key in ["si", "pc", "pp"] {
+        o.push(key, aeyes.web.maybe_number(aeyes.web.whole_in(item, key, 0, U16_MAX)?))
+    }
+    let label = aeyes.web.text_in(item, "name", 128)? ?? aeyes.web.text_in(old, "name", 128)? ?? ""
+    o.push("name", aeyes.web.text(label))
+    let offset = kept(item, old, "vo")?
+    if offset is .Some(vo) { o.push("vo", aeyes.web.number(vo)) }
+    o.finish()
+}
+
+priv fn clipping(item: std.json.Value, old: std.json.Value, now: i64) -> std.json.Value fails { aeyes.web.Refusal } {
+    let o = std.json.object()
+    o.push("spine", aeyes.web.number(aeyes.web.whole_in(item, "spine", 0, U32_MAX)? ?? fail aeyes.web.INVALID))
+    for (key, missing) in [("start_page", 0i64), ("end_page", 0i64), ("pages", 1i64), ("start_word", 0i64), ("end_word", 0i64), ("words", 0i64), ("layout_signature", 0i64)] {
+        o.push(key, aeyes.web.number(aeyes.web.whole_in(item, key, 0, U32_MAX)? ?? missing))
+    }
+    if aeyes.web.whole_in(item, "para", 0, U32_MAX)? is .Some(para) { o.push("para", aeyes.web.number(para)) }
+    o.push("chapter", aeyes.web.text(clipped(item, "chapter", 64)))
+    let passage = aeyes.web.text_in(item, "text", 4096)? ?? ""
+    if passage.len() == 0 { fail aeyes.web.INVALID }
+    o.push("text", aeyes.web.text(passage))
+
+    let start = aeyes.web.whole_in(item, "start_offset", 0, U32_MAX)?
+    let end = aeyes.web.whole_in(item, "end_offset", 0, U32_MAX)?
+    if start is .Some(from) && end is .Some(to) && to > from {
+        o.push("start_offset", aeyes.web.number(from))
+        o.push("end_offset", aeyes.web.number(to))
+    } else if start is .Some(_) || end is .Some(_) {
+        fail aeyes.web.INVALID
+    }
+
+    // Older firmware has no clock and sends 0.
+    let made = aeyes.web.whole_in(item, "created_at", 0, U32_MAX)? ?? 0
+    o.push("created_at", aeyes.web.number(if made > 0 { made } else { aeyes.web.whole_in(old, "created_at", 0, U32_MAX)? ?? now }))
+    for (key, max) in [("note", 4096u64), ("color", 32u64)] {
+        o.push(key, if item.get_view(key) is .Some(_) { short_text(item, key, max) } else { short_text(old, key, max) })
+    }
+    let order = kept(item, old, "source_order")?
+    o.push("source_order", aeyes.web.maybe_number(order))
+    o.finish()
+}
+
+/// The number under `key` in `item`, or else the one in `old`.
+priv fn kept(item: std.json.Value, old: std.json.Value, key: str) -> Option<i64> fails { aeyes.web.Refusal } {
+    let new = aeyes.web.whole_in(item, key, 0, U32_MAX)?
+    if new is .Some(_) { new } else { aeyes.web.whole_in(old, key, 0, U32_MAX)? }
+}
+
+/// The text under `key`, or `null` when it is missing, not text or over `max` bytes.
+priv fn short_text(o: std.json.Value, key: str, max: u64) -> std.json.Value {
+    let held: Option<Option<str>> = try aeyes.web.text_in(o, key, max)
+    if held is .Some(.Some(s)) { aeyes.web.text(s) } else { .Null }
+}
+
+/// The text under `key`, cut to `max` bytes without splitting a character.
+priv fn clipped(o: std.json.Value, key: str, max: u64) -> str {
+    let v = aeyes.web.field(o, key) ?? return ""
+    let s = v.as_str() ?? return ""
+    if s.len() <= max { s } else { s[0..s.floor_char_boundary(max)].clone() }
+}
+
+priv fn stored(fields: Option<str>) -> Option<std.json.Value> {
+    let raw = fields.clone()?
+    let value: Option<std.json.Value> = try std.json.Value.parse(raw)
+    value
+}
+
+priv fn is_deleted(item: std.json.Value) -> bool {
+    let flag = aeyes.web.field(item, "deleted") ?? return false
+    flag.as_bool() == .Some(true) || flag.as_i64() == .Some(1)
+}
+
+priv fn is_id(id: str) -> bool {
+    if id.len() == 0 { return false }
+    for i in 0..id.len() { if id.byte(i) < '!' || id.byte(i) > '~' { return false } }
+    true
+}
+
+priv fn whole_query(req: http.Request, key: str) -> Option<i64> fails { aeyes.web.Refusal } {
+    let raw = aeyes.web.query(req, key)?
+    let n: Option<i64> = try std.num.parse_i64(raw)
+    let value = n ?? fail aeyes.web.INVALID
+    if value < 0 || value > CURSOR_MAX { fail aeyes.web.INVALID }
+    .Some(value)
+}
+
+priv fn name(kind: Kind) -> str {
+    match kind { .Bookmark => "bookmark", .Clipping => "clipping" }
+}

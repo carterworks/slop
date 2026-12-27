@@ -1,0 +1,127 @@
+/// aeyes' own JSON routes: reading the diary back, and choosing which sources to follow.
+namespace aeyes.api
+
+priv const DAYS_DEFAULT: i64 = 30
+priv const DAYS_MAX: i64 = 366
+
+/// `GET /diary?from=2026-12-01&to=2026-12-31`, both included. Defaults to the last 30 days.
+pub fn days(req: http.Request, account: i64) -> http.Response
+    needs { sql.Db, std.sys.Clock } fails { aeyes.web.Refusal, sql.Error }
+{
+    // A day further on, because it is already tomorrow in part of the world.
+    let tomorrow = aeyes.accounts.now_unix() / 86_400 + 1
+    let to = day_query(req, "to")? ?? tomorrow
+    let from = day_query(req, "from")? ?? to - DAYS_DEFAULT
+    if from > to || to - from > DAYS_MAX { fail aeyes.web.INVALID }
+
+    let out: Vec<std.json.Value> = []
+    let works: Vec<std.json.Value> = []
+    let lines = aeyes.diary.days(account, from, to)?
+    for i in 0..lines.len() {
+        let line = lines[i]
+        let o = std.json.object()
+        describe(mut o, line.source, line.id, line.medium, line.title, line.creator, line.year)
+        o.push("seconds", aeyes.web.number(line.seconds))
+        o.push("fraction", match line.fraction { .Some(f) => std.json.Value.from_f64(f), .None => .Null })
+        o.push("finished", aeyes.web.number(line.finished))
+        works.push(o.finish())
+        if i + 1 == lines.len() || lines[i + 1].day != line.day {
+            let d = std.json.object()
+            d.push("date", aeyes.web.text(date(line.day)))
+            d.push("works", aeyes.web.list(works))
+            out.push(d.finish())
+            works = []
+        }
+    }
+    let o = std.json.object()
+    o.push("from", aeyes.web.text(date(from)))
+    o.push("to", aeyes.web.text(date(to)))
+    o.push("days", aeyes.web.list(out))
+    aeyes.web.answer(200, o.finish())
+}
+
+/// `GET /diary/works`: everything ever recorded, most recent first.
+pub fn works(account: i64) -> http.Response needs { sql.Db } fails { sql.Error } {
+    let out: Vec<std.json.Value> = []
+    for line in aeyes.diary.works(account)? {
+        let o = std.json.object()
+        describe(mut o, line.source, line.id, line.medium, line.title, line.creator, line.year)
+        o.push("seconds", aeyes.web.number(line.seconds))
+        o.push("finished", aeyes.web.number(line.finished))
+        o.push("last_date", match line.last_day { .Some(day) => aeyes.web.text(date(day)), .None => .Null })
+        out.push(o.finish())
+    }
+    let o = std.json.object()
+    o.push("works", aeyes.web.list(out))
+    aeyes.web.answer(200, o.finish())
+}
+
+priv fn describe(mut o: std.json.ObjectBuilder, source: str, id: str, medium: str, title: str, creator: str, year: Option<i64>) {
+    o.push("source", aeyes.web.text(source))
+    o.push("id", aeyes.web.text(id))
+    o.push("medium", aeyes.web.text(medium))
+    o.push("title", aeyes.web.text(title))
+    o.push("creator", aeyes.web.text(creator))
+    o.push("year", aeyes.web.maybe_number(year))
+}
+
+/// `GET /sources`: every source this server has, and who it follows there for this account.
+pub fn sources(account: i64, keys: aeyes.sources.Keys) -> http.Response needs { sql.Db } fails { sql.Error } {
+    let held = aeyes.sources.connections(account)?
+    let out: Vec<std.json.Value> = []
+    for source in aeyes.sources.ALL {
+        let name = aeyes.sources.name(source)
+        let o = std.json.object()
+        o.push("source", aeyes.web.text(name))
+        o.push("available", .Bool { value: aeyes.sources.is_configured(source, keys) })
+        let handle: std.json.Value = .Null
+        let pulled_at: std.json.Value = .Null
+        let last_error: std.json.Value = .Null
+        for c in held {
+            if c.source == name {
+                handle = aeyes.web.text(c.handle)
+                pulled_at = aeyes.web.maybe_number(c.pulled_at)
+                last_error = match c.last_error { .Some(why) => aeyes.web.text(why), .None => .Null }
+            }
+        }
+        o.push("handle", handle)
+        o.push("pulled_at", pulled_at)
+        o.push("last_error", last_error)
+        out.push(o.finish())
+    }
+    let o = std.json.object()
+    o.push("sources", aeyes.web.list(out))
+    aeyes.web.answer(200, o.finish())
+}
+
+/// `PUT /sources/{source}` with `{"handle":"…"}`
+pub fn connect(req: http.Request, account: i64, keys: aeyes.sources.Keys) -> http.Response
+    needs { sql.Db, std.sys.Clock } fails { aeyes.web.Refusal, sql.Error }
+{
+    let source = source_in(req)?
+    if !aeyes.sources.is_configured(source, keys) { fail aeyes.web.SOURCE_NOT_CONFIGURED }
+    let handle = aeyes.web.text_in(aeyes.web.object_in(req.body_bytes())?, "handle", 128)? ?? ""
+    if !aeyes.sources.is_handle(source, handle) { fail aeyes.web.INVALID }
+    aeyes.sources.connect(account, source, handle)?
+    sources(account, keys)?
+}
+
+/// `DELETE /sources/{source}`
+pub fn disconnect(req: http.Request, account: i64, keys: aeyes.sources.Keys) -> http.Response
+    needs { sql.Db } fails { aeyes.web.Refusal, sql.Error }
+{
+    aeyes.sources.disconnect(account, source_in(req)?)?
+    sources(account, keys)?
+}
+
+priv fn source_in(req: http.Request) -> aeyes.sources.Source fails { aeyes.web.Refusal } {
+    aeyes.sources.find(req.param(0) ?? "") ?? fail aeyes.web.NO_SUCH_SOURCE
+}
+
+priv fn day_query(req: http.Request, key: str) -> Option<i64> fails { aeyes.web.Refusal } {
+    let raw = aeyes.web.query(req, key)?
+    let parsed: Option<std.time.Date> = try std.time.parse_date(raw)
+    .Some(std.time.days_from_civil(parsed ?? fail aeyes.web.INVALID))
+}
+
+priv fn date(day: i64) -> str { std.time.format_date(std.time.civil_from_days(day)) }

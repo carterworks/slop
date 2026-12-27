@@ -1,0 +1,26 @@
+FROM docker.io/library/debian:trixie-slim AS build
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates clang curl git lld
+# Keep the version and hashes in step with flake.nix.
+ARG BLOOD_VERSION=0.0.19
+RUN set -eu; \
+    case "$(uname -m)" in \
+      x86_64) host=linux-x86_64 sha=1ed9c1a22f26a5de04901a0cd2ac4e5dc86fc74dc1151231d30cc01f88a1b9c8 ;; \
+      aarch64) host=linux-arm64 sha=248d179c4d42c238a05ab8508b5de2c9ee32782290532274e8056393e46d1e90 ;; \
+    esac; \
+    curl -fsSLo /tmp/blood.tar.gz "https://github.com/anomalyco/blood/releases/download/v$BLOOD_VERSION/blood-$BLOOD_VERSION-$host.tar.gz"; \
+    echo "$sha  /tmp/blood.tar.gz" | sha256sum -c -; \
+    mkdir /opt/blood && tar -xzf /tmp/blood.tar.gz -C /opt/blood
+WORKDIR /src
+COPY . .
+ENV BLOOD_TOOLCHAIN_AUTO=0 BLOOD_CC=clang
+RUN /opt/blood/blood pkg fetch && /opt/blood/blood build -o /aeyes
+
+FROM docker.io/library/debian:trixie-slim
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/* \
+    && install -d -o 1000 -g 1000 /data
+COPY --from=build /aeyes /usr/local/bin/aeyes
+USER 1000:1000
+ENV AEYES_DB=/data/aeyes.db
+VOLUME /data
+EXPOSE 7200
+CMD ["aeyes"]

@@ -1,0 +1,111 @@
+namespace aeyes.kosync
+
+priv fn ask(who: str, method: http.Method, target: str, body: str = "") -> (u16, str) needs { http.App } {
+    let r = http.call(method, target, "x-auth-user: $who\r\nx-auth-key: key-$who\r\n", body)
+    (r.status, std.text.from_utf8_lossy(r.body.as_bytes()))
+}
+
+bundle Backend = { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, sql.sqlite.Memory, aeyes.accounts.Gate.Memory }
+
+priv fn join(who: str) needs { sql.Db, std.sys.Clock, std.sys.Random } fails { sql.Error, aeyes.accounts.Taken, aeyes.accounts.CannotHash } {
+    aeyes.schema.migrate()?
+    aeyes.accounts.register(who, "key-$who")?
+}
+
+test "an account is made once, and registration can be closed" {
+    provide { Backend, aeyes.app.Server(aeyes.app.Config { is_registration_open: true }) } {
+        aeyes.schema.migrate()?
+        let new = r#"{"username":"ada","password":"key-ada"}"#
+        assert ask("", .Post, "/users/create", new) == (201, r#"{"username":"ada"}"#)
+        assert ask("", .Post, "/users/create", new) == (402, r#"{"code":2002,"message":"Username is already registered."}"#)
+        assert ask("ada", .Get, "/users/auth") == (200, r#"{"authorized":"OK"}"#)
+        assert ask("eve", .Get, "/users/auth").0 == 401
+        assert ask("", .Post, "/users/create", r#"{"username":"a:b","password":"x"}"#).0 == 403
+        assert ask("", .Post, "/users/create", "nonsense").0 == 400
+        assert ask("", .Post, "/users/create", "[]").0 == 400
+    }
+    provide { Backend, aeyes.app.Server(aeyes.app.Config { is_registration_open: false }) } {
+        assert ask("", .Post, "/users/create", r#"{"username":"ada","password":"k"}"#).0 == 402
+    }
+}
+
+test "a position comes back exactly as it was sent" {
+    provide { Backend, aeyes.app.Server(aeyes.app.Config { is_registration_open: true }) } {
+        join("ada")?
+        let sent = r#"{"document":"0b2","progress":"/body/DocFragment[20]/body/p[22]/img.0","percentage":0.3196,"device":"Kobo \"é\"","device_id":"D1","metadata":{"title":"Emma","authors":"Jane Austen"}}"#
+        assert ask("ada", .Put, "/syncs/progress", sent).0 == 200
+        let (status, got) = ask("ada", .Get, "/syncs/progress/0b2?position_kinds=locator,percentage")
+        assert status == 200
+        assert got.starts_with(r#"{"document":"0b2","progress":"/body/DocFragment[20]/body/p[22]/img.0","percentage":0.3196,"device":"Kobo \"é\"","device_id":"D1","timestamp":"#)
+        assert ask("ada", .Get, "/syncs/progress/unknown") == (200, "{}")
+    }
+}
+
+test "the newest write wins even when it is further back" {
+    provide { Backend, aeyes.app.Server(aeyes.app.Config { is_registration_open: true }) } {
+        join("ada")?
+        for body in [r#"{"document":"d","progress":"90","percentage":0.9,"device":"a"}"#, r#"{"document":"d","progress":3,"percentage":"0.1","device":"b"}"#] {
+            assert ask("ada", .Put, "/syncs/progress", body).0 == 200
+        }
+        let (_, got) = ask("ada", .Get, "/syncs/progress/d")
+        assert got.starts_with(r#"{"document":"d","progress":"3","percentage":0.1,"device":"b","timestamp":"#)
+    }
+}
+
+test "what cannot be stored or read back is refused with kosync's codes" {
+    provide { Backend, aeyes.app.Server(aeyes.app.Config { is_registration_open: true }) } {
+        join("ada")?
+        for (body, code) in [
+            (r#"{"progress":"1","percentage":0,"device":"a"}"#, "2004"),
+            (r#"{"document":"a:b","progress":"1","percentage":0,"device":"a"}"#, "2004"),
+            (r#"{"document":"a/b","progress":"1","percentage":0,"device":"a"}"#, "2007"),
+            (r#"{"document":"d","progress":"1","device":"a"}"#, "2003"),
+            (r#"{"document":"d","percentage":0,"device":"a"}"#, "2003"),
+            (r#"{"document":"d","progress":"1","percentage":0}"#, "2003"),
+        ] {
+            let (status, got) = ask("ada", .Put, "/syncs/progress", body)
+            assert status == 403
+            assert got.contains("\"code\":$code")
+        }
+        assert ask("eve", .Put, "/syncs/progress", "{}").0 == 401
+    }
+}
+
+test "a rich position lasts only as long as the write that carried it" {
+    provide { Backend, aeyes.app.Server(aeyes.app.Config { is_registration_open: true }) } {
+        join("ada")?
+        let rich = r#"{"document":"d","progress":"p","percentage":0.5,"device":"x4","position":{"pctQ":500000,"spine":3,"page":2,"pages":9,"xpath":"/a"}}"#
+        assert ask("ada", .Put, "/syncs/progress", rich).0 == 200
+        assert ask("ada", .Get, "/syncs/progress/d").1.contains(r#""position":{"pctQ":500000,"spine":3,"page":2,"pages":9,"xpath":"/a"}"#)
+        for body in [r#"{"document":"d","progress":"p","percentage":0.5,"device":"k"}"#, r#"{"document":"d","progress":"p","percentage":0.5,"device":"k","position":{"pctQ":-1}}"#] {
+            assert ask("ada", .Put, "/syncs/progress", body).0 == 200
+            assert !ask("ada", .Get, "/syncs/progress/d").1.contains("position")
+        }
+    }
+}
+
+test "accounts cannot see each other, and leaving takes everything" {
+    provide { Backend, aeyes.app.Server(aeyes.app.Config { is_registration_open: true }) } {
+        join("ada")?
+        join("bob")?
+        assert ask("ada", .Put, "/syncs/progress", r#"{"document":"d","progress":"1","percentage":0.5,"device":"a"}"#).0 == 200
+        assert ask("bob", .Get, "/syncs/progress/d") == (200, "{}")
+        assert ask("ada", .Delete, "/users/me") == (200, r#"{"deleted":true}"#)
+        assert ask("ada", .Get, "/users/auth").0 == 401
+        assert ask("ada", .Delete, "/users/me").0 == 404
+        assert sql"SELECT (SELECT count(*) FROM positions) + (SELECT count(*) FROM works) + (SELECT count(*) FROM entries)".scalar<i64>()? == 0
+        assert ask("bob", .Get, "/users/auth").0 == 200
+    }
+}
+
+test "syncing a position puts the book in the diary" {
+    provide { Backend, aeyes.app.Server(aeyes.app.Config { is_registration_open: true }) } {
+        join("ada")?
+        let _ = ask("ada", .Put, "/syncs/progress", r#"{"document":"d","progress":"1","percentage":0.5,"device":"a","metadata":{"title":"Emma","authors":"Jane Austen"}}"#)
+        let _ = ask("ada", .Put, "/syncs/progress", r#"{"document":"d","progress":"2","percentage":0.6,"device":"a"}"#)
+        let account = sql"SELECT id FROM accounts".scalar<i64>()?
+        let lines = aeyes.diary.days(account, 0, 999_999)?
+        assert lines.len() == 1
+        assert lines[0].title == "Emma" && lines[0].creator == "Jane Austen" && lines[0].fraction == .Some(0.6)
+    }
+}

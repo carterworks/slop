@@ -1,0 +1,124 @@
+/// Reading sessions, as CrossPoint logs them: how long, in which book, on whose clock.
+///
+/// A reader resends its oldest unacknowledged sessions until they are acknowledged, so a session
+/// we will never accept is acknowledged too, and listed as refused. Otherwise it would block every
+/// later one.
+namespace aeyes.sessions
+
+priv const BATCH_MAX: u64 = 20
+priv const DAY: i64 = 86_400
+priv const YEAR_2000: i64 = 946_684_800
+priv const TIME_MAX: i64 = 9_007_199_254_740_991
+/// A reader's clock closer to ours than this is right: the gap is how long the request took.
+priv const CLOCK_LEAD_MIN: i64 = 60
+
+priv struct Session {
+    id: str,
+    document: str,
+    started_at: i64,
+    ended_at: i64,
+    seconds: i64,
+    utc_offset_minutes: i64,
+}
+
+priv enum Verdict {
+    Keep { session: Session },
+    Refuse { id: str, reason: str },
+    /// Nothing to acknowledge it by.
+    Nameless,
+}
+
+/// `PUT /api/v1/stats/sessions`
+pub fn push(req: http.Request, account: i64) -> http.Response
+    needs { sql.Db, std.sys.Clock } fails { aeyes.web.Refusal, sql.Error }
+{
+    let body = aeyes.web.object_in(req.body_bytes())?
+    let device = aeyes.web.text_in(body, "device_id", 128)? ?? ""
+    if device.len() == 0 { fail aeyes.web.INVALID }
+    let items = aeyes.web.items_in(body, BATCH_MAX)?
+    let now = aeyes.accounts.now_unix()
+
+    // One request comes from one clock, so the whole batch moves back by the same lead.
+    let lead = device_lead(body, now)
+    let verdicts: Vec<Verdict> = []
+    for raw in items {
+        let verdict = judge(raw, account, device, now)?
+        if verdict is .Keep { session } { lead = std.num.max(lead, session.ended_at - now) }
+        verdicts.push(verdict)
+    }
+
+    let accepted: Vec<std.json.Value> = []
+    let refused: Vec<std.json.Value> = []
+    let sightings: Vec<aeyes.diary.Sighting> = []
+    for verdict in verdicts {
+        match verdict {
+            .Nameless => {},
+            .Refuse { id, reason } => {
+                accepted.push(aeyes.web.text(id))
+                let o = std.json.object()
+                o.push("session_id", aeyes.web.text(id))
+                o.push("reason", aeyes.web.text(reason))
+                refused.push(o.finish())
+            },
+            .Keep { session: s } => {
+                accepted.push(aeyes.web.text(s.id))
+                sightings.push(aeyes.diary.Sighting {
+                    work: aeyes.diary.Work { source: aeyes.kosync.SOURCE, id: s.document.clone(), medium: .Book },
+                    at: aeyes.diary.Moment { unix: s.started_at - lead, utc_offset_minutes: s.utc_offset_minutes },
+                    event: .Spent { key: key(device, s.id), seconds: s.seconds, ended_at: s.ended_at - lead },
+                })
+            },
+        }
+    }
+    aeyes.diary.record(account, sightings)?
+
+    let o = std.json.object()
+    o.push("until", aeyes.web.number(now))
+    o.push("accepted_session_ids", aeyes.web.list(accepted))
+    o.push("refused", aeyes.web.list(refused))
+    aeyes.web.answer(200, o.finish())
+}
+
+priv fn key(device: str, session: str) -> str { "$device/$session" }
+
+priv fn judge(raw: std.json.Value, account: i64, device: str, now: i64) -> Verdict needs { sql.Db } fails { sql.Error } {
+    let named: Option<Option<str>> = try aeyes.web.text_in(raw, "session_id", 64)
+    let id = (named ?? return .Nameless) ?? return .Nameless
+    if !is_id(id) { return .Nameless }
+    let read: Option<Session> = try session_in(raw, id)
+    let session = read ?? return .Refuse { id, reason: "invalid" }
+    if session.ended_at > now + DAY { return .Refuse { id, reason: "future" } }
+    if aeyes.diary.find_spent(account, aeyes.kosync.SOURCE, key(device, id))? is .Some(held) {
+        // Our stored start is at most a day before the reader's.
+        let apart = held.started_at - session.started_at
+        if held.work != session.document || apart > DAY || apart < -DAY { return .Refuse { id, reason: "conflict" } }
+    }
+    .Keep { session }
+}
+
+priv fn session_in(raw: std.json.Value, id: str) -> Session fails { aeyes.web.Refusal } {
+    let document = aeyes.web.text_in(raw, "document", 32)? ?? fail aeyes.web.INVALID
+    if document.len() != 32 { fail aeyes.web.INVALID }
+    for i in 0..32 { if !std.text.is_ascii_hexdigit(document.byte(i)) { fail aeyes.web.INVALID } }
+    let started_at = aeyes.web.whole_in(raw, "started_at", YEAR_2000, TIME_MAX)? ?? fail aeyes.web.INVALID
+    let ended_at = aeyes.web.whole_in(raw, "ended_at", started_at, started_at + 7 * DAY)? ?? fail aeyes.web.INVALID
+    let seconds = aeyes.web.whole_in(raw, "seconds", 10, ended_at - started_at)? ?? fail aeyes.web.INVALID
+    let utc_offset_minutes = aeyes.web.whole_in(raw, "utc_offset_minutes", -720, 840)? ?? fail aeyes.web.INVALID
+    Session { id: id.clone(), document, started_at, ended_at, seconds, utc_offset_minutes }
+}
+
+/// How far ahead of ours the reader's own clock says it runs. A clock behind may have been reset
+/// after its sessions were stamped, so it moves nothing.
+priv fn device_lead(body: std.json.Value, now: i64) -> i64 {
+    let told: Option<Option<i64>> = try aeyes.web.whole_in(body, "device_time", now + CLOCK_LEAD_MIN, now + DAY)
+    if told is .Some(.Some(time)) { time - now } else { 0 }
+}
+
+priv fn is_id(id: str) -> bool {
+    if id.len() == 0 { return false }
+    for i in 0..id.len() {
+        let b = id.byte(i)
+        if !(std.text.is_ascii_alnum(b) || b == '-' || b == '_') { return false }
+    }
+    true
+}

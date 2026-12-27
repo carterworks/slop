@@ -1,0 +1,97 @@
+namespace aeyes.sources
+
+bundle Backend = { std.sys.Clock.Test, std.sys.Random.Live, std.sys.Stdio.Null, sql.sqlite.Memory, aeyes.accounts.Gate.Memory }
+
+priv const FEED: str = """
+<?xml version='1.0' encoding='utf-8'?>
+<rss version="2.0" xmlns:letterboxd="https://letterboxd.com" xmlns:tmdb="https://themoviedb.org"><channel>
+<title>Letterboxd - Ada</title>
+<item><title>Deadpool &amp; Wolverine, 2024</title><guid isPermaLink="false">letterboxd-watch-1</guid>
+<letterboxd:watchedDate>2025-12-22</letterboxd:watchedDate><letterboxd:filmTitle>Deadpool &amp; Wolverine</letterboxd:filmTitle>
+<letterboxd:filmYear>2024</letterboxd:filmYear><tmdb:movieId>533535</tmdb:movieId><description><![CDATA[<p>x</p>]]></description></item>
+<item><title>Severance, 2022</title><guid isPermaLink="false">letterboxd-watch-2</guid>
+<letterboxd:watchedDate>2025-12-23</letterboxd:watchedDate><letterboxd:filmTitle>Severance</letterboxd:filmTitle>
+<letterboxd:filmYear>2022</letterboxd:filmYear><tmdb:tvId>95396</tmdb:tvId></item>
+<item><title>A list</title><guid isPermaLink="false">letterboxd-list-3</guid></item>
+</channel></rss>
+"""
+
+priv fn library(minutes: i64) -> str {
+    "{\"response\":{\"game_count\":2,\"games\":[{\"appid\":620,\"name\":\"Portal 2\",\"playtime_forever\":$minutes,\"rtime_last_played\":1766491200},{\"appid\":70,\"name\":\"Half-Life\",\"playtime_forever\":0}]}}"
+}
+
+priv fn join() -> i64 needs { sql.Db, std.sys.Clock, std.sys.Random } fails { sql.Error, aeyes.accounts.Taken, aeyes.accounts.CannotHash } {
+    aeyes.schema.migrate()?
+    aeyes.accounts.register("ada", "k")?
+    sql"SELECT id FROM accounts".scalar<i64>()?
+}
+
+test "a letterboxd feed gives one dated finish per watch" {
+    let seen = aeyes.sources.letterboxd.parse(FEED)?
+    assert seen.len() == 2
+    assert seen[0].work == aeyes.diary.Work { source: "letterboxd", id: "tmdb:movie/533535", medium: .Movie, title: "Deadpool & Wolverine", year: .Some(2024) }
+    assert aeyes.diary.day_of(seen[0].at) == 20444
+    assert seen[1].work.medium == .Show && seen[1].work.id == "tmdb:tv/95396"
+    assert (try aeyes.sources.letterboxd.parse("<rss><item></rss")) is .Err(_)
+}
+
+test "steam gives a counter per game played, and says why it cannot" {
+    let seen = aeyes.sources.steam.parse(library(90), 5)?
+    assert seen.len() == 1
+    assert seen[0].event == .Tally { seconds: 5400 } && seen[0].at.unix == 1_766_491_200
+    for bad in [r#"{"response":{}}"#, "<html>", "[]"] {
+        assert (try aeyes.sources.steam.parse(bad, 5)) is .Err(_)
+    }
+}
+
+test "handles that could reach elsewhere are refused" {
+    for bad in ["", "a", "../dave", "dave/x", "dave?x", "a b"] { assert !is_handle(.Letterboxd, bad) }
+    for bad in ["", "dave", "7656119796028793", "76561197960287930&key=x"] { assert !is_handle(.Steam, bad) }
+    assert is_handle(.Letterboxd, "dave_v") && is_handle(.Steam, "76561197960287930")
+}
+
+test "pulling twice records once, and play between pulls becomes time spent" {
+    provide { Backend, http.Client.Stub(http.ClientStubConfig.empty()) } {
+        let ada = join()?
+        let keys = Keys { steam: "secret" }
+        http.ClientStubCtrl.on_get("/ada/rss/", 200, FEED)
+        http.ClientStubCtrl.on_get("/IPlayerService/GetOwnedGames/v1/", 200, library(60))
+        connect(ada, .Letterboxd, "Ada")?
+        connect(ada, .Steam, "76561197960287930")?
+        assert pull_next(keys)? && pull_next(keys)?
+        assert !pull_next(keys)?
+        assert aeyes.diary.works(ada)?.len() == 3
+
+        std.sys.Clock.TestControl.advance(std.time.seconds(22_000))
+        http.ClientStubCtrl.clear_routes()
+        http.ClientStubCtrl.on_get("/ada/rss/", 200, FEED)
+        http.ClientStubCtrl.on_get("/IPlayerService/GetOwnedGames/v1/", 200, library(90))
+        assert pull_next(keys)? && pull_next(keys)? && !pull_next(keys)?
+        let finished = 0
+        let seconds = 0
+        for line in aeyes.diary.days(ada, 0, 99_999)? {
+            finished += line.finished
+            seconds += line.seconds
+        }
+        assert finished == 2
+        assert seconds == 1800
+    }
+}
+
+test "a failed pull is explained without the operator's key, and waits longer each time" {
+    provide { Backend, http.Client.Stub(http.ClientStubConfig.empty()) } {
+        let ada = join()?
+        let keys = Keys { steam: "secret" }
+        http.ClientStubCtrl.on_get("/IPlayerService/GetOwnedGames/v1/", 500, "secret")
+        connect(ada, .Steam, "76561197960287930")?
+        assert pull_next(keys)?
+        assert connections(ada)?[0].last_error == .Some("it answered HTTP 500")
+        let start = aeyes.accounts.now_unix()
+        assert sql"SELECT next_pull_at FROM connections".scalar<i64>()? == start + 900
+        std.sys.Clock.TestControl.advance(std.time.seconds(900))
+        assert pull_next(keys)?
+        assert sql"SELECT next_pull_at FROM connections".scalar<i64>()? == start + 900 + 1800
+        disconnect(ada, .Steam)?
+        assert !pull_next(keys)?
+    }
+}

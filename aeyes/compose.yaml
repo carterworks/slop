@@ -1,0 +1,18 @@
+services:
+  aeyes:
+    build:
+      context: .
+      dockerfile: Containerfile
+    restart: unless-stopped
+    ports:
+      - "7200:7200"
+    volumes:
+      - data:/data
+    environment:
+      # Create your account, then set this to closed so nobody else can.
+      AEYES_REGISTRATION: open
+      # From https://steamcommunity.com/dev/apikey. Empty leaves Steam off.
+      AEYES_STEAM_KEY: ""
+
+volumes:
+  data:

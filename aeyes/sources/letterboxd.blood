@@ -1,0 +1,91 @@
+/// Letterboxd: films watched, from a member's public RSS feed. It lists only the latest entries,
+/// so the diary fills from the day an account connects.
+namespace aeyes.sources.letterboxd
+
+pub fn is_handle(handle: str) -> bool {
+    if handle.len() < 2 || handle.len() > 32 { return false }
+    for i in 0..handle.len() {
+        let b = handle.byte(i)
+        if !(std.text.is_ascii_alnum(b) || b == '_') { return false }
+    }
+    true
+}
+
+pub fn url(handle: str) -> str { "https://letterboxd.com/${std.text.ascii_lower_str(handle)}/rss/" }
+
+priv struct Item {
+    guid: str = "",
+    watched: str = "",
+    title: str = "",
+    year: str = "",
+    movie: str = "",
+    show: str = "",
+}
+
+pub fn parse(feed: [u8]) -> Vec<aeyes.diary.Sighting> fails { aeyes.sources.CannotPull } {
+    let read: Option<Vec<aeyes.diary.Sighting>> = try scan(feed)
+    read ?? fail aeyes.sources.CannotPull { why: "its feed is not valid RSS" }
+}
+
+priv fn scan(feed: [u8]) -> Vec<aeyes.diary.Sighting> fails { xml.Error } {
+    let seen: Vec<aeyes.diary.Sighting> = []
+    let s = xml.Scanner.new()
+    s.push(feed)
+    s.finish()
+    let item = Item {}
+    let tag = ""
+    loop {
+        match s.next()? {
+            .NeedMore | .Eof => break,
+            .Token { token } => {
+                let buf = s.buffer()
+                match token.kind {
+                    .StartTag => {
+                        tag = std.text.from_utf8_lossy(token.qualified(buf))
+                        if tag == "item" { item = Item {} }
+                    },
+                    .EndTag => {
+                        if token.named(buf, "item") {
+                            if sighting(item) is .Some(one) { seen.push(one) }
+                        }
+                        tag = ""
+                    },
+                    .Text => {
+                        let text = xml.decode(token.content(buf))
+                        match tag {
+                            "guid" => item.guid = text,
+                            "letterboxd:watchedDate" => item.watched = text,
+                            "letterboxd:filmTitle" => item.title = text,
+                            "letterboxd:filmYear" => item.year = text,
+                            "tmdb:movieId" => item.movie = text,
+                            "tmdb:tvId" => item.show = text,
+                            _ => {},
+                        }
+                    },
+                    _ => {},
+                }
+            },
+        }
+    }
+    seen
+}
+
+/// Lists and undated reviews are in the feed too; only an entry with a date says when.
+priv fn sighting(item: Item) -> Option<aeyes.diary.Sighting> {
+    if item.guid == "" || item.title == "" { return .None }
+    let date: Option<std.time.Date> = try std.time.parse_date(item.watched)
+    let day = std.time.days_from_civil(date?)
+    let year: Option<i64> = try std.num.parse_i64(item.year)
+    let id = if item.movie != "" { "tmdb:movie/${item.movie}" } else if item.show != "" { "tmdb:tv/${item.show}" } else { "${item.title} (${item.year})" }
+    .Some(aeyes.diary.Sighting {
+        work: aeyes.diary.Work {
+            source: "letterboxd",
+            id,
+            medium: if item.show != "" { .Show } else { .Movie },
+            title: item.title.clone(),
+            year,
+        },
+        at: aeyes.diary.Moment { unix: day * 86_400 },
+        event: .Finished { key: item.guid.clone() },
+    })
+}

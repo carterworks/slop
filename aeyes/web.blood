@@ -1,0 +1,113 @@
+/// What every route shares: how a request is read and how it is answered.
+namespace aeyes.web
+
+/// Why a request was turned down. The codes and texts are kosync's own, since readers show them.
+@derive(Eq, Show)
+pub struct Refusal { pub status: u16, pub code: i64, pub message: str }
+
+pub const BAD_JSON: Refusal = Refusal { status: 400, code: 103, message: "Could not parse JSON in body." }
+pub const NOT_AN_OBJECT: Refusal = Refusal { status: 400, code: 104, message: "Body should be a JSON hash." }
+pub const FAILED: Refusal = Refusal { status: 502, code: 2000, message: "Unknown server error." }
+pub const UNAUTHORIZED: Refusal = Refusal { status: 401, code: 2001, message: "Unauthorized" }
+pub const USERNAME_TAKEN: Refusal = Refusal { status: 402, code: 2002, message: "Username is already registered." }
+pub const INVALID: Refusal = Refusal { status: 403, code: 2003, message: "Invalid request" }
+pub const NO_DOCUMENT: Refusal = Refusal { status: 403, code: 2004, message: "Field 'document' not provided." }
+pub const REGISTRATION_CLOSED: Refusal = Refusal { status: 402, code: 2005, message: "User registration is disabled." }
+pub const NO_ACCOUNT: Refusal = Refusal { status: 404, code: 2006, message: "Account not found." }
+pub const UNSERVABLE_DOCUMENT: Refusal = Refusal { status: 403, code: 2007, message: "Field 'document' contains characters the read route cannot serve." }
+/// Not 401: readers take that as a wrong password and give up, but retry anything else.
+pub const THROTTLED: Refusal = Refusal { status: 429, code: 2008, message: "Too many wrong passwords. Try again in a minute." }
+pub const NO_SUCH_SOURCE: Refusal = Refusal { status: 404, code: 2009, message: "No such source." }
+pub const SOURCE_NOT_CONFIGURED: Refusal = Refusal { status: 403, code: 2010, message: "This server is not set up for that source." }
+
+pub fn refuse(why: Refusal) -> http.Response {
+    let o = std.json.object()
+    o.push("code", number(why.code))
+    o.push("message", text(why.message))
+    answer(why.status, o.finish())
+}
+
+pub fn answer(status: u16, body: std.json.Value) -> http.Response { http.Response.json(status, body) }
+
+pub fn number(n: i64) -> std.json.Value { std.json.Value.from_i64(n) }
+
+pub fn text(s: str) -> std.json.Value { .Str { value: s.clone() } }
+
+/// `null` for `None`.
+pub fn maybe_number(n: Option<i64>) -> std.json.Value {
+    match n { .Some(v) => number(v), .None => .Null }
+}
+
+pub fn list(items: [std.json.Value]) -> std.json.Value {
+    let out = std.buf.new<std.json.Value>()
+    for item in items { out.push(item.clone()) }
+    .List { items: out }
+}
+
+/// The JSON object in a request's body.
+pub fn object_in(body: [u8]) -> std.json.Value fails { Refusal } {
+    let parsed: Option<std.json.Value> = try std.json.Value.parse_bytes(body)
+    let value = parsed ?? fail BAD_JSON
+    if !value.is_object() { fail NOT_AN_OBJECT }
+    value
+}
+
+/// The member of `o` named `key`, treating `null` as absent.
+pub fn field(o: std.json.Value, key: str) -> Option<std.json.Value> {
+    match o.get_view(key) {
+        .Some(v) => if v.is_null() { .None } else { .Some(v.to_owned()) },
+        .None => .None,
+    }
+}
+
+/// The text under `key`, at most `max` bytes. Absent is `None`; anything else is refused.
+pub fn text_in(o: std.json.Value, key: str, max: u64) -> Option<str> fails { Refusal } {
+    let v = field(o, key)?
+    let s = v.as_str() ?? fail INVALID
+    if s.len() > max { fail INVALID }
+    .Some(s)
+}
+
+/// The whole number under `key`, from `low` to `high`. Absent is `None`; anything else is refused.
+pub fn whole_in(o: std.json.Value, key: str, low: i64, high: i64) -> Option<i64> fails { Refusal } {
+    let v = field(o, key)?
+    let n = v.as_i64() ?? fail INVALID
+    if n < low || n > high { fail INVALID }
+    .Some(n)
+}
+
+/// The objects under `items`, from one to `max` of them.
+pub fn items_in(body: std.json.Value, max: u64) -> Vec<std.json.Value> fails { Refusal } {
+    let list = field(body, "items") ?? fail INVALID
+    if !list.is_array() || list.len() == 0 || list.len() > max { fail INVALID }
+    let out: Vec<std.json.Value> = []
+    for i in 0..list.len() {
+        if list.at_view(i) is .Some(v) { out.push(v.to_owned()) }
+    }
+    out
+}
+
+/// The member of the query string named `key`.
+pub fn query(req: http.Request, key: str) -> Option<str> {
+    let q = std.text.from_utf8_lossy(req.query())
+    let value: Option<str> = try std.url.query_param(q, key)
+    value
+}
+
+/// The document a route is about. Limited to what one path segment carries unescaped, so anything
+/// a reader can write it can also read back.
+pub fn document_in(req: http.Request) -> str fails { Refusal } {
+    let document = req.param(0) ?? fail NO_DOCUMENT
+    check_document(document)?
+    document
+}
+
+pub fn check_document(document: str) fails { Refusal } {
+    if document.len() == 0 { fail NO_DOCUMENT }
+    for i in 0..document.len() {
+        let b = document.byte(i)
+        if b == ':' { fail NO_DOCUMENT }
+        if !(std.text.is_ascii_alnum(b) || b == '.' || b == '_' || b == '-') { fail UNSERVABLE_DOCUMENT }
+    }
+    if document.len() > 128 { fail UNSERVABLE_DOCUMENT }
+}

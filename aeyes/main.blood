@@ -1,0 +1,134 @@
+namespace aeyes
+
+priv struct Settings {
+    db: str,
+    port: u16,
+    is_local_only: bool,
+    config: aeyes.app.Config,
+}
+
+priv struct BadSetting { name: str, want: str }
+
+priv fn settings() -> Settings needs { std.sys.Env } fails { BadSetting } {
+    let port_text = setting("AEYES_PORT", "7200")
+    let port: Option<i64> = try std.num.parse_i64(port_text)
+    let port = port ?? 0
+    if port < 1 || port > 65_535 { fail BadSetting { name: "AEYES_PORT", want: "a port number" } }
+    Settings {
+        db: setting("AEYES_DB", "aeyes.db"),
+        port: port.to_u16(),
+        is_local_only: match setting("AEYES_LISTEN", "all") {
+            "all" => false,
+            "local" => true,
+            _ => fail BadSetting { name: "AEYES_LISTEN", want: "all or local" },
+        },
+        config: aeyes.app.Config {
+            is_registration_open: match setting("AEYES_REGISTRATION", "open") {
+                "open" => true,
+                "closed" => false,
+                _ => fail BadSetting { name: "AEYES_REGISTRATION", want: "open or closed" },
+            },
+            keys: aeyes.sources.Keys { steam: setting("AEYES_STEAM_KEY", "") },
+        },
+    }
+}
+
+/// An empty variable counts as unset, as compose files leave them.
+priv fn setting(name: str, missing: str) -> str needs { std.sys.Env } {
+    let value = std.sys.Env.var(name) ?? ""
+    if value == "" { missing.clone() } else { value }
+}
+
+priv const IDLE_NS: u64 = 5_000_000_000
+
+/// Pulls whatever is due until `stop`. Several run at once, so a slow source holds up only one.
+priv fn pull_until(stop: std.sync.WaitFlag, keys: aeyes.sources.Keys) needs { sql.Db, http.Client, std.sys.Clock, std.sys.Stdio } {
+    while !stop.is_set() {
+        let did = try { aeyes.sources.pull_next(keys)? } catch {
+            e => {
+                std.sys.Stdio.eprintln("aeyes: pulling sources: $e")
+                false
+            },
+        }
+        if !did { let _ = stop.wait_timeout(IDLE_NS) }
+    }
+}
+
+/// Serves until a signal, then drains. False if the server broke down instead.
+priv fn serve(s: Settings) -> bool
+    needs {
+        sql.Db, http.Client, aeyes.accounts.Gate, std.tasks.Tasks,
+        std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Signals, std.sys.Stdio,
+    }
+    fails { std.sys.IoError }
+{
+    let signals = std.sys.Signals.open([std.sys.Signal.Term, std.sys.Signal.Int])?
+    defer { std.sys.Signals.close(move signals) ?? () }
+    let listener = http.listen_on(if s.is_local_only { http.LOOPBACK } else { http.ANY_ADDR }, s.port)?
+    defer { std.sys.Net.close(move listener) ?? () }
+    std.sys.Stdio.eprintln("aeyes: listening on port ${s.port}, database ${s.db}")
+
+    let stop = std.sync.WaitFlag.new()
+    defer std.sync.WaitFlag.close(move stop)
+    let served: Option<()> = .None
+    scope {
+        let a = fork { pull_until(stop, s.config.keys) }
+        let b = fork { pull_until(stop, s.config.keys) }
+        let c = fork { pull_until(stop, s.config.keys) }
+        let d = fork { pull_until(stop, s.config.keys) }
+        provide { aeyes.app.Server(s.config.clone()) } {
+            served = try http.serve_on_signals(listener, signals, http.ServeOptions {}, |_ms: u64| -> http.TickAction { http.TickAction.Continue })
+        }
+        stop.notify_all()
+        a.join_ok()
+        b.join_ok()
+        c.join_ok()
+        d.join_ok()
+    }
+    if served is .None { std.sys.Stdio.eprintln("aeyes: the server stopped unexpectedly") }
+    served is .Some(_)
+}
+
+priv fn run(s: Settings) -> bool
+    needs {
+        std.sys.Clock, std.sys.Dns, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Signals,
+        std.sys.Stdio, std.sys.TlsRoots, std.tasks.Tasks,
+    }
+    fails { sql.Error }
+{
+    try {
+        provide {
+            http.DnsLookup,
+            http.ClientFetch(http.ClientFetchConfig.default()),
+            sql.sqlite.Open(s.db, readers: 2),
+            aeyes.accounts.Gate.Memory,
+        } {
+            aeyes.schema.migrate()?
+            serve(s)?
+        }
+    } catch {
+        std.sys.IoError { kind, .. } => {
+            std.sys.Stdio.eprintln("aeyes: cannot serve on port ${s.port}: $kind")
+            false
+        },
+        _ => ?,
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let s = try { settings()? } catch {
+            BadSetting { name, want } => {
+                std.sys.Stdio.eprintln("aeyes: $name must be $want")
+                return 2
+            },
+        }
+        let ran = try { run(s)? } catch {
+            e => {
+                std.sys.Stdio.eprintln("aeyes: cannot use the database at ${s.db}: $e")
+                false
+            },
+        }
+        if ran { 0 } else { 1 }
+    }
+}

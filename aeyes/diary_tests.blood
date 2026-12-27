@@ -1,0 +1,95 @@
+namespace aeyes.diary
+
+priv fn seed() -> i64 needs { sql.Db } fails { sql.Error } {
+    aeyes.schema.migrate()?
+    sql"INSERT INTO accounts (username, salt, key_hash, created_at) VALUES ('ada', x'00', x'00', 0) RETURNING id".scalar<i64>()?
+}
+
+priv const NOON: i64 = 1_766_491_200 // 2025-12-23T12:00:00Z, day 20445
+
+priv fn book(title: str) -> Work { Work { source: "kosync", id: "abc", medium: .Book, title: title.clone() } }
+priv fn game() -> Work { Work { source: "steam", id: "620", medium: .Game, title: "Portal 2" } }
+
+test "seeing a sighting twice counts it once" {
+    provide { sql.sqlite.Memory } {
+        let ada = seed()?
+        let seen = [
+            Sighting { work: book("Emma"), at: Moment { unix: NOON }, event: .Spent { key: "s1", seconds: 600, ended_at: NOON + 700 } },
+            Sighting { work: book("Emma"), at: Moment { unix: NOON }, event: .Finished { key: "f1" } },
+        ]
+        record(ada, seen)?
+        record(ada, seen)?
+        let lines = days(ada, 20445, 20445)?
+        assert lines.len() == 1
+        assert lines[0].seconds == 600
+        assert lines[0].finished == 1
+    }
+}
+
+test "a session grows but never shrinks" {
+    provide { sql.sqlite.Memory } {
+        let ada = seed()?
+        for seconds in [600i64, 900i64, 300i64] {
+            record(ada, [Sighting { work: book(""), at: Moment { unix: NOON }, event: .Spent { key: "s1", seconds, ended_at: NOON + seconds } }])?
+        }
+        assert days(ada, 20445, 20445)?[0].seconds == 900
+    }
+}
+
+test "an empty title does not erase a known one" {
+    provide { sql.sqlite.Memory } {
+        let ada = seed()?
+        for title in ["", "Emma", ""] {
+            record(ada, [Sighting { work: book(title), at: Moment { unix: NOON }, event: .Reached { fraction: 0.5 } }])?
+        }
+        assert works(ada)?[0].title == "Emma"
+    }
+}
+
+priv fn tally(at: i64, seconds: i64) -> Sighting {
+    Sighting { work: game(), at: Moment { unix: at }, event: .Tally { seconds } }
+}
+
+test "a lifetime counter becomes time spent only once it grows" {
+    provide { sql.sqlite.Memory } {
+        let ada = seed()?
+        record(ada, [tally(NOON, 36_000)])?
+        assert days(ada, 0, 99_999)?.len() == 0
+        assert works(ada)?[0].seconds == 36_000
+
+        record(ada, [tally(NOON + 86_400, 39_600)])?
+        record(ada, [tally(NOON + 90_000, 39_600)])?
+        let lines = days(ada, 0, 99_999)?
+        assert lines.len() == 1
+        assert lines[0].day == 20446 && lines[0].seconds == 3_600
+        assert works(ada)?[0].seconds == 39_600
+
+        // Reset by its owner, then played for another minute.
+        record(ada, [tally(NOON + 172_800, 0), tally(NOON + 180_000, 60)])?
+        assert works(ada)?[0].seconds == 39_660
+    }
+}
+
+test "the day is the one lived, not the one in UTC" {
+    assert day_of(Moment { unix: 1_766_457_000, utc_offset_minutes: -420 }) == 20444
+    assert day_of(Moment { unix: 1_766_457_000 }) == 20445
+    assert day_of(Moment { unix: -1 }) == -1
+}
+
+test "a day keeps the last position seen, even if it arrives first" {
+    provide { sql.sqlite.Memory } {
+        let ada = seed()?
+        record(ada, [Sighting { work: book("Emma"), at: Moment { unix: NOON + 60 }, event: .Reached { fraction: 0.4 } }])?
+        record(ada, [Sighting { work: book("Emma"), at: Moment { unix: NOON }, event: .Reached { fraction: 0.9 } }])?
+        assert days(ada, 20445, 20445)?[0].fraction == .Some(0.4)
+    }
+}
+
+test "one bad sighting leaves nothing behind, and a deleted account records nothing" {
+    provide { sql.sqlite.Memory } {
+        let _ = seed()?
+        let r = try record(999, [Sighting { work: book("Emma"), at: Moment { unix: NOON }, event: .Reached { fraction: 0.5 } }])
+        assert r is .Err(.ForeignKeyViolation)
+        assert sql"SELECT count(*) FROM works".scalar<i64>()? == 0
+    }
+}

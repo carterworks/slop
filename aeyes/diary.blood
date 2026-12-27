@@ -1,0 +1,235 @@
+/// The diary: where an account's attention went.
+///
+/// Everything aeyes tracks ends up here through [[record]]. A source, whether a reader pushing to
+/// us or a site we pull from, only has to say what it saw as [[Sighting]]s. Deduplication, dating,
+/// merging and turning lifetime counters into time spent are the diary's business.
+namespace aeyes.diary
+
+@derive(Copy, Eq, Show)
+pub enum Medium { Book, Movie, Show, Game }
+
+/// A thing that can hold attention, as one source names it. `source` and `id` identify it; the rest
+/// describes it, and an empty description never erases a known one.
+@derive(Eq, Show)
+pub struct Work {
+    pub source: str,
+    pub id: str,
+    pub medium: Medium,
+    pub title: str = "",
+    pub creator: str = "",
+    pub year: Option<i64> = .None,
+}
+
+/// A point in time and the zone it was lived in, which decides the day it counts towards.
+@derive(Copy, Eq, Show)
+pub struct Moment {
+    pub unix: i64,
+    pub utc_offset_minutes: i64 = 0,
+}
+
+/// What a source saw. A `key` is the source's own stable name for the event, so seeing the event
+/// again updates it instead of counting it twice.
+@derive(Eq, Show)
+pub enum Event {
+    /// Measured time, from the sighting's moment until `ended_at`. A later sighting of the same
+    /// key may extend it, never shrink it.
+    Spent { key: str, seconds: i64, ended_at: i64 },
+    /// A lifetime counter, as game platforms keep. Growth since the last sighting becomes time
+    /// spent up to the sighting's moment. The first sighting has no known date, so it counts
+    /// towards the work's total but towards no day.
+    Tally { seconds: i64 },
+    /// How far through the work, from 0 to 1. A day keeps the last one seen.
+    Reached { fraction: f64 },
+    /// Got to the end.
+    Finished { key: str },
+}
+
+@derive(Eq, Show)
+pub struct Sighting {
+    pub work: Work,
+    pub at: Moment,
+    pub event: Event,
+}
+
+/// Records `sightings` for `account`, all or none. Recording the same sightings again changes
+/// nothing. Fails `sql.Error.ForeignKeyViolation` when the account is gone.
+pub fn record(account: i64, sightings: [Sighting]) needs { sql.Db } fails { sql.Error } {
+    if sightings.len() == 0 { return }
+    sql.tx_write(|mut tx: sql.Tx| -> () {
+        provide { sql.InTx(tx.id()) } {
+            for sighting in sightings { record_one(account, sighting)? }
+        }
+    })?
+}
+
+@derive(Copy, sql.Row)
+priv struct KnownWork { id: i64, tally: Option<i64> }
+
+priv fn record_one(account: i64, s: Sighting) needs { sql.Db } fails { sql.Error } {
+    let w = s.work
+    let medium = medium_name(w.medium)
+    let known = sql"""
+        INSERT INTO works (account_id, source, source_id, medium, title, creator, year)
+        VALUES (${account}, ${w.source}, ${w.id}, ${medium}, ${w.title}, ${w.creator}, ${w.year})
+        ON CONFLICT (account_id, source, source_id) DO UPDATE SET
+          title = CASE WHEN excluded.title <> '' THEN excluded.title ELSE works.title END,
+          creator = CASE WHEN excluded.creator <> '' THEN excluded.creator ELSE works.creator END,
+          year = coalesce(excluded.year, works.year)
+        RETURNING id, tally
+    """.returning_one<KnownWork>()?
+
+    match s.event {
+        .Spent { key, seconds, ended_at } => record_spent(account, known.id, key, s.at, ended_at, seconds)?,
+        .Tally { seconds } => record_tally(account, known, s.at, seconds)?,
+        .Reached { fraction } => {
+            let day = day_of(s.at)
+            let _ = sql"""
+                INSERT INTO entries (account_id, work_id, kind, entry_key, day, started_at, ended_at, utc_offset_minutes, fraction)
+                VALUES (${account}, ${known.id}, 'reached', ${"$day"}, ${day}, ${s.at.unix}, ${s.at.unix}, ${s.at.utc_offset_minutes}, ${fraction})
+                ON CONFLICT (work_id, kind, entry_key) DO UPDATE SET
+                  started_at = excluded.started_at, ended_at = excluded.ended_at, fraction = excluded.fraction
+                WHERE excluded.started_at >= entries.started_at
+            """.exec()?
+        },
+        .Finished { key } => {
+            let _ = sql"""
+                INSERT INTO entries (account_id, work_id, kind, entry_key, day, started_at, ended_at, utc_offset_minutes)
+                VALUES (${account}, ${known.id}, 'finished', ${key}, ${day_of(s.at)}, ${s.at.unix}, ${s.at.unix}, ${s.at.utc_offset_minutes})
+                ON CONFLICT (work_id, kind, entry_key) DO UPDATE SET
+                  day = excluded.day, started_at = excluded.started_at, ended_at = excluded.ended_at,
+                  utc_offset_minutes = excluded.utc_offset_minutes
+            """.exec()?
+        },
+    }
+}
+
+@derive(Copy, sql.Row)
+priv struct Span { started_at: i64, ended_at: i64, seconds: i64 }
+
+priv fn record_spent(account: i64, work: i64, key: str, at: Moment, ended_at: i64, seconds: i64)
+    needs { sql.Db } fails { sql.Error }
+{
+    let start = at.unix
+    let end = ended_at
+    let spent = seconds
+    let held = sql"SELECT started_at, ended_at, seconds FROM entries WHERE work_id = ${work} AND kind = 'spent' AND entry_key = ${key}"
+        .query_opt<Span>()?
+    if held is .Some(old) {
+        if seconds <= old.seconds && ended_at <= old.ended_at { return }
+        end = std.num.max(old.ended_at, ended_at)
+        spent = std.num.max(old.seconds, seconds)
+        // The start only moves back, and only far enough for the span to hold the time spent in it.
+        start = std.num.min(old.started_at, end - spent)
+    }
+    let day = day_of(Moment { unix: start, ..at })
+    let _ = sql"""
+        INSERT INTO entries (account_id, work_id, kind, entry_key, day, started_at, ended_at, utc_offset_minutes, seconds)
+        VALUES (${account}, ${work}, 'spent', ${key}, ${day}, ${start}, ${end}, ${at.utc_offset_minutes}, ${spent})
+        ON CONFLICT (work_id, kind, entry_key) DO UPDATE SET
+          day = excluded.day, started_at = excluded.started_at, ended_at = excluded.ended_at, seconds = excluded.seconds
+    """.exec()?
+}
+
+priv fn record_tally(account: i64, work: KnownWork, at: Moment, seconds: i64) needs { sql.Db } fails { sql.Error } {
+    match work.tally {
+        .None => {
+            let _ = sql"UPDATE works SET tally = ${seconds}, undated_seconds = ${seconds} WHERE id = ${work.id}".exec()?
+        },
+        .Some(previous) => {
+            if seconds == previous { return }
+            // A counter that shrank was reset by its owner: start over from the new value.
+            let grown = seconds - previous
+            if grown > 0 {
+                record_spent(account, work.id, "tally:${at.unix}:$seconds", Moment { unix: at.unix - grown, ..at }, at.unix, grown)?
+            }
+            let _ = sql"UPDATE works SET tally = ${seconds} WHERE id = ${work.id}".exec()?
+        },
+    }
+}
+
+/// Where a [[Event.Spent]] key is already in use.
+@derive(sql.Row)
+pub struct SpentAt { pub work: str, pub started_at: i64 }
+
+/// The span `account` already recorded from `source` under `key`, on whichever work holds it.
+pub fn find_spent(account: i64, source: str, key: str) -> Option<SpentAt> needs { sql.Db } fails { sql.Error } {
+    sql"""
+        SELECT w.source_id AS work, e.started_at AS started_at
+        FROM works w JOIN entries e ON e.work_id = w.id
+        WHERE w.account_id = ${account} AND w.source = ${source} AND e.kind = 'spent' AND e.entry_key = ${key}
+        LIMIT 1
+    """.query_opt<SpentAt>()?
+}
+
+/// One work on one day.
+@derive(sql.Row, Eq, Show)
+pub struct DayLine {
+    pub day: i64,
+    pub source: str,
+    pub id: str,
+    pub medium: str,
+    pub title: str,
+    pub creator: str,
+    pub year: Option<i64>,
+    pub seconds: i64,
+    pub fraction: Option<f64>,
+    pub finished: i64,
+}
+
+/// What held `account`'s attention on each day from `from` to `to` (days since 1970-01-01, both
+/// included), newest day first and the longest-held work first within it.
+pub fn days(account: i64, from: i64, to: i64) -> Vec<DayLine> needs { sql.Db } fails { sql.Error } {
+    sql"""
+        SELECT e.day AS day, w.source AS source, w.source_id AS id, w.medium AS medium, w.title AS title,
+               w.creator AS creator, w.year AS year, sum(e.seconds) AS seconds, max(e.fraction) AS fraction,
+               sum(CASE WHEN e.kind = 'finished' THEN 1 ELSE 0 END) AS finished
+        FROM entries e JOIN works w ON w.id = e.work_id
+        WHERE e.account_id = ${account} AND e.day BETWEEN ${from} AND ${to}
+        GROUP BY e.day, w.id, w.source, w.source_id, w.medium, w.title, w.creator, w.year
+        ORDER BY e.day DESC, seconds DESC, w.id
+    """.query_as<DayLine>()?
+}
+
+/// One work over its whole life. `seconds` includes time from before aeyes started counting.
+@derive(sql.Row, Eq, Show)
+pub struct WorkLine {
+    pub source: str,
+    pub id: str,
+    pub medium: str,
+    pub title: str,
+    pub creator: str,
+    pub year: Option<i64>,
+    pub seconds: i64,
+    pub finished: i64,
+    pub last_day: Option<i64>,
+}
+
+/// Every work `account` has spent attention on, most recent first.
+pub fn works(account: i64) -> Vec<WorkLine> needs { sql.Db } fails { sql.Error } {
+    sql"""
+        SELECT w.source AS source, w.source_id AS id, w.medium AS medium, w.title AS title, w.creator AS creator,
+               w.year AS year, w.undated_seconds + coalesce(sum(e.seconds), 0) AS seconds,
+               coalesce(sum(CASE WHEN e.kind = 'finished' THEN 1 ELSE 0 END), 0) AS finished, max(e.day) AS last_day
+        FROM works w LEFT JOIN entries e ON e.work_id = w.id
+        WHERE w.account_id = ${account}
+        GROUP BY w.id, w.source, w.source_id, w.medium, w.title, w.creator, w.year, w.undated_seconds
+        HAVING w.undated_seconds > 0 OR count(e.id) > 0
+        ORDER BY last_day DESC, seconds DESC, w.id
+    """.query_as<WorkLine>()?
+}
+
+/// The day `at` falls on where it was lived, as days since 1970-01-01.
+pub fn day_of(at: Moment) -> i64 {
+    let local = at.unix + at.utc_offset_minutes * 60
+    let day = local / 86_400
+    if local % 86_400 < 0 { day - 1 } else { day }
+}
+
+priv fn medium_name(m: Medium) -> str {
+    match m {
+        .Book => "book",
+        .Movie => "movie",
+        .Show => "show",
+        .Game => "game",
+    }
+}

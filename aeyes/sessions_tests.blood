@@ -1,0 +1,78 @@
+namespace aeyes.sessions
+
+bundle Backend = { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, sql.sqlite.Memory, aeyes.accounts.Gate.Memory }
+
+priv const DOC: str = "0123456789abcdef0123456789abcdef"
+
+priv fn join() -> i64 needs { sql.Db, std.sys.Clock, std.sys.Random } fails { sql.Error, aeyes.accounts.Taken, aeyes.accounts.CannotHash } {
+    aeyes.schema.migrate()?
+    aeyes.accounts.register("ada", "k")?
+    sql"SELECT id FROM accounts".scalar<i64>()?
+}
+
+priv fn session(id: str, document: str, start: i64, seconds: i64, offset: i64 = 0) -> str {
+    let end = start + seconds
+    "{\"session_id\":\"$id\",\"document\":\"$document\",\"started_at\":$start,\"ended_at\":$end,\"seconds\":$seconds,\"utc_offset_minutes\":$offset}"
+}
+
+priv fn send(items: str, extra: str = "") -> (u16, str) needs { http.App } {
+    let r = http.call(.Put, "/api/v1/stats/sessions", "x-auth-user: ada\r\nx-auth-key: k\r\n", "{\"device_id\":\"x4\"$extra,\"items\":[$items]}")
+    (r.status, std.text.from_utf8_lossy(r.body.as_bytes()))
+}
+
+test "sessions land in the diary on the reader's own day" {
+    provide { Backend, aeyes.app.Server(aeyes.app.Config {}) } {
+        let ada = join()?
+        // 2025-12-23T02:30Z, which is still the 22nd in Denver.
+        let s = session("s1", DOC, 1_766_457_000, 1200, -420)
+        assert send(s).1.ends_with(r#""accepted_session_ids":["s1"],"refused":[]}"#)
+        assert send(s).0 == 200
+        let lines = aeyes.diary.days(ada, 0, 99_999)?
+        assert lines.len() == 1 && lines[0].day == 20444 && lines[0].seconds == 1200
+    }
+}
+
+test "sessions we will never keep are acknowledged, so they cannot block the rest" {
+    provide { Backend, aeyes.app.Server(aeyes.app.Config {}) } {
+        let ada = join()?
+        let now = aeyes.accounts.now_unix()
+        assert send(session("held", DOC, now - 9000, 600)).0 == 200
+        let items = std.text.join([
+            session("short", DOC, now - 5000, 5),
+            session("ahead", DOC, now + 200_000, 600),
+            session("held", "ffffffffffffffffffffffffffffffff", now - 9000, 600),
+            session("good", DOC, now - 4000, 600),
+            r#"{"session_id":"bad id"}"#,
+        ], ",")
+        let (status, got) = send(items)
+        assert status == 200
+        assert got.contains(r#""accepted_session_ids":["short","ahead","held","good"]"#)
+        assert got.contains(r#""refused":[{"session_id":"short","reason":"invalid"},{"session_id":"ahead","reason":"future"},{"session_id":"held","reason":"conflict"}]"#)
+        assert aeyes.diary.works(ada)?[0].seconds == 1200
+    }
+}
+
+test "a reader whose clock runs ahead has its batch moved back" {
+    provide { Backend, aeyes.app.Server(aeyes.app.Config {}) } {
+        let ada = join()?
+        let now = aeyes.accounts.now_unix()
+        assert send(session("s1", DOC, now + 3000, 600)).0 == 200
+        let end = sql"SELECT ended_at FROM entries".scalar<i64>()?
+        assert end >= now && end <= now + 5
+        let ahead = now + 7200
+        assert send(session("s2", DOC, now + 1000, 600), ",\"device_time\":$ahead").0 == 200
+        let start = sql"SELECT started_at FROM entries WHERE entry_key = 'x4/s2'".scalar<i64>()?
+        assert start <= now + 1000 - 7190
+        let _ = ada
+    }
+}
+
+test "a batch without a device or items is refused" {
+    provide { Backend, aeyes.app.Server(aeyes.app.Config {}) } {
+        let _ = join()?
+        assert send("").0 == 403
+        assert http.call(.Put, "/api/v1/stats/sessions", "x-auth-user: ada\r\nx-auth-key: k\r\n", "{\"items\":[{}]}").status == 403
+        // Numbers at the edge of what fits must not overflow.
+        assert send(r#"{"session_id":"x","document":"0123456789abcdef0123456789abcdef","started_at":9223372036854775807,"ended_at":9223372036854775807,"seconds":9223372036854775807,"utc_offset_minutes":0}"#).1.contains("invalid")
+    }
+}

@@ -1,0 +1,179 @@
+/// KOReader's progress-sync protocol, and the richer positions CrossPoint adds to it.
+namespace aeyes.kosync
+
+priv const TEXT_MAX: u64 = 4096
+priv const METADATA_MAX: u64 = 16_384
+
+/// The diary's name for books that come from a reader, whichever route they arrive by.
+pub const SOURCE: str = "kosync"
+
+/// `POST /users/create`
+pub fn create(req: http.Request, is_open: bool) -> http.Response
+    needs { sql.Db, std.sys.Clock, std.sys.Random }
+    fails { aeyes.web.Refusal, sql.Error, aeyes.accounts.CannotHash }
+{
+    if !is_open { fail aeyes.web.REGISTRATION_CLOSED }
+    let body = aeyes.web.object_in(req.body_bytes())?
+    let username = aeyes.web.text_in(body, "username", TEXT_MAX)? ?? ""
+    let key = aeyes.web.text_in(body, "password", TEXT_MAX)? ?? ""
+    if !aeyes.accounts.is_username(username) || !aeyes.accounts.is_key(key) { fail aeyes.web.INVALID }
+    try { aeyes.accounts.register(username, key)? } catch {
+        aeyes.accounts.Taken {} => fail aeyes.web.USERNAME_TAKEN,
+        _ => ?,
+    }
+    let o = std.json.object()
+    o.push("username", aeyes.web.text(username))
+    aeyes.web.answer(201, o.finish())
+}
+
+/// `PUT /users/password`
+pub fn change_password(req: http.Request, username: str, account: i64) -> http.Response
+    needs { sql.Db, aeyes.accounts.Gate, std.sys.Random }
+    fails { aeyes.web.Refusal, sql.Error, aeyes.accounts.CannotHash }
+{
+    let body = aeyes.web.object_in(req.body_bytes())?
+    let key = aeyes.web.text_in(body, "password", TEXT_MAX)? ?? ""
+    if !aeyes.accounts.is_key(key) { fail aeyes.web.INVALID }
+    aeyes.accounts.change_key(username, account, key)?
+    let o = std.json.object()
+    o.push("updated", .Bool { value: true })
+    aeyes.web.answer(200, o.finish())
+}
+
+/// `PUT /syncs/progress`. The newest write always wins, even one further back in the book: the
+/// reader has already asked its owner.
+pub fn push(req: http.Request, account: i64) -> http.Response
+    needs { sql.Db, std.sys.Clock } fails { aeyes.web.Refusal, sql.Error }
+{
+    let body = aeyes.web.object_in(req.body_bytes())?
+    let document = match aeyes.web.field(body, "document") {
+        .Some(v) => v.as_str() ?? fail aeyes.web.NO_DOCUMENT,
+        .None => fail aeyes.web.NO_DOCUMENT,
+    }
+    aeyes.web.check_document(document)?
+    let percentage = number_in(body, "percentage") ?? fail aeyes.web.INVALID
+    let progress = scalar_in(body, "progress")? ?? fail aeyes.web.INVALID
+    let device = scalar_in(body, "device")? ?? fail aeyes.web.INVALID
+    let device_id = scalar_in(body, "device_id")?
+    let position = position_in(body)
+    let metadata = metadata_in(body)
+    let metadata_text: Option<str> = match metadata { .Some(m) => .Some(m.encode()), .None => .None }
+    let now = aeyes.accounts.now_unix()
+
+    let _ = sql"""
+        INSERT INTO positions (account_id, document, progress, percentage, device, device_id, position, metadata, updated_at)
+        VALUES (${account}, ${document}, ${progress}, ${percentage}, ${device}, ${device_id}, ${position}, ${metadata_text}, ${now})
+        ON CONFLICT (account_id, document) DO UPDATE SET
+          progress = excluded.progress, percentage = excluded.percentage, device = excluded.device,
+          device_id = excluded.device_id, position = excluded.position,
+          metadata = coalesce(excluded.metadata, positions.metadata), updated_at = excluded.updated_at
+    """.exec()?
+
+    aeyes.diary.record(account, [aeyes.diary.Sighting {
+        work: book(document, metadata),
+        at: aeyes.diary.Moment { unix: now },
+        event: .Reached { fraction: std.num.max(0.0, std.num.min(1.0, percentage)) },
+    }])?
+
+    let o = std.json.object()
+    o.push("document", aeyes.web.text(document))
+    o.push("timestamp", aeyes.web.number(now))
+    aeyes.web.answer(200, o.finish())
+}
+
+@derive(sql.Row)
+priv struct Position {
+    progress: str,
+    percentage: f64,
+    device: str,
+    device_id: Option<str>,
+    position: Option<str>,
+    updated_at: i64,
+}
+
+/// `GET /syncs/progress/{document}`. An unknown document is an empty object, not an error.
+pub fn pull(req: http.Request, account: i64) -> http.Response needs { sql.Db } fails { aeyes.web.Refusal, sql.Error } {
+    let document = aeyes.web.document_in(req)?
+    let o = std.json.object()
+    let held = sql"SELECT progress, percentage, device, device_id, position, updated_at FROM positions WHERE account_id = ${account} AND document = ${document}"
+        .query_opt<Position>()?
+    if held is .Some(p) {
+        o.push("document", aeyes.web.text(document))
+        o.push("progress", aeyes.web.text(p.progress))
+        o.push("percentage", std.json.Value.from_f64(p.percentage))
+        o.push("device", aeyes.web.text(p.device))
+        if p.device_id is .Some(id) { o.push("device_id", aeyes.web.text(id)) }
+        if p.position is .Some(raw) {
+            let position: Option<std.json.Value> = try std.json.Value.parse(raw)
+            if position is .Some(v) { o.push("position", v) }
+        }
+        o.push("timestamp", aeyes.web.number(p.updated_at))
+    }
+    aeyes.web.answer(200, o.finish())
+}
+
+/// What a reader's metadata says about the book `document` stands for.
+priv fn book(document: str, metadata: Option<std.json.Value>) -> aeyes.diary.Work {
+    let title = ""
+    let creator = ""
+    if metadata is .Some(m) {
+        title = known_text(m, "title") ?? known_text(m, "filename") ?? ""
+        creator = known_text(m, "authors") ?? ""
+    }
+    aeyes.diary.Work { source: SOURCE, id: document.clone(), medium: .Book, title, creator }
+}
+
+priv fn known_text(o: std.json.Value, key: str) -> Option<str> {
+    let s = aeyes.web.field(o, key)?.as_str()?
+    let trimmed = s.trim()
+    if trimmed.len() == 0 { .None } else { .Some(trimmed.clone()) }
+}
+
+/// Lua clients send numbers as text at times, and the reference server lets them.
+priv fn number_in(o: std.json.Value, key: str) -> Option<f64> {
+    let v = aeyes.web.field(o, key)?
+    let n: f64 = match v.as_f64() {
+        .Some(n) => n,
+        .None => {
+            let parsed: Option<f64> = try std.num.parse_f64(v.as_str()?.trim())
+            parsed?
+        },
+    }
+    if std.f64.is_finite(n) { .Some(n) } else { .None }
+}
+
+/// Text, or a number as its text: a PDF's progress is a bare page number.
+priv fn scalar_in(o: std.json.Value, key: str) -> Option<str> fails { aeyes.web.Refusal } {
+    let v = aeyes.web.field(o, key)?
+    let s = if v.is_number() { v.encode() } else { v.as_str() ?? fail aeyes.web.INVALID }
+    if s.len() > TEXT_MAX { fail aeyes.web.INVALID }
+    if s.len() == 0 { .None } else { .Some(s) }
+}
+
+/// A malformed position or oversized metadata is dropped, not refused: the plain progress next to
+/// it is still good, and refusing would make the reader retry it for weeks.
+priv fn position_in(body: std.json.Value) -> Option<str> {
+    let raw = aeyes.web.field(body, "position")?
+    if !raw.is_object() { return .None }
+    let checked: Option<str> = try check_position(raw)
+    checked
+}
+
+priv fn check_position(raw: std.json.Value) -> str fails { aeyes.web.Refusal } {
+    let o = std.json.object()
+    for (key, high, is_required) in [("pctQ", 1_000_000i64, true), ("spine", 65_535i64, true), ("page", 65_535i64, true), ("pages", 65_535i64, true), ("para", 65_535i64, false), ("li", 65_535i64, false)] {
+        match aeyes.web.whole_in(raw, key, 0, high)? {
+            .Some(n) => o.push(key, aeyes.web.number(n)),
+            .None => if is_required { fail aeyes.web.INVALID },
+        }
+    }
+    for (key, max) in [("anchor", 48u64), ("xpath", 120u64)] {
+        if aeyes.web.text_in(raw, key, max)? is .Some(s) { o.push(key, aeyes.web.text(s)) }
+    }
+    o.finish().encode()
+}
+
+priv fn metadata_in(body: std.json.Value) -> Option<std.json.Value> {
+    let metadata = aeyes.web.field(body, "metadata")?
+    if metadata.is_object() && metadata.encode().len() <= METADATA_MAX { .Some(metadata) } else { .None }
+}

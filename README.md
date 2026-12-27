@@ -5,6 +5,7 @@ toolchain and lockfile, and its commands run from inside it.
 
 | Folder | What it is |
 | --- | --- |
+| [`aeyes`](aeyes) | Media diet tracker: where you've spent your eyes |
 | [`babesia`](babesia) | Disk treemap and ZFS manager drawn in blue dots, here or over SSH, in Blood |
 | [`bank-simulation`](bank-simulation) | Simulator for strategies in the dice game BANK |
 | [`bunny-stealth-game`](bunny-stealth-game) | Browser stealth game about a bunny, in Blood |

@@ -1,0 +1,51 @@
+/// Steam: time played, from the lifetime counters of an account whose game details are public.
+namespace aeyes.sources.steam
+
+/// A SteamID64: the 17 digits in a profile's permanent URL.
+pub fn is_handle(handle: str) -> bool {
+    if handle.len() != 17 || !handle.starts_with("7656") { return false }
+    for i in 0..17 { if !std.text.is_ascii_digit(handle.byte(i)) { return false } }
+    true
+}
+
+pub fn url(handle: str, key: str) -> str {
+    "https://api.steampowered.com/IPlayerService/GetOwnedGames/v1/?key=$key&steamid=$handle&include_appinfo=1&include_played_free_games=1&format=json"
+}
+
+priv const MINUTES_MAX: i64 = 100_000_000
+priv const TIME_MAX: i64 = 4_294_967_295
+
+/// `now` dates play in games Steam gives no last-played time for.
+pub fn parse(answer: [u8], now: i64) -> Vec<aeyes.diary.Sighting> fails { aeyes.sources.CannotPull } {
+    let parsed: Option<std.json.Value> = try std.json.Value.parse_bytes(answer)
+    let body = parsed ?? fail aeyes.sources.CannotPull { why: "its answer is not JSON" }
+    let response = aeyes.web.field(body, "response") ?? fail aeyes.sources.CannotPull { why: "its answer has no games in it" }
+    let games = aeyes.web.field(response, "games") ?? fail aeyes.sources.CannotPull {
+        why: "no games are visible: set Game details to Public in the profile's privacy settings",
+    }
+    let seen: Vec<aeyes.diary.Sighting> = []
+    for i in 0..games.len() {
+        if games.at_view(i) is .Some(game) {
+            if sighting(game, now) is .Some(one) { seen.push(one) }
+        }
+    }
+    seen
+}
+
+priv fn sighting(game: std.json.Value, now: i64) -> Option<aeyes.diary.Sighting> {
+    let minutes = whole(game, "playtime_forever", MINUTES_MAX)?
+    if minutes == 0 { return .None }
+    let app = whole(game, "appid", TIME_MAX)?
+    let title = aeyes.web.field(game, "name")?.as_str()?
+    let played_at = whole(game, "rtime_last_played", TIME_MAX) ?? 0
+    .Some(aeyes.diary.Sighting {
+        work: aeyes.diary.Work { source: "steam", id: "$app", medium: .Game, title },
+        at: aeyes.diary.Moment { unix: if played_at > 0 { played_at } else { now } },
+        event: .Tally { seconds: minutes * 60 },
+    })
+}
+
+priv fn whole(o: std.json.Value, key: str, max: i64) -> Option<i64> {
+    let n: Option<Option<i64>> = try aeyes.web.whole_in(o, key, 0, max)
+    n ?? .None
+}

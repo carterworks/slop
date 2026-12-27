@@ -1,0 +1,43 @@
+namespace aeyes.api
+
+bundle Backend = { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, sql.sqlite.Memory, aeyes.accounts.Gate.Memory }
+
+priv fn ask(method: http.Method, target: str, body: str = "") -> (u16, str) needs { http.App } {
+    let r = http.call(method, target, "x-auth-user: ada\r\nx-auth-key: k\r\n", body)
+    (r.status, std.text.from_utf8_lossy(r.body.as_bytes()))
+}
+
+test "the diary reads back by day and by work" {
+    provide { Backend, aeyes.app.Server(aeyes.app.Config {}) } {
+        aeyes.schema.migrate()?
+        aeyes.accounts.register("ada", "k")?
+        let ada = sql"SELECT id FROM accounts".scalar<i64>()?
+        let film = aeyes.diary.Work { source: "letterboxd", id: "f", medium: .Movie, title: "Heat", year: .Some(1995) }
+        aeyes.diary.record(ada, [
+            aeyes.diary.Sighting { work: film.clone(), at: aeyes.diary.Moment { unix: 1_766_448_000 }, event: .Finished { key: "1" } },
+            aeyes.diary.Sighting { work: film, at: aeyes.diary.Moment { unix: 1_766_361_600 }, event: .Finished { key: "2" } },
+        ])?
+        let work = r#""source":"letterboxd","id":"f","medium":"movie","title":"Heat","creator":"","year":1995,"seconds":0"#
+        let line = "\"works\":[{$work,\"fraction\":null,\"finished\":1}]}"
+        assert ask(.Get, "/diary?from=2025-12-22&to=2025-12-23") == (200, "{\"from\":\"2025-12-22\",\"to\":\"2025-12-23\",\"days\":[{\"date\":\"2025-12-23\",$line,{\"date\":\"2025-12-22\",$line]}")
+        assert ask(.Get, "/diary/works") == (200, "{\"works\":[{$work,\"finished\":2,\"last_date\":\"2025-12-23\"}]}")
+        for bad in ["/diary?from=x", "/diary?from=2025-12-23&to=2025-12-22", "/diary?from=2020-01-01&to=2025-01-01"] {
+            assert ask(.Get, bad).0 == 403
+        }
+        assert ask(.Get, "/diary").0 == 200
+    }
+}
+
+test "sources can be followed and dropped, and only where the server can" {
+    provide { Backend, aeyes.app.Server(aeyes.app.Config {}) } {
+        aeyes.schema.migrate()?
+        aeyes.accounts.register("ada", "k")?
+        assert ask(.Put, "/sources/letterboxd", r#"{"handle":"dave"}"#).1.contains(r#""available":true,"handle":"dave""#)
+        assert ask(.Put, "/sources/letterboxd", r#"{"handle":"../x"}"#).0 == 403
+        assert ask(.Put, "/sources/steam", r#"{"handle":"76561197960287930"}"#).0 == 403
+        assert ask(.Put, "/sources/myspace", r#"{"handle":"tom"}"#).0 == 404
+        assert !ask(.Delete, "/sources/letterboxd").1.contains("dave")
+        assert http.call(.Get, "/sources").status == 401
+        assert http.call(.Get, "/diary").status == 401
+    }
+}

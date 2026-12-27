@@ -1,0 +1,46 @@
+namespace aeyes.accounts
+
+test "only the registered key gets in" {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, sql.sqlite.Memory, Gate.Memory } {
+        aeyes.schema.migrate()?
+        register("ada", "k1")?
+        assert login("ada", "k1")? is .Ok { .. }
+        assert login("ada", "k1")? is .Ok { .. }
+        assert login("ada", "K1")? is .Refused
+        assert login("ada", "")? is .Refused
+        assert login("bob", "k1")? is .Refused
+        let again: Option<()> = try register("ada", "k2")
+        assert again is .None
+        assert login("ada", "k1")? is .Ok { .. }
+    }
+}
+
+test "a changed key replaces the old one at once" {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, sql.sqlite.Memory, Gate.Memory } {
+        aeyes.schema.migrate()?
+        register("ada", "k1")?
+        let account = match login("ada", "k1")? { .Ok { account } => account, _ => -1 }
+        change_key("ada", account, "k2")?
+        assert login("ada", "k1")? is .Refused
+        assert login("ada", "k2")? is .Ok { .. }
+        remove("ada", account)?
+        assert login("ada", "k2")? is .Refused
+        assert !exists("ada")?
+    }
+}
+
+test "guessing is cut off, but a reader that already got in keeps working" {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, sql.sqlite.Memory, Gate.Memory } {
+        aeyes.schema.migrate()?
+        register("ada", "k1")?
+        assert login("ada", "k1")? is .Ok { .. }
+        for _ in 0..10 { assert login("ada", "guess")? is .Refused }
+        assert login("ada", "guess")? is .Throttled
+        assert login("ada", "k1")? is .Ok { .. }
+    }
+}
+
+test "names the protocol cannot carry are refused" {
+    assert is_username("ada") && is_username("ada lovelace") && is_username("àda")
+    for bad in ["", "a:b", " ada", "a\nb"] { assert !is_username(bad) }
+}

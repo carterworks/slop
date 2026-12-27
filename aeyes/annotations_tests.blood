@@ -1,0 +1,88 @@
+namespace aeyes.annotations
+
+bundle Backend = { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, sql.sqlite.Memory, aeyes.accounts.Gate.Memory }
+
+priv fn join() needs { sql.Db, std.sys.Clock, std.sys.Random } fails { sql.Error, aeyes.accounts.Taken, aeyes.accounts.CannotHash } {
+    aeyes.schema.migrate()?
+    aeyes.accounts.register("ada", "k")?
+}
+
+priv fn ask(method: http.Method, target: str, body: str = "") -> (u16, str) needs { http.App } {
+    let r = http.call(method, "/api/v1/$target", "x-auth-user: ada\r\nx-auth-key: k\r\n", body)
+    (r.status, std.text.from_utf8_lossy(r.body.as_bytes()))
+}
+
+test "a cursor walks every change once, deletions included" {
+    provide { Backend, aeyes.app.Server(aeyes.app.Config {}) } {
+        join()?
+        assert ask(.Put, "bookmarks/d", r#"{"items":[{"id":"a","xpath":"/1","percentage":0.1},{"id":"b","xpath":"/2","percentage":1,"vo":0,"name":"here"}]}"#).1.ends_with(r#""accepted":2}"#)
+        let (_, first) = ask(.Get, "bookmarks/d?cursor=0&limit=1")
+        assert first.contains(r#""cursor":1,"#) && first.contains(r#""more":true"#) && first.contains(r#""id":"a""#)
+        let (_, second) = ask(.Get, "bookmarks/d?cursor=1&limit=1")
+        assert second.contains(r#""cursor":2,"#) && second.contains(r#""more":false"#) && second.contains(r#""name":"here","vo":0"#)
+        assert ask(.Put, "bookmarks/d", r#"{"items":[{"id":"a","deleted":1}]}"#).0 == 200
+        let (_, third) = ask(.Get, "bookmarks/d?cursor=2")
+        assert third.contains(r#""cursor":3,"#) && third.contains(r#""id":"a""#) && third.contains(r#""deleted":1"#) && !third.contains("xpath")
+        assert ask(.Get, "bookmarks/d?cursor=3").1.contains(r#""cursor":3,"until":0,"more":false,"items":[]"#)
+    }
+}
+
+test "sending the same item again changes nothing" {
+    provide { Backend, aeyes.app.Server(aeyes.app.Config {}) } {
+        join()?
+        for _ in 0..2 {
+            assert ask(.Put, "bookmarks/d", r#"{"items":[{"id":"a","xpath":"/1","percentage":0.1}]}"#).0 == 200
+        }
+        assert ask(.Get, "bookmarks/d?cursor=1").1.contains(r#""items":[]"#)
+    }
+}
+
+test "a client that does not know a field cannot erase it" {
+    provide { Backend, aeyes.app.Server(aeyes.app.Config {}) } {
+        join()?
+        for body in [
+            r#"{"items":[{"id":"a","xpath":"/1","percentage":0.1,"name":"n","vo":7}]}"#,
+            r#"{"items":[{"id":"a","xpath":"/1","percentage":0.2}]}"#,
+        ] { assert ask(.Put, "bookmarks/d", body).0 == 200 }
+        assert ask(.Get, "bookmarks/d?cursor=0").1.contains(r#""percentage":0.2"#)
+        assert ask(.Get, "bookmarks/d?cursor=0").1.contains(r#""name":"n","vo":7"#)
+        assert ask(.Put, "bookmarks/d", r#"{"items":[{"id":"a","xpath":"/1","percentage":0.2,"name":""}]}"#).0 == 200
+        assert ask(.Get, "bookmarks/d?cursor=0").1.contains(r#""name":"","vo":7"#)
+        for body in [
+            r#"{"items":[{"id":"c","spine":1,"text":"t","note":"mine","created_at":5}]}"#,
+            r#"{"items":[{"id":"c","spine":1,"text":"u"}]}"#,
+        ] { assert ask(.Put, "clippings/d", body).0 == 200 }
+        let (_, got) = ask(.Get, "clippings/d?cursor=0")
+        assert got.contains(r#""text":"u""#) && got.contains(r#""created_at":5,"note":"mine""#)
+        assert !ask(.Get, "clippings/d?cursor=0&format=reader").1.contains("note")
+    }
+}
+
+test "a deleted bookmark can return, a deleted clipping cannot" {
+    provide { Backend, aeyes.app.Server(aeyes.app.Config {}) } {
+        join()?
+        for (list, live) in [("bookmarks/d", r#"{"items":[{"id":"a","xpath":"/1","percentage":0.1}]}"#), ("clippings/d", r#"{"items":[{"id":"a","spine":1,"text":"t"}]}"#)] {
+            assert ask(.Put, list, live).0 == 200
+            assert ask(.Put, list, r#"{"items":[{"id":"a","deleted":true}]}"#).0 == 200
+            assert ask(.Put, list, live).0 == 200
+        }
+        assert ask(.Get, "bookmarks/d?cursor=0").1.contains(r#""deleted":0"#)
+        assert ask(.Get, "clippings/d?cursor=0").1.contains(r#""deleted":1"#)
+    }
+}
+
+test "one bad item refuses the whole batch" {
+    provide { Backend, aeyes.app.Server(aeyes.app.Config {}) } {
+        join()?
+        for bad in [r#"{"id":"b","xpath":"/1","percentage":2}"#, r#"{"id":"","xpath":"/1","percentage":0}"#, r#"{"id":"b"}"#, r#"7"#, r#"{"id":"b","xpath":"/1","percentage":0,"si":70000}"#] {
+            assert ask(.Put, "bookmarks/d", "{\"items\":[{\"id\":\"a\",\"xpath\":\"/1\",\"percentage\":0.1},$bad]}").0 == 403
+        }
+        for bad in [r#"{"id":"b","text":"t"}"#, r#"{"id":"b","spine":1,"text":""}"#, r#"{"id":"b","spine":1,"text":"t","start_offset":4,"end_offset":4}"#, r#"{"id":"b","spine":1,"text":"t","start_offset":4}"#] {
+            assert ask(.Put, "clippings/d", "{\"items\":[$bad]}").0 == 403
+        }
+        assert ask(.Put, "bookmarks/d", r#"{"items":[]}"#).0 == 403
+        assert ask(.Get, "bookmarks/d?cursor=0").1.contains(r#""items":[]"#)
+        assert ask(.Get, "bookmarks/d?cursor=-1").0 == 403
+        assert ask(.Get, "bookmarks/d?cursor=x").0 == 403
+    }
+}
