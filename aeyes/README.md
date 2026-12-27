@@ -70,12 +70,22 @@ curl "${auth[@]}" 'http://localhost:7200/diary?from=2026-12-01&to=2026-12-31'
 | `PUT /diary/marks?id=&mark=&date=` | Say that you `started`, `finished` or `stopped` a work that day. `id` is the one `/diary/works` gives |
 | `DELETE /diary/marks?id=&mark=&date=` | Take a mark back |
 | `GET`, `PUT /diary/time-zone` | Where you live, as `{"time_zone": "America/Denver"}` |
+| `GET`, `POST /tokens` | List your tokens, or make one with `{"name": "my site"}` |
+| `DELETE /tokens/{id}` | Revoke one |
 | `GET /sources` | What this server can follow, whom it follows for you, and the last error |
 | `PUT /sources/{source}` | Follow `{"handle": "…"}` there. See [Sources](#sources) for what else some need |
 | `DELETE /sources/{source}` | Stop. The diary keeps what it has |
 
 Set your time zone first. KOReader and Steam do not send one, so without it an evening in Denver
 counts towards the next day. Setting it later moves the days already recorded.
+
+Your key can also delete your account, so give websites and scripts a token instead. It reads
+`/diary` and `/diary/works` and nothing else, and you see it only once, when you make it:
+
+```sh
+curl "${auth[@]}" http://localhost:7200/tokens -d '{"name": "my site"}'
+curl -H "Authorization: Bearer aeyes_…" http://localhost:7200/diary/works
+```
 
 ### Times through
 
@@ -175,6 +185,7 @@ blood build -o aeyes
 | `zones.blood` | Time zones by name |
 | `trusted.blood` | Which private servers may be called |
 | `accounts.blood` | Who may read and write what |
+| `tokens.blood` | Tokens that only read the diary |
 | `kosync.blood` | KOReader's protocol, and CrossPoint's richer positions |
 | `annotations.blood`, `sessions.blood` | CrossPoint's bookmarks, clippings and reading sessions |
 | `sources.blood`, `sources/` | What we pull, and when |

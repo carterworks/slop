@@ -1,0 +1,51 @@
+namespace aeyes.app
+
+priv fn ask(method: http.Method, target: str, body: str = "") -> u16 needs { http.App } {
+    http.call(method, target, "x-auth-user: ada\r\nx-auth-key: k\r\n", body).status
+}
+
+// A database in memory has one connection. A file has others that can only read, so a write sent the
+// wrong way fails there and nowhere else.
+test "every route works on a database in a file" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("aeyes")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let path = std.path.join(std.r#test.TempDir.path(dir), "aeyes.db")
+        provide { sql.sqlite.Open(path, readers: 2), aeyes.accounts.Gate.Memory, aeyes.zones.Zones.OnlyDenver, aeyes.trusted.Trusted.Nas } {
+        provide { Server(Config {}) } {
+            aeyes.schema.migrate()?
+            let book = "0123456789abcdef0123456789abcdef"
+            for (method, target, body, want) in [
+                (http.Method.Get, "/healthz", "", 200u16),
+                (http.Method.Post, "/users/create", r#"{"username":"ada","password":"k"}"#, 201),
+                (http.Method.Get, "/users/auth", "", 200),
+                (http.Method.Put, "/syncs/progress", "{\"document\":\"$book\",\"progress\":\"1\",\"percentage\":0.5,\"device\":\"x\"}", 200),
+                (http.Method.Get, "/syncs/progress/$book", "", 200),
+                (http.Method.Put, "/api/v1/bookmarks/$book", r#"{"items":[{"id":"a","xpath":"/x","percentage":0.5}]}"#, 200),
+                (http.Method.Get, "/api/v1/bookmarks/$book", "", 200),
+                (http.Method.Get, "/api/v1/clippings/$book", "", 200),
+                (http.Method.Put, "/api/v1/stats/sessions", "{\"device_id\":\"x\",\"items\":[{\"session_id\":\"s\",\"document\":\"$book\",\"started_at\":1766491200,\"ended_at\":1766491300,\"seconds\":60,\"utc_offset_minutes\":0}]}", 200),
+                (http.Method.Put, "/diary/time-zone", r#"{"time_zone":"America/Denver"}"#, 200),
+                (http.Method.Get, "/diary/time-zone", "", 200),
+                (http.Method.Put, "/diary/marks?id=kosync:$book&mark=finished&date=2025-12-24", "", 200),
+                (http.Method.Delete, "/diary/marks?id=kosync:$book&mark=finished&date=2025-12-24", "", 200),
+                (http.Method.Get, "/diary", "", 200),
+                (http.Method.Get, "/diary/works", "", 200),
+                (http.Method.Put, "/sources/letterboxd", r#"{"handle":"dave"}"#, 200),
+                (http.Method.Put, "/sources/plex", r#"{"handle":"1","url":"http://nas:32400","token":"t"}"#, 200),
+                (http.Method.Get, "/sources", "", 200),
+                (http.Method.Delete, "/sources/plex", "", 200),
+                (http.Method.Post, "/tokens", r#"{"name":"site"}"#, 201),
+                (http.Method.Get, "/tokens", "", 200),
+                (http.Method.Delete, "/tokens/1", "", 200),
+                (http.Method.Put, "/users/password", r#"{"password":"k"}"#, 200),
+                (http.Method.Delete, "/users/me", "", 200),
+            ] {
+                let got = ask(method, target, body)
+                if got != want { std.sys.Stdio.eprintln("$target answered $got") }
+                assert got == want
+            }
+        }
+        }
+    }
+}

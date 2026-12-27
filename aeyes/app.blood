@@ -28,6 +28,9 @@ priv const MARK: u32 = 18
 priv const UNMARK: u32 = 19
 priv const TIME_ZONE: u32 = 20
 priv const SET_TIME_ZONE: u32 = 21
+priv const TOKENS: u32 = 22
+priv const MAKE_TOKEN: u32 = 23
+priv const REVOKE_TOKEN: u32 = 24
 
 pub layer Server(move config: Config): http.App
     needs { sql.Db, aeyes.accounts.Gate, aeyes.trusted.Trusted, aeyes.zones.Zones, std.sys.Clock, std.sys.Random, std.sys.Stdio }
@@ -52,6 +55,9 @@ pub layer Server(move config: Config): http.App
         b.add(http.Method.Delete, "/diary/marks", UNMARK)?
         b.add(http.Method.Get, "/diary/time-zone", TIME_ZONE)?
         b.add(http.Method.Put, "/diary/time-zone", SET_TIME_ZONE)?
+        b.add(http.Method.Get, "/tokens", TOKENS)?
+        b.add(http.Method.Post, "/tokens", MAKE_TOKEN)?
+        b.add(http.Method.Delete, "/tokens/{id}", REVOKE_TOKEN)?
         b.add(http.Method.Get, "/sources", SOURCES)?
         b.add(http.Method.Put, "/sources/{source}", CONNECT)?
         b.add(http.Method.Delete, "/sources/{source}", DISCONNECT)?
@@ -97,6 +103,10 @@ priv fn route(config: Config, req: http.Request) -> http.Response
         CREATE => return aeyes.kosync.create(req, config.is_registration_open)?,
         _ => {},
     }
+    if (id == DAYS || id == WORKS) && req.header("authorization") is .Some(authorization) && authorization.starts_with("Bearer ") {
+        let account = aeyes.tokens.reader(authorization[7..authorization.len()])? ?? fail aeyes.web.UNAUTHORIZED
+        return if id == DAYS { aeyes.api.days(req, account)? } else { aeyes.api.works(account)? }
+    }
     let username = req.header("x-auth-user") ?? ""
     let key = req.header("x-auth-key") ?? ""
     let account = match aeyes.accounts.login(username, key)? {
@@ -131,6 +141,9 @@ priv fn route(config: Config, req: http.Request) -> http.Response
         UNMARK => aeyes.api.unmark(req, account)?,
         TIME_ZONE => aeyes.api.time_zone(account)?,
         SET_TIME_ZONE => aeyes.api.set_time_zone(req, account)?,
+        TOKENS => aeyes.api.tokens(account)?,
+        MAKE_TOKEN => aeyes.api.make_token(req, account)?,
+        REVOKE_TOKEN => aeyes.api.revoke_token(req, account)?,
         SOURCES => aeyes.api.sources(account, config.keys)?,
         CONNECT => aeyes.api.connect(req, account, config.keys)?,
         DISCONNECT => aeyes.api.disconnect(req, account, config.keys)?,

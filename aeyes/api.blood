@@ -161,6 +161,45 @@ pub fn set_time_zone(req: http.Request, account: i64) -> http.Response
     time_zone(account)?
 }
 
+/// `POST /tokens` with `{"name":"my site"}`. The answer is the only one that ever has the token.
+pub fn make_token(req: http.Request, account: i64) -> http.Response
+    needs { sql.Db, std.sys.Clock, std.sys.Random } fails { aeyes.web.Refusal, sql.Error, aeyes.accounts.CannotHash }
+{
+    let name = aeyes.web.text_in(aeyes.web.object_in(req.body_bytes())?, "name", 64)? ?? ""
+    if name == "" { fail aeyes.web.INVALID }
+    let made = try { aeyes.tokens.make(account, name)? } catch {
+        aeyes.tokens.TooMany {} => fail aeyes.web.TOO_MANY_TOKENS,
+        _ => ?,
+    }
+    let o = std.json.object()
+    o.push("id", aeyes.web.number(made.id))
+    o.push("name", aeyes.web.text(name))
+    o.push("token", aeyes.web.text(made.text))
+    aeyes.web.answer(201, o.finish())
+}
+
+/// `GET /tokens`
+pub fn tokens(account: i64) -> http.Response needs { sql.Db } fails { sql.Error } {
+    let out: Vec<std.json.Value> = []
+    for token in aeyes.tokens.list(account)? {
+        let o = std.json.object()
+        o.push("id", aeyes.web.number(token.id))
+        o.push("name", aeyes.web.text(token.name))
+        o.push("created_at", aeyes.web.number(token.created_at))
+        out.push(o.finish())
+    }
+    let o = std.json.object()
+    o.push("tokens", aeyes.web.list(out))
+    aeyes.web.answer(200, o.finish())
+}
+
+/// `DELETE /tokens/{id}`
+pub fn revoke_token(req: http.Request, account: i64) -> http.Response needs { sql.Db } fails { aeyes.web.Refusal, sql.Error } {
+    let id: Option<i64> = try std.num.parse_i64(req.param(0) ?? "")
+    if !aeyes.tokens.revoke(account, id ?? fail aeyes.web.NO_SUCH_TOKEN)? { fail aeyes.web.NO_SUCH_TOKEN }
+    tokens(account)?
+}
+
 /// `GET /sources`: every source this server has, and who it follows there for this account.
 pub fn sources(account: i64, keys: aeyes.sources.Keys) -> http.Response needs { sql.Db } fails { sql.Error } {
     let held = aeyes.sources.connections(account)?

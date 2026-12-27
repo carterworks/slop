@@ -11,7 +11,10 @@
 - `Containerfile` pins the compiler again. Change its version and hashes along with `flake.nix`.
 - Integer overflow stops the whole server. Read numbers from requests and sources with
   `web.whole_in`, which bounds them.
-- `bsqlite` is not all of SQLite: a subquery inside `VALUES` fails with `Error.Usage`, and
-  `query_as` on an `UPDATE … RETURNING` with `Error.Transaction` (use `returning_opt`).
+- `bsqlite` is not all of SQLite: a subquery inside `VALUES` fails with `Error.Usage`.
+- Read what a write returns with `returning_one`, `returning_opt` or `returning_all`. `scalar` and
+  `query_as` go to a connection that only reads, and fail with `Error.Transaction`. A database in
+  memory has no such connection, so most tests miss it: add each new route to `app_tests.blood`,
+  which uses a file.
 - Develop each version on a feature branch, committing progress as you go, then squash merge the
   branch into `main`.

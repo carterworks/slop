@@ -102,10 +102,22 @@ ALTER TABLE connections ADD COLUMN secret TEXT NOT NULL DEFAULT '';
 ALTER TABLE connections ADD COLUMN imported_on INTEGER;
 """
 
+priv const TOKENS: str = """
+CREATE TABLE tokens (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  hash BLOB NOT NULL UNIQUE,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX tokens_by_account ON tokens (account_id);
+"""
+
 pub fn migrate() needs { sql.Db } fails { sql.Error } {
     let _ = sql.migrate([
         sql.Migration { version: 1, name: "core", up: CORE },
         sql.Migration { version: 2, name: "times through", up: TIMES_THROUGH },
         sql.Migration { version: 3, name: "shared works", up: SHARED_WORKS },
+        sql.Migration { version: 4, name: "tokens", up: TOKENS },
     ])?
 }

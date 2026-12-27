@@ -1,0 +1,68 @@
+namespace aeyes.tokens
+
+bundle Backend = { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, sql.sqlite.Memory, aeyes.accounts.Gate.Memory, aeyes.zones.Zones.OnlyDenver, aeyes.trusted.Trusted.Nas }
+
+priv fn ask(who: str, method: http.Method, target: str, body: str = "") -> (u16, str) needs { http.App } {
+    let r = http.call(method, target, "x-auth-user: $who\r\nx-auth-key: k\r\n", body)
+    (r.status, std.text.from_utf8_lossy(r.body.as_bytes()))
+}
+
+priv fn bear(token: str, method: http.Method, target: str, body: str = "") -> u16 needs { http.App } {
+    http.call(method, target, "authorization: Bearer $token\r\n", body).status
+}
+
+test "a token reads the diary and can do nothing else" {
+    provide { Backend, aeyes.app.Server(aeyes.app.Config {}) } {
+        aeyes.schema.migrate()?
+        aeyes.accounts.register("ada", "k")?
+        let ada = sql"SELECT id FROM accounts".scalar<i64>()?
+        let token = make(ada, "site")?.text
+        assert bear(token, .Get, "/diary") == 200 && bear(token, .Get, "/diary/works") == 200
+        for (method, target) in [
+            (http.Method.Get, "/users/auth"), (http.Method.Put, "/users/password"), (http.Method.Delete, "/users/me"),
+            (http.Method.Put, "/syncs/progress"), (http.Method.Get, "/syncs/progress/d"), (http.Method.Get, "/api/v1/bookmarks/d"),
+            (http.Method.Put, "/api/v1/bookmarks/d"), (http.Method.Get, "/api/v1/clippings/d"), (http.Method.Put, "/api/v1/clippings/d"),
+            (http.Method.Put, "/api/v1/stats/sessions"), (http.Method.Put, "/diary/marks"), (http.Method.Delete, "/diary/marks"),
+            (http.Method.Get, "/diary/time-zone"), (http.Method.Put, "/diary/time-zone"), (http.Method.Get, "/sources"),
+            (http.Method.Put, "/sources/plex"), (http.Method.Delete, "/sources/plex"), (http.Method.Get, "/tokens"),
+            (http.Method.Post, "/tokens"), (http.Method.Delete, "/tokens/1"),
+        ] {
+            assert bear(token, method, target, "{}") == 401
+        }
+        for wrong in ["", "aeyes_", "aeyes_00", token[0..token.len() - 1].clone(), token[6..token.len()].clone()] { assert bear(wrong, .Get, "/diary") == 401 }
+        assert sql"SELECT count(*) FROM tokens WHERE hash = ${token}".scalar<i64>()? == 0
+    }
+}
+
+test "tokens are made, listed without their text, and revoked by their own account only" {
+    provide { Backend, aeyes.app.Server(aeyes.app.Config {}) } {
+        aeyes.schema.migrate()?
+        for who in ["ada", "bob"] { aeyes.accounts.register(who, "k")? }
+        let (status, made) = ask("ada", .Post, "/tokens", r#"{"name":"site"}"#)
+        assert status == 201 && made.starts_with(r#"{"id":1,"name":"site","token":"aeyes_"#)
+        let token = aeyes.web.text_in(aeyes.web.object_in(made)?, "token", 128)? ?? ""
+        let (_, listed) = ask("ada", .Get, "/tokens")
+        assert listed.starts_with(r#"{"tokens":[{"id":1,"name":"site","created_at":"#) && !listed.contains("aeyes_")
+        assert ask("bob", .Delete, "/tokens/1").0 == 404 && bear(token, .Get, "/diary") == 200
+        assert ask("ada", .Delete, "/tokens/1") == (200, r#"{"tokens":[]}"#)
+        assert bear(token, .Get, "/diary") == 401
+        for bad in ["{}", r#"{"name":""}"#] { assert ask("ada", .Post, "/tokens", bad).0 == 403 }
+        assert ask("ada", .Delete, "/tokens/x").0 == 404
+    }
+}
+
+test "an account can only hold so many tokens, and they go with it" {
+    provide { Backend } {
+        aeyes.schema.migrate()?
+        aeyes.accounts.register("ada", "k")?
+        let ada = sql"SELECT id FROM accounts".scalar<i64>()?
+        for _ in 0..PER_ACCOUNT { let _ = make(ada, "t")? }
+        let more: Option<Made> = try make(ada, "t")
+        assert more is .None
+        let token = list(ada)?[0]
+        assert revoke(ada, token.id)?
+        let last = make(ada, "t")?.text
+        aeyes.accounts.remove("ada", ada)?
+        assert reader(last)? is .None
+    }
+}

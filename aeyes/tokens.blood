@@ -1,0 +1,58 @@
+/// Tokens that read the diary and do nothing else, for a website or a script. The account's own key
+/// can delete the account, so it should never leave its owner's hands.
+namespace aeyes.tokens
+
+pub const PER_ACCOUNT: i64 = 50
+
+/// So that a leaked token can be told for what it is, by people and by secret scanners.
+priv const PREFIX: str = "aeyes_"
+
+@derive(Copy, Eq, Show)
+pub struct TooMany {}
+
+/// A token that was just made. This is the only time its text exists.
+pub struct Made { pub id: i64, pub text: str }
+
+@derive(Copy, sql.Row)
+priv struct RowId { id: i64 }
+
+pub fn make(account: i64, name: str) -> Made
+    needs { sql.Db, std.sys.Clock, std.sys.Random } fails { sql.Error, TooMany, aeyes.accounts.CannotHash }
+{
+    let random = try std.sys.Random.bytes(32)
+    let text = match random {
+        .Ok(bytes) => "$PREFIX${std.enc.hex_str(bytes)}",
+        .Err(e) => fail aeyes.accounts.CannotHash { why: "random source: $e" },
+    }
+    let held = sql"SELECT count(*) FROM tokens WHERE account_id = ${account}".scalar<i64>()?
+    if held >= PER_ACCOUNT { fail TooMany {} }
+    let row = sql"""
+        INSERT INTO tokens (account_id, name, hash, created_at)
+        VALUES (${account}, ${name}, ${digest(text)}, ${aeyes.accounts.now_unix()}) RETURNING id
+    """.returning_one<RowId>()?
+    Made { id: row.id, text }
+}
+
+@derive(sql.Row, Eq, Show)
+pub struct Token { pub id: i64, pub name: str, pub created_at: i64 }
+
+pub fn list(account: i64) -> Vec<Token> needs { sql.Db } fails { sql.Error } {
+    sql"SELECT id, name, created_at FROM tokens WHERE account_id = ${account} ORDER BY id".query_as<Token>()?
+}
+
+/// Whether there was such a token. It stops working at once.
+pub fn revoke(account: i64, id: i64) -> bool needs { sql.Db } fails { sql.Error } {
+    sql"DELETE FROM tokens WHERE account_id = ${account} AND id = ${id}".exec()? > 0
+}
+
+/// Whose diary `text` may read, if it is a token.
+pub fn reader(text: str) -> Option<i64> needs { sql.Db } fails { sql.Error } {
+    if !text.starts_with(PREFIX) || text.len() > 128 { return .None }
+    sql"SELECT account_id FROM tokens WHERE hash = ${digest(text)}".scalar_opt<i64>()?
+}
+
+/// A fast hash is enough here: nobody can guess 32 random bytes.
+priv fn digest(text: str) -> Vec<u8> {
+    let d: [u8; 32] = std.crypto.sha256(text)
+    std.slice.to_vec(d)
+}
