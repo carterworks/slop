@@ -1,0 +1,28 @@
+namespace aeyes.trusted
+
+/// Trusts one server, which never answers.
+pub layer Trusted.Nas: Trusted {
+    fn has(url: str) -> bool { is_listed("http://nas:32400", url) }
+
+    fn execute(req: http.ClientRequest) -> http.ClientResponse fails { http.ClientError } {
+        fail http.ClientError.Request { method: req.method, url: req.url.clone(), kind: .Insecure }
+    }
+}
+
+test "only a listed scheme, host and port are trusted" {
+    let listed = "http://nas:32400 https://Media.example  http://10.0.0.2"
+    for yes in ["http://nas:32400", "http://nas:32400/library?x=1", "http://NAS:32400/", "https://media.example:443/jellyfin", "http://10.0.0.2:80/"] {
+        assert is_listed(listed, yes)
+    }
+    for no in ["", "nas:32400", "https://nas:32400", "http://nas", "http://nas:3240", "http://nas:32400.evil.example", "http://nas:32400@evil.example/", "http://nas.evil.example:32400", "http://10.0.0.20"] {
+        assert !is_listed(listed, no)
+    }
+    assert !is_listed("", "http://nas")
+}
+
+test "an address holds nothing that a path could be added to wrongly" {
+    for good in ["http://nas:32400", "https://media.example/jellyfin"] { assert is_address(good) }
+    for bad in ["", "nas", "ftp://nas", "http://", "http://nas?x", "http://nas#x", "http://a@nas", "http://nas /", "http://nas\\x", "http://nas:99999"] {
+        assert !is_address(bad)
+    }
+}

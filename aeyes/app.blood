@@ -30,7 +30,7 @@ priv const TIME_ZONE: u32 = 20
 priv const SET_TIME_ZONE: u32 = 21
 
 pub layer Server(move config: Config): http.App
-    needs { sql.Db, aeyes.accounts.Gate, aeyes.zones.Zones, std.sys.Clock, std.sys.Random, std.sys.Stdio }
+    needs { sql.Db, aeyes.accounts.Gate, aeyes.trusted.Trusted, aeyes.zones.Zones, std.sys.Clock, std.sys.Random, std.sys.Stdio }
 {
     fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
         b.add(http.Method.Get, "/healthcheck", HEALTHCHECK)?
@@ -61,7 +61,7 @@ pub layer Server(move config: Config): http.App
 }
 
 priv fn answer(config: Config, req: http.Request) -> http.Response
-    needs { sql.Db, aeyes.accounts.Gate, aeyes.zones.Zones, std.sys.Clock, std.sys.Random, std.sys.Stdio }
+    needs { sql.Db, aeyes.accounts.Gate, aeyes.trusted.Trusted, aeyes.zones.Zones, std.sys.Clock, std.sys.Random, std.sys.Stdio }
 {
     try { answer_or_break(config, req)? } catch {
         // The account was deleted while this request was on its way.
@@ -71,7 +71,7 @@ priv fn answer(config: Config, req: http.Request) -> http.Response
 }
 
 priv fn answer_or_break(config: Config, req: http.Request) -> http.Response
-    needs { sql.Db, aeyes.accounts.Gate, aeyes.zones.Zones, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { sql.Error }
+    needs { sql.Db, aeyes.accounts.Gate, aeyes.trusted.Trusted, aeyes.zones.Zones, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { sql.Error }
 {
     try { route(config, req)? } catch {
         aeyes.web.Refusal { status, code, message } => aeyes.web.refuse(aeyes.web.Refusal { status, code, message }),
@@ -86,7 +86,7 @@ priv fn broken(what: str) -> http.Response needs { std.sys.Stdio } {
 }
 
 priv fn route(config: Config, req: http.Request) -> http.Response
-    needs { sql.Db, aeyes.accounts.Gate, aeyes.zones.Zones, std.sys.Clock, std.sys.Random }
+    needs { sql.Db, aeyes.accounts.Gate, aeyes.trusted.Trusted, aeyes.zones.Zones, std.sys.Clock, std.sys.Random }
     fails { aeyes.web.Refusal, sql.Error, aeyes.accounts.CannotHash }
 {
     if http.unmatched_response(req) is .Some(unmatched) { return unmatched }

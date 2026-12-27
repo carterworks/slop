@@ -1,6 +1,6 @@
 namespace aeyes.annotations
 
-bundle Backend = { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, sql.sqlite.Memory, aeyes.accounts.Gate.Memory, aeyes.zones.Zones.OnlyDenver }
+bundle Backend = { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, sql.sqlite.Memory, aeyes.accounts.Gate.Memory, aeyes.zones.Zones.OnlyDenver, aeyes.trusted.Trusted.Nas }
 
 priv fn join() needs { sql.Db, std.sys.Clock, std.sys.Random } fails { sql.Error, aeyes.accounts.Taken, aeyes.accounts.CannotHash } {
     aeyes.schema.migrate()?

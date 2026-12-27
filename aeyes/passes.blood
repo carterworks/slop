@@ -14,24 +14,37 @@ pub enum What {
     Spent { seconds: i64 },
     /// How far through, from 0 to 1.
     Reached { fraction: f64 },
-    Finished { by: Witness },
+    /// Got to the end, or to the end of one part of a work that comes in parts, as a season does.
+    Finished { by: Witness, part: Option<i64> },
     /// Its owner says a new pass began this day.
     Started,
     /// Its owner says they gave up this day. Picking the work up again takes it back.
     Stopped,
 }
 
-/// Something known about one work. `day` counts from 1970-01-01 where it was lived.
+/// Something known about one work.
 @derive(Copy, Eq, Show)
-pub struct Point { pub day: i64, pub unix: i64, pub what: What }
+pub struct Point {
+    /// Counted from 1970-01-01, where it was lived. None if nobody knows when it happened.
+    pub day: Option<i64>,
+    pub unix: i64,
+    pub what: What,
+    /// Whichever number the caller gave the source that told of it.
+    pub source: u64 = 0,
+}
+
+@derive(Copy, Eq, Show)
+pub enum State { Open, Finished, Stopped }
 
 @derive(Copy, Eq, Show)
 pub struct Pass {
-    /// The first day anything was seen of it. None if only its end is known.
+    pub state: State = .Open,
+    /// The first day anything was seen of it. None if it is not known when it began.
     pub started: Option<i64> = .None,
+    /// None in a finished pass if nobody knows when.
     pub finished: Option<i64> = .None,
     pub stopped: Option<i64> = .None,
-    pub last: i64,
+    pub last: Option<i64> = .None,
     pub seconds: i64 = 0,
     pub fraction: Option<f64> = .None,
 }
@@ -43,8 +56,11 @@ priv const END_TENTH: i64 = 10
 priv const HALF_A_BOOK: i64 = 3600
 /// Reaching the end and being told of it are one finish if they are this close.
 priv const SAME_FINISH_DAYS: i64 = 7
-/// Going back and then on through this many tenths is rereading. Less is looking something up.
+/// Going back and then on through this many tenths, or this many further parts, is another time
+/// through. Less is looking something up.
 priv const STEPS_TO_REREAD: i64 = 2
+/// Two sources may date one viewing on either side of midnight.
+priv const SAME_VIEWING_DAYS: i64 = 1
 
 @derive(Copy)
 priv enum Close {
@@ -79,19 +95,34 @@ priv struct Doubt {
 @derive(Copy)
 priv struct Range { low: i64, high: i64 }
 
-priv struct Fold { done: Vec<Pass>, now: Option<Current>, doubt: Option<Doubt> }
+priv struct Fold {
+    done: Vec<Pass>,
+    now: Option<Current>,
+    doubt: Option<Doubt>,
+    /// How many parts make the work whole.
+    whole: u64,
+    /// The parts finished in the current pass, and in the one in doubt.
+    parts: Vec<i64>,
+    doubt_parts: Vec<i64>,
+}
 
-/// Every pass that `points`, in any order, tell of. Oldest first.
-pub fn of(points: [Point]) -> Vec<Pass> {
-    let sorted: Vec<Point> = []
-    for p in points { sorted.push(p) }
-    sorted.sort_by(|a: Point, b: Point| -> Ordering { order(a, b) })
-    let f = Fold { done: [], now: .None, doubt: .None }
+/// Every pass that `points`, in any order, tell of. Oldest first. A work in parts is finished once
+/// all `parts` of them are.
+pub fn of(points: [Point], parts: i64 = 0) -> Vec<Pass> {
+    let given: Vec<Point> = []
+    for p in points { given.push(p) }
+    given.sort_by(|a: Point, b: Point| -> Ordering { order(a, b) })
+    let sorted = once_each(given)
+    let known: Vec<i64> = []
+    for p in sorted { if p.what is .Finished { part: .Some(part), .. } { add(mut known, part) } }
+    let whole = std.num.max(known.len(), std.num.max(parts, 0).to_u64())
+    let f = Fold { done: [], now: .None, doubt: .None, whole, parts: [], doubt_parts: [] }
     for p in sorted {
         match p.what {
             .Spent { seconds } => spend(mut f, p, seconds),
             .Reached { fraction } => reach(mut f, p, fraction),
-            .Finished { by } => finish(mut f, p, by),
+            .Finished { part: .Some(part), .. } => finish_part(mut f, p, part),
+            .Finished { by, .. } => finish(mut f, p, by),
             .Started => start(mut f, p),
             .Stopped => stop(mut f, p),
         }
@@ -101,8 +132,61 @@ pub fn of(points: [Point]) -> Vec<Pass> {
     f.done
 }
 
+/// Without the viewings that another source already told of. Two from one source are always two.
+priv fn once_each(points: Vec<Point>) -> Vec<Point> {
+    let out: Vec<Point> = []
+    let told: Vec<Point> = []
+    let is_taken: Vec<bool> = []
+    for p in points {
+        let part = match p.what {
+            .Finished { by: .Source, part } => part,
+            _ => {
+                out.push(p)
+                continue
+            },
+        }
+        let twin: Option<u64> = .None
+        for i in 0..told.len() {
+            let t = told[i]
+            if twin is .None && !is_taken[i] && t.source != p.source && part_of(t.what) == part && is_near(t.day, p.day) { twin = .Some(i) }
+        }
+        match twin {
+            .Some(i) => {
+                is_taken[i] = true
+                // An undated viewing learns its day from its twin.
+                if told[i].day is .None { told[i] = p }
+            },
+            .None => {
+                told.push(p)
+                is_taken.push(false)
+            },
+        }
+    }
+    for t in told { out.push(t) }
+    out.sort_by(|a: Point, b: Point| -> Ordering { order(a, b) })
+    out
+}
+
+priv fn part_of(what: What) -> Option<i64> {
+    match what { .Finished { part, .. } => part, _ => .None }
+}
+
+priv fn is_near(a: Option<i64>, b: Option<i64>) -> bool {
+    let x = a ?? return true
+    let y = b ?? return true
+    y - x <= SAME_VIEWING_DAYS && x - y <= SAME_VIEWING_DAYS
+}
+
+priv fn add(mut parts: Vec<i64>, part: i64) {
+    for held in parts { if held == part { return } }
+    parts.push(part)
+}
+
+/// What nobody can date came before everything that somebody can.
+priv const UNDATED: i64 = -1_000_000_000
+
 priv fn order(a: Point, b: Point) -> Ordering {
-    let by_day = a.day.cmp(b.day)
+    let by_day = (a.day ?? UNDATED).cmp(b.day ?? UNDATED)
     if by_day != .Equal { return by_day }
     let by_rank = rank(a.what).cmp(rank(b.what))
     if by_rank != .Equal { return by_rank }
@@ -119,7 +203,7 @@ priv fn place(what: What) -> i64 {
 priv fn rank(what: What) -> i64 {
     match what {
         .Started => 0,
-        .Finished { by } => if by == .Owner { 2 } else { 1 },
+        .Finished { by, .. } => if by == .Owner { 2 } else { 1 },
         .Stopped => 2,
         _ => 1,
     }
@@ -155,7 +239,7 @@ priv fn reach(mut f: Fold, p: Point, fraction: f64) {
             .Some(s) => s.fraction < 0.5 && p.unix - s.unix < HALF_A_BOOK,
         }
         c.close = .AtEnd { is_leap }
-        c.pass = Pass { finished: .Some(p.day), ..c.pass }
+        c.pass = Pass { state: .Finished, finished: p.day, ..c.pass }
     }
     c.pass = at_fraction(c.pass, fraction, p.day)
     c.seen = .Some(Seen { unix: p.unix, fraction })
@@ -172,7 +256,7 @@ priv fn doubt_at(mut f: Fold, p: Point, fraction: f64) -> bool {
                 d.range = .Some(Range { low: r.low, high: at })
                 d.steps = d.steps + 1
             } else if at < r.low {
-                d = Doubt { range: .Some(Range { low: at, high: at }), pass: Pass { started: .Some(p.day), ..d.pass }, steps: 0 }
+                d = Doubt { range: .Some(Range { low: at, high: at }), pass: Pass { started: p.day, ..d.pass }, steps: 0 }
             }
         },
         .None => if at < END_TENTH { d.range = .Some(Range { low: at, high: at }) },
@@ -193,7 +277,8 @@ priv fn doubt_at(mut f: Fold, p: Point, fraction: f64) -> bool {
 
 priv fn finish(mut f: Fold, p: Point, by: Witness) {
     if f.now is .Some(c) && is_finished(c) {
-        let ago = p.day - (c.pass.finished ?? p.day)
+        // An undated finish is no nearer to a dated one than any other day is.
+        let ago = (p.day ?? UNDATED) - (c.pass.finished ?? UNDATED)
         let is_same = match c.close {
             .AtEnd { .. } => ago <= SAME_FINISH_DAYS,
             .Told { by: earlier } => ago == 0 && (by == .Owner || earlier == .Owner),
@@ -206,11 +291,31 @@ priv fn finish(mut f: Fold, p: Point, by: Witness) {
         } else {
             f.done.push(c.pass)
             f.now = .None
+            f.parts = []
         }
     }
-    let c = f.now ?? Current { pass: Pass { last: p.day } }
-    c.pass = Pass { finished: .Some(p.day), stopped: .None, last: std.num.max(c.pass.last, p.day), ..c.pass }
+    let c = f.now ?? Current { pass: Pass {} }
+    c.pass = Pass { state: .Finished, finished: p.day, stopped: .None, last: later(c.pass.last, p.day), ..c.pass }
     c.close = .Told { by }
+    f.now = .Some(c)
+}
+
+priv fn finish_part(mut f: Fold, p: Point, part: i64) {
+    if f.now is .Some(c) && is_finished(c) {
+        let d = f.doubt ?? Doubt { pass: begun(p) }
+        d.pass = Pass { last: later(d.pass.last, p.day), ..d.pass }
+        f.doubt = .Some(d)
+        add(mut f.doubt_parts, part)
+        if f.doubt_parts.len() < std.num.min(f.whole, STEPS_TO_REREAD.to_u64() + 1) { return }
+        accept(mut f)
+    }
+    add(mut f.parts, part)
+    let c = resumed(f.now ?? Current { pass: begun(p) })
+    c.pass = Pass { last: later(c.pass.last, p.day), ..c.pass }
+    if f.parts.len() >= f.whole {
+        c.pass = Pass { state: .Finished, finished: p.day, ..c.pass }
+        c.close = .AtEnd { is_leap: false }
+    }
     f.now = .Some(c)
 }
 
@@ -220,14 +325,15 @@ priv fn start(mut f: Fold, p: Point) {
         let is_blank = c.is_declared && c.close is .Open && c.seen is .None && c.pass.seconds == 0
         if !is_blank { f.done.push(c.pass) }
     }
+    f.parts = []
     f.now = .Some(Current { pass: begun(p), is_declared: true })
 }
 
 priv fn stop(mut f: Fold, p: Point) {
     if f.doubt is .Some(_) { accept(mut f) }
-    let c = f.now ?? Current { pass: Pass { last: p.day } }
+    let c = f.now ?? Current { pass: Pass {} }
     if is_finished(c) { return }
-    c.pass = Pass { stopped: .Some(p.day), last: p.day, ..c.pass }
+    c.pass = Pass { state: .Stopped, stopped: p.day, last: p.day, ..c.pass }
     c.close = .Stopped
     f.now = .Some(c)
 }
@@ -237,9 +343,10 @@ priv fn accept(mut f: Fold) {
     let c = f.now ?? return
     let d = f.doubt ?? return
     f.doubt = .None
+    f.parts = std.mem.take(mut f.doubt_parts)
     if is_leap(c) {
         let pass = spent(c.pass, d.pass.seconds, d.pass.last)
-        f.now = .Some(Current { pass: Pass { finished: .None, fraction: d.pass.fraction, ..pass }, seen: d.seen, is_declared: c.is_declared })
+        f.now = .Some(Current { pass: Pass { state: .Open, finished: .None, fraction: d.pass.fraction, ..pass }, seen: d.seen, is_declared: c.is_declared })
     } else {
         f.done.push(c.pass)
         f.now = .Some(Current { pass: d.pass, seen: d.seen })
@@ -251,6 +358,7 @@ priv fn dismiss(mut f: Fold) {
     let c = f.now ?? return
     let d = f.doubt ?? return
     f.doubt = .None
+    f.doubt_parts = []
     c.pass = spent(c.pass, d.pass.seconds, d.pass.last)
     f.now = .Some(c)
 }
@@ -262,24 +370,30 @@ priv fn settle(mut f: Fold) {
     if is_leap(c) && d.range is .Some(_) { accept(mut f) } else { dismiss(mut f) }
 }
 
-priv fn is_finished(c: Current) -> bool { c.pass.finished is .Some(_) }
+priv fn is_finished(c: Current) -> bool { c.pass.state == .Finished }
 
 priv fn is_leap(c: Current) -> bool {
     match c.close { .AtEnd { is_leap } => is_leap, _ => false }
 }
 
-priv fn begun(p: Point) -> Pass { Pass { started: .Some(p.day), last: p.day } }
+priv fn begun(p: Point) -> Pass { Pass { started: p.day, last: p.day } }
 
-priv fn spent(pass: Pass, seconds: i64, day: i64) -> Pass {
-    Pass { seconds: pass.seconds + seconds, last: std.num.max(pass.last, day), ..pass }
+priv fn spent(pass: Pass, seconds: i64, day: Option<i64>) -> Pass {
+    Pass { seconds: pass.seconds + seconds, last: later(pass.last, day), ..pass }
 }
 
-priv fn at_fraction(pass: Pass, fraction: f64, day: i64) -> Pass {
-    Pass { fraction: .Some(fraction), last: std.num.max(pass.last, day), ..pass }
+priv fn at_fraction(pass: Pass, fraction: f64, day: Option<i64>) -> Pass {
+    Pass { fraction: .Some(fraction), last: later(pass.last, day), ..pass }
+}
+
+priv fn later(a: Option<i64>, b: Option<i64>) -> Option<i64> {
+    let x = a ?? return b
+    let y = b ?? return a
+    .Some(std.num.max(x, y))
 }
 
 priv fn resumed(c: Current) -> Current {
-    if c.close is .Stopped { Current { close: .Open, pass: Pass { stopped: .None, ..c.pass }, ..c } } else { c }
+    if c.close is .Stopped { Current { close: .Open, pass: Pass { state: .Open, stopped: .None, ..c.pass }, ..c } } else { c }
 }
 
 /// Which tenth of the work `fraction` is in. The end is a tenth of its own.

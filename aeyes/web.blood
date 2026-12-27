@@ -19,6 +19,7 @@ pub const UNSERVABLE_DOCUMENT: Refusal = Refusal { status: 403, code: 2007, mess
 pub const THROTTLED: Refusal = Refusal { status: 429, code: 2008, message: "Too many wrong passwords. Try again in a minute." }
 pub const NO_SUCH_SOURCE: Refusal = Refusal { status: 404, code: 2009, message: "No such source." }
 pub const SOURCE_NOT_CONFIGURED: Refusal = Refusal { status: 403, code: 2010, message: "This server is not set up for that source." }
+pub const UNREACHABLE: Refusal = Refusal { status: 403, code: 2013, message: "This server only calls https addresses, and others its operator lists in AEYES_TRUSTED_SERVERS." }
 pub const NO_SUCH_WORK: Refusal = Refusal { status: 404, code: 2011, message: "No such work in the diary." }
 pub const NO_SUCH_ZONE: Refusal = Refusal { status: 404, code: 2012, message: "No such time zone. Use a name like America/Denver." }
 

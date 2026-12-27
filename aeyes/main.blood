@@ -3,6 +3,7 @@ namespace aeyes
 priv struct Settings {
     db: str,
     zones: str,
+    trusted_servers: str,
     port: u16,
     is_local_only: bool,
     config: aeyes.app.Config,
@@ -18,6 +19,7 @@ priv fn settings() -> Settings needs { std.sys.Env } fails { BadSetting } {
     Settings {
         db: setting("AEYES_DB", "aeyes.db"),
         zones: setting("TZDIR", time.DEFAULT_ZONEINFO_DIR),
+        trusted_servers: setting("AEYES_TRUSTED_SERVERS", ""),
         port: port.to_u16(),
         is_local_only: match setting("AEYES_LISTEN", "all") {
             "all" => false,
@@ -44,7 +46,7 @@ priv fn setting(name: str, missing: str) -> str needs { std.sys.Env } {
 priv const IDLE_NS: u64 = 5_000_000_000
 
 /// Pulls whatever is due until `stop`. Several run at once, so a slow source holds up only one.
-priv fn pull_until(stop: std.sync.WaitFlag, keys: aeyes.sources.Keys) needs { sql.Db, http.Client, aeyes.zones.Zones, std.sys.Clock, std.sys.Stdio } {
+priv fn pull_until(stop: std.sync.WaitFlag, keys: aeyes.sources.Keys) needs { sql.Db, http.Client, aeyes.trusted.Trusted, aeyes.zones.Zones, std.sys.Clock, std.sys.Stdio } {
     while !stop.is_set() {
         let did = try { aeyes.sources.pull_next(keys)? } catch {
             e => {
@@ -59,7 +61,7 @@ priv fn pull_until(stop: std.sync.WaitFlag, keys: aeyes.sources.Keys) needs { sq
 /// Serves until a signal, then drains. False if the server broke down instead.
 priv fn serve(s: Settings) -> bool
     needs {
-        sql.Db, http.Client, aeyes.accounts.Gate, aeyes.zones.Zones, std.tasks.Tasks,
+        sql.Db, http.Client, aeyes.accounts.Gate, aeyes.trusted.Trusted, aeyes.zones.Zones, std.tasks.Tasks,
         std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Signals, std.sys.Stdio,
     }
     fails { std.sys.IoError }
@@ -99,8 +101,11 @@ priv fn run(s: Settings) -> bool
     fails { sql.Error }
 {
     try {
+        provide { http.DnsLookup } {
+        // Only Trusted may use this client, which calls anywhere. The inner one hides it from the rest.
+        provide { http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+        provide { aeyes.trusted.Trusted.Listed(s.trusted_servers.clone()) } {
         provide {
-            http.DnsLookup,
             http.ClientFetch(http.ClientFetchConfig.default()),
             sql.sqlite.Open(s.db, readers: 2),
             aeyes.accounts.Gate.Memory,
@@ -108,6 +113,9 @@ priv fn run(s: Settings) -> bool
         } {
             aeyes.schema.migrate()?
             serve(s)?
+        }
+        }
+        }
         }
     } catch {
         std.sys.IoError { kind, .. } => {

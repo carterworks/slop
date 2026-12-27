@@ -8,16 +8,23 @@ namespace aeyes.diary
 @derive(Copy, Eq, Show)
 pub enum Medium { Book, Movie, Show, Game }
 
-/// A thing that can hold attention, as one source names it. `source` and `id` identify it; the rest
-/// describes it, and an empty description never erases a known one.
+/// A thing that can hold attention, as one source names it. `source` and `id` identify it there; the
+/// rest describes it, and an empty description never erases a known one. A season of a show is a
+/// work, titled as the show.
 @derive(Eq, Show)
 pub struct Work {
     pub source: str,
     pub id: str,
+    /// A name that other sources know it by too, as `tmdb:movie/949`, `tmdb:tv/95396/season/1` or
+    /// `isbn:9780399555794`. Works that share one are one work.
+    pub identity: str = "",
     pub medium: Medium,
     pub title: str = "",
     pub creator: str = "",
     pub year: Option<i64> = .None,
+    pub season: Option<i64> = .None,
+    /// How many parts there are to finish, for a work that comes in parts.
+    pub parts: i64 = 0,
 }
 
 /// A point in time and the zone it was lived in, which decides the day it counts towards. Without
@@ -41,8 +48,11 @@ pub enum Event {
     Tally { seconds: i64 },
     /// How far through the work, from 0 to 1.
     Reached { fraction: f64 },
-    /// Got to the end. Each key is another time through, so a rewatch needs one of its own.
-    Finished { key: str },
+    /// Got to the end, or to the end of one part, as an episode is. Each key is another time
+    /// through, so a rewatch needs one of its own.
+    Finished { key: str, part: Option<i64> },
+    /// The same, when nobody knows the day. The sighting's moment means nothing then.
+    FinishedOnce { key: str, part: Option<i64> },
 }
 
 @derive(Eq, Show)
@@ -67,6 +77,9 @@ pub fn record(account: i64, sightings: [Sighting]) needs { sql.Db, aeyes.zones.Z
 /// A moment on its day.
 @derive(Copy)
 priv struct Placed { unix: i64, day: i64, utc_offset_minutes: i64, is_zone_known: bool }
+
+/// The day `at` counts towards for an account living in `zone`.
+pub fn day_in(at: Moment, zone: Option<time.TimeZone>) -> i64 { place(at, zone).day }
 
 /// UTC stands in for a zone nobody knows. Setting the account's time zone puts such days right.
 priv fn place(at: Moment, zone: Option<time.TimeZone>) -> Placed {
@@ -95,13 +108,17 @@ priv struct KnownWork { id: i64, tally: Option<i64> }
 
 priv fn record_one(account: i64, zone: Option<time.TimeZone>, s: Sighting) needs { sql.Db } fails { sql.Error } {
     let w = s.work
+    let own = "${w.source}:${w.id}"
     let known = sql"""
-        INSERT INTO works (account_id, source, source_id, medium, title, creator, year)
-        VALUES (${account}, ${w.source}, ${w.id}, ${medium_name(w.medium)}, ${w.title}, ${w.creator}, ${w.year})
+        INSERT INTO works (account_id, source, source_id, identity, medium, title, creator, year, season, parts)
+        VALUES (${account}, ${w.source}, ${w.id}, ${if w.identity == "" { own } else { w.identity.clone() }},
+                ${medium_name(w.medium)}, ${w.title}, ${w.creator}, ${w.year}, ${w.season}, ${w.parts})
         ON CONFLICT (account_id, source, source_id) DO UPDATE SET
+          identity = CASE WHEN excluded.identity <> ${own} THEN excluded.identity ELSE works.identity END,
           title = CASE WHEN excluded.title <> '' THEN excluded.title ELSE works.title END,
           creator = CASE WHEN excluded.creator <> '' THEN excluded.creator ELSE works.creator END,
-          year = coalesce(excluded.year, works.year)
+          year = coalesce(excluded.year, works.year), season = coalesce(excluded.season, works.season),
+          parts = max(excluded.parts, works.parts)
         RETURNING id, tally
     """.returning_one<KnownWork>()?
 
@@ -119,17 +136,22 @@ priv fn record_one(account: i64, zone: Option<time.TimeZone>, s: Sighting) needs
                   fraction = CASE WHEN excluded.ended_at >= entries.ended_at THEN excluded.fraction ELSE entries.fraction END
             """.exec()?
         },
-        .Finished { key } => {
-            let p = place(s.at, zone)
-            let _ = sql"""
-                INSERT INTO entries (account_id, work_id, kind, entry_key, day, started_at, ended_at, utc_offset_minutes, is_zone_known)
-                VALUES (${account}, ${known.id}, 'finished', ${key}, ${p.day}, ${p.unix}, ${p.unix}, ${p.utc_offset_minutes}, ${p.is_zone_known})
-                ON CONFLICT (work_id, kind, entry_key) DO UPDATE SET
-                  day = excluded.day, started_at = excluded.started_at, ended_at = excluded.ended_at,
-                  utc_offset_minutes = excluded.utc_offset_minutes, is_zone_known = excluded.is_zone_known
-            """.exec()?
-        },
+        .Finished { key, part } => record_finished(account, known.id, key, part, .Some(place(s.at, zone)))?,
+        .FinishedOnce { key, part } => record_finished(account, known.id, key, part, .None)?,
     }
+}
+
+priv fn record_finished(account: i64, work: i64, key: str, part: Option<i64>, at: Option<Placed>) needs { sql.Db } fails { sql.Error } {
+    let p = at ?? Placed { unix: 0, day: 0, utc_offset_minutes: 0, is_zone_known: true }
+    let is_dated = at is .Some(_)
+    let _ = sql"""
+        INSERT INTO entries (account_id, work_id, kind, entry_key, day, started_at, ended_at, utc_offset_minutes, is_zone_known, part, is_dated)
+        VALUES (${account}, ${work}, 'finished', ${key}, ${p.day}, ${p.unix}, ${p.unix}, ${p.utc_offset_minutes}, ${p.is_zone_known}, ${part}, ${is_dated})
+        ON CONFLICT (work_id, kind, entry_key) DO UPDATE SET
+          day = excluded.day, started_at = excluded.started_at, ended_at = excluded.ended_at,
+          utc_offset_minutes = excluded.utc_offset_minutes, is_zone_known = excluded.is_zone_known,
+          part = excluded.part, is_dated = excluded.is_dated
+    """.exec()?
 }
 
 /// A reader reports every few pages. One entry per quarter hour and tenth of the book is far less,
@@ -208,9 +230,9 @@ pub enum Mark {
 @derive(Copy, Eq, Show)
 pub struct NoSuchWork {}
 
-/// Puts `mark` on a work already in the diary. Marking the same day again changes nothing.
-pub fn mark(account: i64, source: str, id: str, mark: Mark, day: i64) needs { sql.Db } fails { sql.Error, NoSuchWork } {
-    let work = find_work(account, source, id)?
+/// Puts `mark` on the work known as `identity`. Marking the same day again changes nothing.
+pub fn mark(account: i64, identity: str, mark: Mark, day: i64) needs { sql.Db } fails { sql.Error, NoSuchWork } {
+    let work = rows_of(account, identity)?[0]
     let noon = day * 86_400 + 43_200
     let _ = sql"""
         INSERT INTO entries (account_id, work_id, kind, entry_key, day, started_at, ended_at, utc_offset_minutes, is_by_owner)
@@ -220,14 +242,21 @@ pub fn mark(account: i64, source: str, id: str, mark: Mark, day: i64) needs { sq
 }
 
 /// Takes a mark back. Taking back one that was never made changes nothing.
-pub fn unmark(account: i64, source: str, id: str, mark: Mark, day: i64) needs { sql.Db } fails { sql.Error, NoSuchWork } {
-    let work = find_work(account, source, id)?
-    let _ = sql"DELETE FROM entries WHERE work_id = ${work} AND kind = ${mark_name(mark)} AND entry_key = ${"owner:$day"} AND is_by_owner = 1".exec()?
+pub fn unmark(account: i64, identity: str, mark: Mark, day: i64) needs { sql.Db } fails { sql.Error, NoSuchWork } {
+    for work in rows_of(account, identity)? {
+        let _ = sql"DELETE FROM entries WHERE work_id = ${work} AND kind = ${mark_name(mark)} AND entry_key = ${"owner:$day"} AND is_by_owner = 1".exec()?
+    }
 }
 
-priv fn find_work(account: i64, source: str, id: str) -> i64 needs { sql.Db } fails { sql.Error, NoSuchWork } {
-    let found = sql"SELECT id FROM works WHERE account_id = ${account} AND source = ${source} AND source_id = ${id}".scalar_opt<i64>()?
-    found ?? fail NoSuchWork {}
+@derive(Copy, sql.Row)
+priv struct RowId { id: i64 }
+
+/// Every source's row for the work known as `identity`. At least one.
+priv fn rows_of(account: i64, identity: str) -> Vec<i64> needs { sql.Db } fails { sql.Error, NoSuchWork } {
+    let ids: Vec<i64> = []
+    for row in sql"SELECT id FROM works WHERE account_id = ${account} AND identity = ${identity} ORDER BY id".query_as<RowId>()? { ids.push(row.id) }
+    if ids.len() == 0 { fail NoSuchWork {} }
+    ids
 }
 
 @derive(Copy, Eq, Show)
@@ -258,7 +287,7 @@ pub fn set_time_zone(account: i64, name: str) needs { sql.Db, aeyes.zones.Zones 
     })?
 }
 
-/// One work on one day. `finished` counts the times through that ended then.
+/// One work on one day. `finished` counts the times through that ended then, and `parts` the parts.
 @derive(Eq, Show)
 pub struct DayLine {
     pub day: i64,
@@ -266,6 +295,7 @@ pub struct DayLine {
     pub seconds: i64,
     pub fraction: Option<f64>,
     pub finished: i64,
+    pub parts: i64,
 }
 
 /// What held `account`'s attention on each day from `from` to `to` (days since 1970-01-01, both
@@ -277,20 +307,24 @@ pub fn days(account: i64, from: i64, to: i64) -> Vec<DayLine> needs { sql.Db } f
         let i: u64 = 0
         while i < h.entries.len() {
             let day = h.entries[i].day
-            let line = DayLine { day, work: h.work.clone(), seconds: 0, fraction: .None, finished: 0 }
+            let line = DayLine { day, work: h.work.clone(), seconds: 0, fraction: .None, finished: 0, parts: 0 }
             let last_seen: i64 = 0
+            let parts: Vec<i64> = []
             while i < h.entries.len() && h.entries[i].day == day {
                 let e = h.entries[i]
+                i = i + 1
+                if !e.is_dated { continue }
                 line.seconds = line.seconds + e.seconds
                 if e.fraction is .Some(_) && (line.fraction is .None || e.ended_at >= last_seen) {
                     line.fraction = e.fraction
                     last_seen = e.ended_at
                 }
-                i = i + 1
+                if e.part is .Some(part) && !parts.contains(part) { parts.push(part) }
             }
             if day < from || day > to { continue }
+            line.parts = parts.len().to_i64()
             for p in passes { if p.finished == .Some(day) { line.finished = line.finished + 1 } }
-            if line.seconds > 0 || line.fraction is .Some(_) || line.finished > 0 { lines.push(line) }
+            if line.seconds > 0 || line.fraction is .Some(_) || line.finished > 0 || line.parts > 0 { lines.push(line) }
         }
     }
     lines.sort_by(|a: DayLine, b: DayLine| -> Ordering {
@@ -307,6 +341,8 @@ pub struct YearLine { pub year: i64, pub seconds: i64, pub last_day: i64 }
 @derive(Eq, Show)
 pub struct WorkLine {
     pub work: Work,
+    /// Everyone who told of it.
+    pub sources: Vec<str>,
     pub seconds: i64,
     pub undated_seconds: i64,
     pub last_day: Option<i64>,
@@ -314,13 +350,15 @@ pub struct WorkLine {
     pub passes: Vec<aeyes.passes.Pass>,
 }
 
-/// Every work `account` has spent attention on, most recent first.
+/// Every work `account` has spent attention on, most recent first. Each has an `identity`, its own
+/// source's name for it if there is no other.
 pub fn works(account: i64) -> Vec<WorkLine> needs { sql.Db } fails { sql.Error } {
     let lines: Vec<WorkLine> = []
     for h in histories(account)? {
         if h.undated_seconds == 0 && h.entries.len() == 0 { continue }
         let line = WorkLine {
             work: h.work.clone(),
+            sources: h.sources.clone(),
             seconds: h.undated_seconds,
             undated_seconds: h.undated_seconds,
             last_day: .None,
@@ -328,6 +366,7 @@ pub fn works(account: i64) -> Vec<WorkLine> needs { sql.Db } fails { sql.Error }
             passes: passes_of(h),
         }
         for e in h.entries {
+            if !e.is_dated { continue }
             line.seconds = line.seconds + e.seconds
             line.last_day = .Some(e.day)
             let year = std.time.civil_from_days(e.day).year.to_i64()
@@ -347,23 +386,26 @@ pub fn works(account: i64) -> Vec<WorkLine> needs { sql.Db } fails { sql.Error }
     lines
 }
 
-/// A work and everything recorded about it, oldest day first.
-priv struct History { work: Work, undated_seconds: i64, entries: Vec<Entry> }
+/// A work and everything any source recorded about it, oldest day first.
+priv struct History { work: Work, sources: Vec<str>, undated_seconds: i64, entries: Vec<Entry> }
 
 @derive(sql.Row)
 priv struct WorkRow {
     id: i64,
     source: str,
     source_id: str,
+    identity: str,
     medium: str,
     title: str,
     creator: str,
     year: Option<i64>,
+    season: Option<i64>,
+    parts: i64,
     undated_seconds: i64,
 }
 
 @derive(sql.Row)
-priv struct Entry {
+priv struct EntryRow {
     work_id: i64,
     kind: str,
     day: i64,
@@ -372,59 +414,121 @@ priv struct Entry {
     seconds: i64,
     fraction: Option<f64>,
     is_by_owner: bool,
+    part: Option<i64>,
+    is_dated: bool,
+}
+
+priv struct Entry {
+    day: i64,
+    started_at: i64,
+    ended_at: i64,
+    seconds: i64,
+    fraction: Option<f64>,
+    part: Option<i64>,
+    is_dated: bool,
+    what: aeyes.passes.What,
+    /// An index into the history's sources.
+    source: u64,
 }
 
 priv fn histories(account: i64) -> Vec<History> needs { sql.Db } fails { sql.Error } {
     let works = sql"""
-        SELECT id, source, source_id, medium, title, creator, year, undated_seconds
+        SELECT id, source, source_id, identity, medium, title, creator, year, season, parts, undated_seconds
         FROM works WHERE account_id = ${account} ORDER BY id
     """.query_as<WorkRow>()?
-    let entries = sql"""
-        SELECT work_id, kind, day, started_at, ended_at, seconds, fraction, is_by_owner
+    let rows = sql"""
+        SELECT work_id, kind, day, started_at, ended_at, seconds, fraction, is_by_owner, part, is_dated
         FROM entries WHERE account_id = ${account} ORDER BY work_id, day, started_at, id
-    """.query_as<Entry>()?
+    """.query_as<EntryRow>()?
     let out: Vec<History> = []
+    let known = std.Map.new<str, u64>()
     let next: u64 = 0
     for w in works {
-        let own: Vec<Entry> = []
-        // A work added between the two reads is not in `works`, so its entries are passed over.
-        while next < entries.len() && entries[next].work_id <= w.id {
-            if entries[next].work_id == w.id { own.push(entries[next].clone()) }
-            next = next + 1
+        let at = known.get_cloned(w.identity) ?? out.len()
+        if at == out.len() {
+            known.insert(w.identity.clone(), at)
+            out.push(History { work: work_of(w), sources: [], undated_seconds: 0, entries: [] })
+        } else {
+            out[at].work = fuller(out[at].work, work_of(w))
         }
-        out.push(History {
-            work: Work {
-                source: w.source.clone(),
-                id: w.source_id.clone(),
-                medium: medium_named(w.medium),
-                title: w.title.clone(),
-                creator: w.creator.clone(),
-                year: w.year,
-            },
-            undated_seconds: w.undated_seconds,
-            entries: own,
-        })
+        let source = index_of(mut out[at].sources, w.source)
+        out[at].undated_seconds = out[at].undated_seconds + w.undated_seconds
+        let is_joining = out[at].entries.len() > 0
+        // A work added between the two reads is not in `works`, so its entries are passed over.
+        while next < rows.len() && rows[next].work_id <= w.id {
+            let e = rows[next]
+            next = next + 1
+            if e.work_id != w.id { continue }
+            out[at].entries.push(Entry {
+                day: e.day, started_at: e.started_at, ended_at: e.ended_at, seconds: e.seconds,
+                fraction: e.fraction, part: e.part, is_dated: e.is_dated, what: what_of(e), source,
+            })
+        }
+        if is_joining {
+            out[at].entries.sort_by(|a: Entry, b: Entry| -> Ordering {
+                if a.day != b.day { a.day.cmp(b.day) } else { a.started_at.cmp(b.started_at) }
+            })
+        }
     }
     out
 }
 
+priv fn work_of(w: WorkRow) -> Work {
+    Work {
+        source: w.source.clone(),
+        id: w.source_id.clone(),
+        identity: w.identity.clone(),
+        medium: medium_named(w.medium),
+        title: w.title.clone(),
+        creator: w.creator.clone(),
+        year: w.year,
+        season: w.season,
+        parts: w.parts,
+    }
+}
+
+/// `a`, with what only `b` knows.
+priv fn fuller(a: Work, b: Work) -> Work {
+    Work {
+        title: if a.title == "" { b.title.clone() } else { a.title.clone() },
+        creator: if a.creator == "" { b.creator.clone() } else { a.creator.clone() },
+        year: if a.year is .None { b.year } else { a.year },
+        season: if a.season is .None { b.season } else { a.season },
+        parts: std.num.max(a.parts, b.parts),
+        ..a.clone()
+    }
+}
+
+priv fn index_of(mut names: Vec<str>, name: str) -> u64 {
+    for i in 0..names.len() { if names[i] == name { return i } }
+    names.push(name.clone())
+    names.len() - 1
+}
+
 priv fn passes_of(h: History) -> Vec<aeyes.passes.Pass> {
     let points: Vec<aeyes.passes.Point> = []
-    for e in h.entries { points.push(aeyes.passes.Point { day: e.day, unix: e.started_at, what: what_of(e) }) }
-    let passes = aeyes.passes.of(points)
+    for e in h.entries {
+        points.push(aeyes.passes.Point {
+            day: if e.is_dated { .Some(e.day) } else { .None },
+            unix: e.started_at,
+            what: e.what,
+            source: e.source,
+        })
+    }
+    let passes = aeyes.passes.of(points, h.work.parts)
     // Time from before aeyes was counting means the first pass began before anything we saw of it.
     if h.undated_seconds > 0 && passes.len() > 0 {
         let is_told = false
-        for e in h.entries { if e.kind == "started" && passes[0].started == .Some(e.day) { is_told = true } }
+        for e in h.entries { if e.what is .Started && passes[0].started == .Some(e.day) { is_told = true } }
         if !is_told { passes[0] = aeyes.passes.Pass { started: .None, ..passes[0] } }
     }
     passes
 }
 
-priv fn what_of(e: Entry) -> aeyes.passes.What {
+priv fn what_of(e: EntryRow) -> aeyes.passes.What {
     match e.kind {
         "reached" => .Reached { fraction: e.fraction ?? 0.0 },
-        "finished" => .Finished { by: if e.is_by_owner { .Owner } else { .Source } },
+        "finished" => .Finished { by: if e.is_by_owner { .Owner } else { .Source }, part: e.part },
         "started" => .Started,
         "stopped" => .Stopped,
         _ => .Spent { seconds: e.seconds },

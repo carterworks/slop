@@ -1,0 +1,146 @@
+/// What Plex and Jellyfin have in common: a library of films and shows, and episodes that add up to
+/// seasons.
+namespace aeyes.sources.media
+
+/// How many items to ask for at once, and how many answers to read before giving up on a server
+/// that never ends.
+pub const PAGE: i64 = 500
+pub const PAGES_MAX: i64 = 200
+
+pub const TIME_MAX: i64 = 4_294_967_295
+
+@derive(Eq, Show)
+pub struct Title { pub name: str, pub year: Option<i64>, pub tmdb: Option<str> }
+
+/// One episode played.
+@derive(Eq, Show)
+pub struct Play { pub show: str, pub season: i64, pub episode: i64, pub at: Option<i64>, pub key: str }
+
+/// A server's shows, by its own ids for them, and which episodes it holds.
+pub struct Shows {
+    titles: std.Map<str, Title>,
+    ids_by_name: std.Map<str, str>,
+    episodes: std.Map<str, Vec<i64>>,
+}
+
+pub fn Shows.new() -> Shows {
+    Shows { titles: std.Map.new<str, Title>(), ids_by_name: std.Map.new<str, str>(), episodes: std.Map.new<str, Vec<i64>>() }
+}
+
+pub fn Shows.add(mut s: Shows, id: str, title: Title) {
+    s.ids_by_name.insert(plain(title.name), id.clone())
+    s.titles.insert(id.clone(), Title { name: without_year(title.name), year: title.year, tmdb: title.tmdb.clone() })
+}
+
+pub fn Shows.add_episode(mut s: Shows, show: str, season: i64, episode: i64) {
+    let id = season_id(show, season)
+    let held = s.episodes.get_cloned(id) ?? []
+    if !held.contains(episode) {
+        held.push(episode)
+        s.episodes.insert(id, held)
+    }
+}
+
+/// The id of a show that is only known by name: the library's, or one made of the name.
+pub fn Shows.find(s: Shows, name: str) -> str {
+    s.ids_by_name.get_cloned(plain(name)) ?? "title/${plain(name)}"
+}
+
+/// Every play as a sighting of its season. A season has as many parts as there are episodes in the
+/// library or among the plays, since an episode may be deleted once it is watched. `names` gives a
+/// name to each show that has left the library.
+pub fn Shows.sightings(mut s: Shows, source: str, plays: [Play], names: std.Map<str, str>) -> Vec<aeyes.diary.Sighting> {
+    for p in plays { s.add_episode(p.show, p.season, p.episode) }
+    let out: Vec<aeyes.diary.Sighting> = []
+    for p in plays {
+        let id = season_id(p.show, p.season)
+        let title = s.titles.get_cloned(p.show) ?? s.by_name(names.get_cloned(p.show) ?? "")
+        let work = aeyes.diary.Work {
+            source: source.clone(),
+            identity: match title.tmdb { .Some(tmdb) => "tmdb:tv/$tmdb/season/${p.season}", .None => "" },
+            medium: .Show,
+            title: title.name.clone(),
+            year: title.year,
+            season: .Some(p.season),
+            parts: (s.episodes.get_cloned(id) ?? []).len().to_i64(),
+            id,
+        }
+        out.push(sighting(move work, p.at, p.key, .Some(p.episode)))
+    }
+    out
+}
+
+/// A show that was removed and added again has a new id, but its old plays keep the old one.
+priv fn Shows.by_name(s: Shows, name: str) -> Title {
+    let id = s.ids_by_name.get_cloned(plain(name)) ?? ""
+    s.titles.get_cloned(id) ?? Title { name: without_year(name), year: .None, tmdb: .None }
+}
+
+pub fn film(source: str, id: str, title: Title, at: Option<i64>, key: str) -> aeyes.diary.Sighting {
+    let work = aeyes.diary.Work {
+        source: source.clone(),
+        id: id.clone(),
+        identity: match title.tmdb { .Some(tmdb) => "tmdb:movie/$tmdb", .None => "" },
+        medium: .Movie,
+        title: title.name.clone(),
+        year: title.year,
+    }
+    sighting(move work, at, key, .None)
+}
+
+priv fn sighting(move work: aeyes.diary.Work, at: Option<i64>, key: str, part: Option<i64>) -> aeyes.diary.Sighting {
+    match at {
+        .Some(unix) => aeyes.diary.Sighting { work, at: aeyes.diary.Moment { unix }, event: .Finished { key: key.clone(), part } },
+        .None => aeyes.diary.Sighting { work, at: aeyes.diary.Moment { unix: 0 }, event: .FinishedOnce { key: key.clone(), part } },
+    }
+}
+
+priv fn season_id(show: str, season: i64) -> str { "$show/season/$season" }
+
+/// `name` without what differs between spellings of it.
+priv fn plain(name: str) -> str {
+    let bare = std.text.lower(without_year(name))
+    let kept: Vec<u8> = []
+    for i in 0..bare.len() {
+        let b = bare.byte(i)
+        if std.text.is_ascii_alnum(b) || b >= 0x80 { kept.push(b) }
+    }
+    std.text.from_utf8_lossy(kept)
+}
+
+/// Servers tell shows of the same name apart as `Doctor Who (2005)`.
+pub fn without_year(name: str) -> str {
+    let n = name.len()
+    if n < 8 || name.byte(n - 1) != ')' || name.byte(n - 6) != '(' || name.byte(n - 7) != ' ' { return name.clone() }
+    for i in n - 5..n - 1 { if !std.text.is_ascii_digit(name.byte(i)) { return name.clone() } }
+    name[0..n - 7].trim().clone()
+}
+
+/// The whole number under `key`, if there is one within bounds.
+pub fn number(o: std.json.Value, key: str, low: i64, high: i64) -> Option<i64> {
+    let n: Option<Option<i64>> = try aeyes.web.whole_in(o, key, low, high)
+    n ?? .None
+}
+
+/// The text under `key`, or a number there as text. Empty counts as absent.
+pub fn text(o: std.json.Value, key: str) -> Option<str> {
+    let v = aeyes.web.field(o, key)?
+    let s = if v.is_number() { v.encode() } else { v.as_str()? }
+    if s.len() == 0 || s.len() > 512 { .None } else { .Some(s) }
+}
+
+pub fn list(o: std.json.Value, key: str) -> Vec<std.json.Value> {
+    let out: Vec<std.json.Value> = []
+    if aeyes.web.field(o, key) is .Some(items) {
+        for i in 0..items.len() { if items.at_view(i) is .Some(v) { out.push(v.to_owned()) } }
+    }
+    out
+}
+
+/// TMDB's ids are numbers. Anything else would name another work.
+pub fn tmdb(id: Option<str>) -> Option<str> {
+    let digits = id?
+    if digits.len() == 0 || digits.len() > 12 { return .None }
+    for i in 0..digits.len() { if !std.text.is_ascii_digit(digits.byte(i)) { return .None } }
+    .Some(digits.clone())
+}

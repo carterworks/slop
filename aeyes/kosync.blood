@@ -116,11 +116,48 @@ pub fn pull(req: http.Request, account: i64) -> http.Response needs { sql.Db } f
 priv fn book(document: str, metadata: Option<std.json.Value>) -> aeyes.diary.Work {
     let title = ""
     let creator = ""
+    let identity = ""
     if metadata is .Some(m) {
         title = known_text(m, "title") ?? known_text(m, "filename") ?? ""
         creator = known_text(m, "authors") ?? ""
+        if isbn(known_text(m, "isbn") ?? "") is .Some(digits) { identity = "isbn:$digits" }
     }
-    aeyes.diary.Work { source: SOURCE, id: document.clone(), medium: .Book, title, creator }
+    aeyes.diary.Work { source: SOURCE, id: document.clone(), identity, medium: .Book, title, creator }
+}
+
+/// The 13 digits of an ISBN of either length. A wrong one is None: made-up numbers in e-books repeat,
+/// and would make one book of several.
+pub fn isbn(raw: str) -> Option<str> {
+    let digits: Vec<i64> = []
+    for i in 0..raw.len() {
+        let b = raw.byte(i)
+        if std.text.is_ascii_digit(b) {
+            digits.push((b - '0').to_i64())
+        } else if (b == 'X' || b == 'x') && digits.len() == 9 {
+            digits.push(10)
+        } else if b != '-' && b != ' ' {
+            return .None
+        }
+    }
+    let sum: i64 = 0
+    if digits.len() == 10 {
+        for i in 0..10 { sum = sum + (10 - i.to_i64()) * digits[i] }
+        if sum % 11 != 0 { return .None }
+        let long: Vec<i64> = [9, 7, 8]
+        for i in 0..9 { long.push(digits[i]) }
+        sum = 0
+        for i in 0..12 { sum = sum + long[i] * (if i % 2 == 0 { 1 } else { 3 }) }
+        long.push((10 - sum % 10) % 10)
+        digits = long
+    } else {
+        if digits.len() != 13 || digits[0] != 9 || digits[1] != 7 || digits[2] < 8 { return .None }
+        for i in 0..13 { sum = sum + digits[i] * (if i % 2 == 0 { 1 } else { 3 }) }
+        if sum % 10 != 0 { return .None }
+    }
+    let out = ""
+    for d in digits { out = "$out$d" }
+    // All zeros pass the checksum.
+    if out == "9780000000002" { .None } else { .Some(out) }
 }
 
 priv fn known_text(o: std.json.Value, key: str) -> Option<str> {

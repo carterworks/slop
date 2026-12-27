@@ -5,7 +5,7 @@ priv fn ask(who: str, method: http.Method, target: str, body: str = "") -> (u16,
     (r.status, std.text.from_utf8_lossy(r.body.as_bytes()))
 }
 
-bundle Backend = { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, sql.sqlite.Memory, aeyes.accounts.Gate.Memory, aeyes.zones.Zones.OnlyDenver }
+bundle Backend = { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, sql.sqlite.Memory, aeyes.accounts.Gate.Memory, aeyes.zones.Zones.OnlyDenver, aeyes.trusted.Trusted.Nas }
 
 priv fn join(who: str) needs { sql.Db, std.sys.Clock, std.sys.Random } fails { sql.Error, aeyes.accounts.Taken, aeyes.accounts.CannotHash } {
     aeyes.schema.migrate()?
@@ -108,4 +108,11 @@ test "syncing a position puts the book in the diary" {
         assert lines.len() == 1
         assert lines[0].work.title == "Emma" && lines[0].work.creator == "Jane Austen" && lines[0].fraction == .Some(0.6)
     }
+}
+
+test "an isbn is read in either length, and a wrong one is not believed" {
+    assert isbn("978-0-399-55579-4") == .Some("9780399555794")
+    assert isbn("039955579X") == .Some("9780399555794")
+    assert isbn("080442957X") == .Some("9780804429573")
+    for bad in ["", "9780399555795", "0000000000", "0000000000000", "4rxS6fVQ8M", "12345", "0399555791", "X399555791"] { assert isbn(bad) is .None }
 }

@@ -1,25 +1,40 @@
 /// Sources we pull from: other services that already know what an account watched or played.
 ///
-/// An adapter is one module that checks a handle and turns one service's answer into
+/// An adapter is one module that checks a handle and turns one service's answers into
 /// [[aeyes.diary.Sighting]]s. This module does the rest for all of them: who is connected, when
 /// each is due, and what went wrong. To add a source, write its module and give it a line in
-/// [[ALL]], [[name]], [[is_handle]] and [[fetch]].
+/// [[ALL]], [[name]], [[is_own_server]], [[is_handle]] and [[fetch]].
 namespace aeyes.sources
 
 @derive(Copy, Eq, Show)
-pub enum Source { Letterboxd, Steam }
+pub enum Source { Letterboxd, Steam, Plex, Jellyfin }
 
-pub const ALL: [Source; 2] = [Source.Letterboxd, Source.Steam]
+pub const ALL: [Source; 4] = [Source.Letterboxd, Source.Steam, Source.Plex, Source.Jellyfin]
 
 /// Keys the operator holds for services that want one. Empty turns the source off.
 pub struct Keys { pub steam: str = "" }
+
+/// Whom to follow, and where. `url` and `token` are for a source that people run themselves.
+@derive(Eq)
+pub struct Follow {
+    pub handle: str = "",
+    pub url: str = "",
+    pub token: str = "",
+    /// The day a bulk import stamped on everything it brought. What finished then has no known day.
+    pub imported_on: Option<i64> = .None,
+}
 
 /// Why nothing came back, in words for the account's owner.
 @derive(Eq, Show)
 pub struct CannotPull { pub why: str }
 
 pub fn name(source: Source) -> str {
-    match source { .Letterboxd => "letterboxd", .Steam => "steam" }
+    match source { .Letterboxd => "letterboxd", .Steam => "steam", .Plex => "plex", .Jellyfin => "jellyfin" }
+}
+
+/// Whether people run `source` themselves, so that each account has its own address and token.
+pub fn is_own_server(source: Source) -> bool {
+    match source { .Plex | .Jellyfin => true, _ => false }
 }
 
 /// Whether `handle` could name someone at `source`.
@@ -27,15 +42,34 @@ pub fn is_handle(source: Source, handle: str) -> bool {
     match source {
         .Letterboxd => aeyes.sources.letterboxd.is_handle(handle),
         .Steam => aeyes.sources.steam.is_handle(handle),
+        .Plex => aeyes.sources.plex.is_handle(handle),
+        .Jellyfin => aeyes.sources.jellyfin.is_handle(handle),
     }
 }
 
-priv fn fetch(source: Source, handle: str, keys: Keys) -> Vec<aeyes.diary.Sighting>
-    needs { http.Client, std.sys.Clock } fails { CannotPull }
+/// Plex's and Jellyfin's tokens are of these alone, which keeps them from breaking out of a header.
+pub fn is_token(token: str) -> bool {
+    if token.len() == 0 || token.len() > 256 { return false }
+    for i in 0..token.len() {
+        let b = token.byte(i)
+        if !(std.text.is_ascii_alnum(b) || b == '-' || b == '_') { return false }
+    }
+    true
+}
+
+/// Whether this server may call `url` at all.
+pub fn may_reach(url: str) -> bool needs { aeyes.trusted.Trusted } {
+    aeyes.trusted.is_address(url) && (url.starts_with("https://") || aeyes.trusted.Trusted.has(url))
+}
+
+priv fn fetch(source: Source, who: Follow, keys: Keys) -> Vec<aeyes.diary.Sighting>
+    needs { http.Client, aeyes.trusted.Trusted, std.sys.Clock } fails { CannotPull }
 {
     match source {
-        .Letterboxd => aeyes.sources.letterboxd.parse(get(aeyes.sources.letterboxd.url(handle))?)?,
-        .Steam => aeyes.sources.steam.parse(get(aeyes.sources.steam.url(handle, keys.steam))?, aeyes.accounts.now_unix())?,
+        .Letterboxd => aeyes.sources.letterboxd.parse(get(aeyes.sources.letterboxd.url(who.handle), [])?)?,
+        .Steam => aeyes.sources.steam.parse(get(aeyes.sources.steam.url(who.handle, keys.steam), [])?, aeyes.accounts.now_unix())?,
+        .Plex => aeyes.sources.plex.fetch(who)?,
+        .Jellyfin => aeyes.sources.jellyfin.fetch(who)?,
     }
 }
 
@@ -56,23 +90,25 @@ priv const RETRY_LAST: i64 = 86_400
 pub struct Connection {
     pub source: str,
     pub handle: str,
+    pub url: str,
+    pub imported_on: Option<i64>,
     pub pulled_at: Option<i64>,
     pub last_error: Option<str>,
 }
 
 pub fn connections(account: i64) -> Vec<Connection> needs { sql.Db } fails { sql.Error } {
-    sql"SELECT source, handle, pulled_at, last_error FROM connections WHERE account_id = ${account} ORDER BY source"
+    sql"SELECT source, handle, url, imported_on, pulled_at, last_error FROM connections WHERE account_id = ${account} ORDER BY source"
         .query_as<Connection>()?
 }
 
-/// Follows `handle` at `source` for `account`, in place of any earlier handle there. The first
-/// pull is due at once.
-pub fn connect(account: i64, source: Source, handle: str) needs { sql.Db, std.sys.Clock } fails { sql.Error } {
+/// Follows `who` at `source` for `account`, in place of anyone followed there before. The first pull
+/// is due at once.
+pub fn connect(account: i64, source: Source, who: Follow) needs { sql.Db, std.sys.Clock } fails { sql.Error } {
     let _ = sql"""
-        INSERT INTO connections (account_id, source, handle, next_pull_at)
-        VALUES (${account}, ${name(source)}, ${handle}, ${aeyes.accounts.now_unix()})
+        INSERT INTO connections (account_id, source, handle, url, secret, imported_on, next_pull_at)
+        VALUES (${account}, ${name(source)}, ${who.handle}, ${who.url}, ${who.token}, ${who.imported_on}, ${aeyes.accounts.now_unix()})
         ON CONFLICT (account_id, source) DO UPDATE SET
-          handle = excluded.handle, next_pull_at = excluded.next_pull_at, pulled_at = NULL, failures = 0, last_error = NULL
+          handle = excluded.handle, url = excluded.url, secret = excluded.secret, imported_on = excluded.imported_on, next_pull_at = excluded.next_pull_at, pulled_at = NULL, failures = 0, last_error = NULL
     """.exec()?
 }
 
@@ -82,17 +118,17 @@ pub fn disconnect(account: i64, source: Source) needs { sql.Db } fails { sql.Err
 }
 
 @derive(sql.Row)
-priv struct Due { account_id: i64, source: str, handle: str, failures: i64 }
+priv struct Due { account_id: i64, source: str, handle: str, url: str, secret: str, imported_on: Option<i64>, failures: i64 }
 
 /// Pulls the connection that has waited longest, if one is due, and says whether it did. Claiming
 /// is atomic, so any number of workers may call this at once. A claim that never finishes comes
 /// due again by itself.
-pub fn pull_next(keys: Keys) -> bool needs { sql.Db, http.Client, aeyes.zones.Zones, std.sys.Clock } fails { sql.Error } {
+pub fn pull_next(keys: Keys) -> bool needs { sql.Db, http.Client, aeyes.trusted.Trusted, aeyes.zones.Zones, std.sys.Clock } fails { sql.Error } {
     let now = aeyes.accounts.now_unix()
     let claimed = sql"""
         UPDATE connections SET next_pull_at = ${now + PULL_EVERY}
         WHERE rowid = (SELECT rowid FROM connections WHERE next_pull_at <= ${now} ORDER BY next_pull_at LIMIT 1)
-        RETURNING account_id, source, handle, failures
+        RETURNING account_id, source, handle, url, secret, imported_on, failures
     """.returning_opt<Due>()?
     let due = claimed ?? return false
     let pulled = try pull(due, keys)
@@ -101,24 +137,50 @@ pub fn pull_next(keys: Keys) -> bool needs { sql.Db, http.Client, aeyes.zones.Zo
         .Ok(_) => {
             let _ = sql"""
                 UPDATE connections SET pulled_at = ${after}, failures = 0, last_error = NULL
-                WHERE account_id = ${due.account_id} AND source = ${due.source} AND handle = ${due.handle}
+                WHERE account_id = ${due.account_id} AND source = ${due.source} AND handle = ${due.handle} AND url = ${due.url} AND secret = ${due.secret}
             """.exec()?
         },
         .Err(CannotPull { why }) => {
             let _ = sql"""
                 UPDATE connections SET next_pull_at = ${after + retry_wait(due.failures)}, failures = failures + 1, last_error = ${why}
-                WHERE account_id = ${due.account_id} AND source = ${due.source} AND handle = ${due.handle}
+                WHERE account_id = ${due.account_id} AND source = ${due.source} AND handle = ${due.handle} AND url = ${due.url} AND secret = ${due.secret}
             """.exec()?
         },
     }
     true
 }
 
-priv fn pull(due: Due, keys: Keys) needs { sql.Db, http.Client, aeyes.zones.Zones, std.sys.Clock } fails { CannotPull } {
+/// A few at a time, so a long history does not keep readers from syncing while it is written.
+priv const RECORDED_AT_ONCE: u64 = 200
+
+priv fn pull(due: Due, keys: Keys) needs { sql.Db, http.Client, aeyes.trusted.Trusted, aeyes.zones.Zones, std.sys.Clock } fails { CannotPull } {
     let source = find(due.source) ?? fail CannotPull { why: "this server no longer knows this source" }
-    let seen = fetch(source, due.handle, keys)?
-    let recorded: Option<()> = try aeyes.diary.record(due.account_id, seen)
+    let who = Follow { handle: due.handle.clone(), url: due.url.clone(), token: due.secret.clone(), imported_on: due.imported_on }
+    let seen = fetch(source, who, keys)?
+    let recorded: Option<()> = try record(due.account_id, who, seen)
     if recorded is .None { fail CannotPull { why: "what it sent could not be stored" } }
+}
+
+priv fn record(account: i64, who: Follow, seen: Vec<aeyes.diary.Sighting>) needs { sql.Db, aeyes.zones.Zones } fails { sql.Error } {
+    let zone = aeyes.zones.Zones.find(aeyes.diary.time_zone(account)?)
+    let some: Vec<aeyes.diary.Sighting> = []
+    for s in seen {
+        some.push(undated_if_imported(s, who.imported_on, zone))
+        if some.len() == RECORDED_AT_ONCE {
+            aeyes.diary.record(account, some)?
+            some = []
+        }
+    }
+    aeyes.diary.record(account, some)?
+}
+
+priv fn undated_if_imported(s: aeyes.diary.Sighting, imported_on: Option<i64>, zone: Option<time.TimeZone>) -> aeyes.diary.Sighting {
+    let day = imported_on ?? return s.clone()
+    if aeyes.diary.day_in(s.at, zone) != day { return s.clone() }
+    match s.event {
+        .Finished { key, part } => aeyes.diary.Sighting { work: s.work.clone(), at: s.at, event: .FinishedOnce { key: key.clone(), part } },
+        _ => s.clone(),
+    }
 }
 
 priv fn retry_wait(failures: i64) -> i64 {
@@ -131,13 +193,17 @@ priv const BODY_MAX: u64 = 8 * 1024 * 1024
 /// Short enough that a server told to stop is not kept waiting for a slow source.
 priv const PATIENCE: http.ClientTimeout = http.ClientTimeout { connect_ms: 5_000, headers_ms: 10_000, total_ms: 15_000, idle_ms: 5_000 }
 
-priv fn get(url: str) -> Vec<u8> needs { http.Client } fails { CannotPull } {
-    let request: Option<http.ClientRequest> = try http.ClientRequest.get(url).with_max_response_bytes(BODY_MAX).with_timeout(PATIENCE).with_header("User-Agent", "aeyes")
+/// The body `url` answers a GET with.
+pub fn get(url: str, headers: [(str, str)]) -> Vec<u8> needs { http.Client, aeyes.trusted.Trusted } fails { CannotPull } {
+    let request = http.ClientRequest.get(url).with_max_response_bytes(BODY_MAX).with_timeout(PATIENCE)
+    let built: Option<http.ClientRequest> = try with_headers(move request, headers)
+    let ready = built ?? fail CannotPull { why: "the request could not be built" }
     // The reasons leave out the URL: it can carry the operator's key.
-    let response = try { http.Client.execute(request ?? fail CannotPull { why: "the request could not be built" })? } catch {
+    let response = try {
+        if aeyes.trusted.Trusted.has(url) { aeyes.trusted.Trusted.execute(ready)? } else { http.Client.execute(ready)? }
+    } catch {
         http.ClientError.Request { .. } => fail CannotPull { why: "it could not be reached" },
         http.ClientError.Response { .. } => fail CannotPull { why: "its answer could not be read" },
-        _ => ?,
     }
     match response.status {
         200 => response.body,
@@ -145,4 +211,17 @@ priv fn get(url: str) -> Vec<u8> needs { http.Client } fails { CannotPull } {
         401 | 403 => fail CannotPull { why: "it refused to answer (HTTP ${response.status})" },
         status => fail CannotPull { why: "it answered HTTP $status" },
     }
+}
+
+priv fn with_headers(move request: http.ClientRequest, headers: [(str, str)]) -> http.ClientRequest fails { http.InvalidHeader } {
+    let r = request.with_header("User-Agent", "aeyes")?
+    for (name, value) in headers { r = r.with_header(name, value)? }
+    r
+}
+
+/// The same, read as JSON.
+pub fn get_json(url: str, headers: [(str, str)]) -> std.json.Value needs { http.Client, aeyes.trusted.Trusted } fails { CannotPull } {
+    let body = get(url, headers)?
+    let parsed: Option<std.json.Value> = try std.json.Value.parse_bytes(body)
+    parsed ?? fail CannotPull { why: "its answer is not JSON" }
 }

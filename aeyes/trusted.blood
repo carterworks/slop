@@ -1,0 +1,41 @@
+/// Servers on the operator's own network, which accounts may follow. Accounts choose the addresses
+/// we call, so any private address the operator did not list stays out of reach. Otherwise anyone
+/// with an account could use this server to look around the network it runs in.
+namespace aeyes.trusted
+
+pub service Trusted {
+    fn has(url: str) -> bool
+    /// Sends `req`, which must be to a server that [[has]] knows.
+    fn execute(req: http.ClientRequest) -> http.ClientResponse fails { http.ClientError }
+}
+
+/// Trusts the servers in `listed`, whitespace between them, as `http://nas:32400 http://nas:8096`.
+/// Reaches them through the client it is provided with, which must allow such addresses.
+pub layer Trusted.Listed(move listed: str): Trusted needs { http.Client } {
+    fn has(url: str) -> bool { is_listed(listed, url) }
+
+    fn execute(req: http.ClientRequest) -> http.ClientResponse fails { http.ClientError } { http.Client.execute(req)? }
+}
+
+/// Whether `url` can be a server's address: a scheme, a host, and perhaps a port and a path.
+pub fn is_address(url: str) -> bool {
+    if url.len() > 512 { return false }
+    for i in 0..url.len() {
+        let b = url.byte(i)
+        if b <= ' ' || b >= 0x7f || b == '?' || b == '#' || b == '@' || b == '\\' { return false }
+    }
+    origin(url) is .Some(_)
+}
+
+priv fn is_listed(listed: str, url: str) -> bool {
+    let wanted = origin(url) ?? return false
+    for one in listed.split(" ") { if (origin(one) ?? "") == wanted { return true } }
+    false
+}
+
+/// Scheme, host and port, spelled one way.
+priv fn origin(url: str) -> Option<str> {
+    let parsed: Option<http.Url> = try http.parse_url(url)
+    let u = parsed?
+    .Some("${u.scheme}://${std.text.ascii_lower_str(u.host)}:${u.port}")
+}

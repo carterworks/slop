@@ -29,7 +29,7 @@ priv fn join() -> i64 needs { sql.Db, std.sys.Clock, std.sys.Random } fails { sq
 test "a letterboxd feed gives one dated finish per watch" {
     let seen = aeyes.sources.letterboxd.parse(FEED)?
     assert seen.len() == 2
-    assert seen[0].work == aeyes.diary.Work { source: "letterboxd", id: "tmdb:movie/533535", medium: .Movie, title: "Deadpool & Wolverine", year: .Some(2024) }
+    assert seen[0].work == aeyes.diary.Work { source: "letterboxd", id: "tmdb:movie/533535", identity: "tmdb:movie/533535", medium: .Movie, title: "Deadpool & Wolverine", year: .Some(2024) }
     assert seen[0].at == aeyes.diary.Moment { unix: 20444 * 86_400, utc_offset_minutes: .Some(0) }
     assert seen[1].work.medium == .Show && seen[1].work.id == "tmdb:tv/95396"
     assert (try aeyes.sources.letterboxd.parse("<rss><item></rss")) is .Err(_)
@@ -51,13 +51,13 @@ test "handles that could reach elsewhere are refused" {
 }
 
 test "pulling twice records once, and play between pulls becomes time spent" {
-    provide { Backend, http.Client.Stub(http.ClientStubConfig.empty()) } {
+    provide { Backend, http.Client.Stub(http.ClientStubConfig.empty()), aeyes.trusted.Trusted.Listed("http://nas:32400 http://nas:8096") } {
         let ada = join()?
         let keys = Keys { steam: "secret" }
         http.ClientStubCtrl.on_get("/ada/rss/", 200, FEED)
         http.ClientStubCtrl.on_get("/IPlayerService/GetOwnedGames/v1/", 200, library(60))
-        connect(ada, .Letterboxd, "Ada")?
-        connect(ada, .Steam, "76561197960287930")?
+        connect(ada, .Letterboxd, Follow { handle: "Ada" })?
+        connect(ada, .Steam, Follow { handle: "76561197960287930" })?
         assert pull_next(keys)? && pull_next(keys)?
         assert !pull_next(keys)?
         assert aeyes.diary.works(ada)?.len() == 3
@@ -79,11 +79,11 @@ test "pulling twice records once, and play between pulls becomes time spent" {
 }
 
 test "a failed pull is explained without the operator's key, and waits longer each time" {
-    provide { Backend, http.Client.Stub(http.ClientStubConfig.empty()) } {
+    provide { Backend, http.Client.Stub(http.ClientStubConfig.empty()), aeyes.trusted.Trusted.Listed("http://nas:32400 http://nas:8096") } {
         let ada = join()?
         let keys = Keys { steam: "secret" }
         http.ClientStubCtrl.on_get("/IPlayerService/GetOwnedGames/v1/", 500, "secret")
-        connect(ada, .Steam, "76561197960287930")?
+        connect(ada, .Steam, Follow { handle: "76561197960287930" })?
         assert pull_next(keys)?
         assert connections(ada)?[0].last_error == .Some("it answered HTTP 500")
         let start = aeyes.accounts.now_unix()
@@ -93,5 +93,112 @@ test "a failed pull is explained without the operator's key, and waits longer ea
         assert sql"SELECT next_pull_at FROM connections".scalar<i64>()? == start + 900 + 1800
         disconnect(ada, .Steam)?
         assert !pull_next(keys)?
+    }
+}
+
+priv fn plex(section: str) -> str { "{\"MediaContainer\":{$section}}" }
+
+priv fn plex_server(history: str) needs { http.ClientStubCtrl } {
+    http.ClientStubCtrl.on_get("/library/sections", 200, plex(r#""size":3,"Directory":[{"key":"1","type":"movie"},{"key":"2","type":"show"},{"key":"3","type":"artist"}]"#))
+    http.ClientStubCtrl.on_get("/library/sections/1/all", 200, plex(r#""totalSize":1,"Metadata":[{"ratingKey":"77","title":"Heat","year":1995,"Guid":[{"id":"imdb://tt0113277"},{"id":"tmdb://949"}],"Media":[{}]}]"#))
+    http.ClientStubCtrl.on_get("/status/sessions/history/all", 200, plex(history))
+    for (kind, items) in [
+        (2i64, r#""totalSize":1,"Metadata":[{"ratingKey":"9","title":"Doctor Who (2005)","year":2005,"Guid":[{"id":"tmdb://57243"}]}]"#),
+        (4i64, r#""totalSize":2,"Metadata":[{"ratingKey":"91","grandparentRatingKey":"9","parentIndex":1,"index":1},{"ratingKey":"92","grandparentRatingKey":"9","parentIndex":1,"index":2}]"#),
+    ] {
+        let includes = if kind == 2 { "includeGuids=1&" } else { "" }
+        http.ClientStubCtrl.add_route(http.StubRoute {
+            method: .Some(http.Method.Get),
+            matcher: .Target { target: "/library/sections/2/all?type=$kind&${includes}X-Plex-Container-Start=0&X-Plex-Container-Size=500" },
+            reply: .Ok { status: 200, body: std.slice.to_vec(plex(items)) },
+        })
+    }
+}
+
+priv const NAS: Follow = Follow { handle: "1", url: "http://nas:32400", token: "t0ken" }
+
+test "plex tells of films and seasons by their tmdb ids" {
+    provide { Backend, http.Client.Stub(http.ClientStubConfig.empty()), aeyes.trusted.Trusted.Listed("http://nas:32400 http://nas:8096") } {
+        plex_server(r#""size":4,"Metadata":[
+            {"type":"movie","historyKey":"/status/sessions/history/1","thumb":"/library/metadata/77/thumb/123","title":"Heat","viewedAt":1766491200,"accountID":1},
+            {"type":"episode","historyKey":"/status/sessions/history/2","grandparentKey":"/library/metadata/9","grandparentTitle":"Doctor Who (2005)","parentIndex":1,"index":1,"viewedAt":1766491300},
+            {"type":"episode","historyKey":"/status/sessions/history/3","grandparentTitle":"Doctor Who","parentIndex":1,"index":3,"viewedAt":1766491400},
+            {"type":"episode","historyKey":"/status/sessions/history/4","grandparentTitle":"Doctor Who","parentIndex":0,"index":1,"viewedAt":1766491400},
+            {"type":"track","historyKey":"/status/sessions/history/5","title":"Song","viewedAt":1766491400}]"#)
+        let seen = aeyes.sources.plex.fetch(NAS)?
+        assert seen.len() == 3
+        assert seen[0] == aeyes.diary.Sighting {
+            work: aeyes.diary.Work { source: "plex", id: "movie/77", identity: "tmdb:movie/949", medium: .Movie, title: "Heat", year: .Some(1995) },
+            at: aeyes.diary.Moment { unix: 1_766_491_200 },
+            event: .Finished { key: "/status/sessions/history/1", part: .None },
+        }
+        // Episode 3 was deleted from the library after it was watched, and still counts as a part.
+        let season = aeyes.diary.Work { source: "plex", id: "9/season/1", identity: "tmdb:tv/57243/season/1", medium: .Show, title: "Doctor Who", year: .Some(2005), season: .Some(1), parts: 3 }
+        assert seen[1].work == season && seen[2].work == season
+        assert seen[2].event == .Finished { key: "/status/sessions/history/3", part: .Some(3) }
+        for r in http.ClientStubCtrl.requests() { assert r.headers.get("X-Plex-Token") == .Some("t0ken") && !r.url.contains("t0ken") }
+    }
+}
+
+test "plex is read a page at a time, and never for ever" {
+    provide { Backend, http.Client.Stub(http.ClientStubConfig.empty()), aeyes.trusted.Trusted.Listed("http://nas:32400 http://nas:8096") } {
+        http.ClientStubCtrl.on_get("/library/sections", 200, plex(r#""totalSize":999999999,"Directory":[{"key":"3","type":"artist"}]"#))
+        assert (try aeyes.sources.plex.fetch(NAS)) is .Err(_)
+        assert http.ClientStubCtrl.request_count() == 200
+        http.ClientStubCtrl.clear_routes()
+        http.ClientStubCtrl.on_get("/library/sections", 401, "")
+        assert (try aeyes.sources.plex.fetch(NAS)) == .Err(CannotPull { why: "it refused to answer (HTTP 401)" })
+    }
+}
+
+priv fn jellyfin_items(kind: str, items: str) needs { http.ClientStubCtrl } {
+    http.ClientStubCtrl.add_route(http.StubRoute {
+        method: .Some(http.Method.Get),
+        matcher: .Target { target: "/Users/a1/Items?IncludeItemTypes=$kind&Recursive=true&Fields=ProviderIds,ProductionYear&StartIndex=0&Limit=500" },
+        reply: .Ok { status: 200, body: std.slice.to_vec("{\"Items\":[$items],\"TotalRecordCount\":1}") },
+    })
+}
+
+test "jellyfin tells of what is played, with a day if it knows one" {
+    provide { Backend, http.Client.Stub(http.ClientStubConfig.empty()), aeyes.trusted.Trusted.Listed("http://nas:32400 http://nas:8096") } {
+        let who = Follow { handle: "Ada", url: "http://nas:8096", token: "t0ken" }
+        http.ClientStubCtrl.on_get("/Users", 200, r#"[{"Name":"bob","Id":"b2"},{"Name":"ada","Id":"a1"}]"#)
+        jellyfin_items("Movie", r#"{"Id":"m1","Name":"Heat","ProductionYear":1995,"ProviderIds":{"Tmdb":"949"},"UserData":{"Played":true,"LastPlayedDate":"2025-12-23T12:00:00.1234567Z"}},
+            {"Id":"m2","Name":"Ran","UserData":{"Played":true,"PlaybackPositionTicks":0}},
+            {"Id":"m4","Name":"Solaris","UserData":{"Played":true,"PlaybackPositionTicks":2300000000,"LastPlayedDate":"2025-12-23T12:00:00Z"}},{"Id":"m3","Name":"Alien","UserData":{"Played":false,"LastPlayedDate":"2025-12-23T12:00:00Z"}}"#)
+        jellyfin_items("Series", r#"{"Id":"s1","Name":"Severance","ProductionYear":2022,"ProviderIds":{"Tmdb":"95396"}}"#)
+        jellyfin_items("Episode", r#"{"Id":"e1","SeriesId":"s1","ParentIndexNumber":1,"IndexNumber":1,"UserData":{"Played":true,"LastPlayedDate":"2025-12-23T12:00:00Z"}},
+            {"Id":"e2","SeriesId":"s1","ParentIndexNumber":1,"IndexNumber":2,"UserData":{"Played":false}},
+            {"Id":"e3","SeriesId":"s1","ParentIndexNumber":1,"IndexNumber":3,"LocationType":"Virtual","UserData":{"Played":true}}"#)
+        let seen = aeyes.sources.jellyfin.fetch(who)?
+        assert seen.len() == 3
+        assert seen[0].work.identity == "tmdb:movie/949" && seen[0].at.unix == 1_766_491_200
+        assert seen[1].work.title == "Ran" && seen[1].event == .FinishedOnce { key: "m2", part: .None }
+        assert seen[2].work.identity == "tmdb:tv/95396/season/1" && seen[2].work.parts == 2
+        assert (try aeyes.sources.jellyfin.fetch(Follow { handle: "eve", ..who })) == .Err(CannotPull { why: "it has no user of that name" })
+    }
+}
+
+test "what a bulk import stamped with one day has no day" {
+    provide { Backend, http.Client.Stub(http.ClientStubConfig.empty()), aeyes.trusted.Trusted.Listed("http://nas:32400 http://nas:8096") } {
+        let ada = join()?
+        plex_server(r#""size":1,"Metadata":[{"type":"movie","historyKey":"h1","ratingKey":"77","title":"Heat","viewedAt":1766457000}]"#)
+        connect(ada, .Plex, Follow { imported_on: .Some(20444), ..NAS })?
+        assert pull_next(Keys {})?
+        assert aeyes.diary.works(ada)?[0].passes[0].finished == .Some(20445)
+
+        // 02:30 in UTC is still the day before in Denver, which is the day the import was.
+        aeyes.diary.set_time_zone(ada, "America/Denver")?
+        connect(ada, .Plex, Follow { imported_on: .Some(20444), ..NAS })?
+        assert pull_next(Keys {})?
+        let pass = aeyes.diary.works(ada)?[0].passes[0]
+        assert pass.state == .Finished && pass.finished is .None
+    }
+}
+
+test "servers off the operator's list are out of reach unless they speak https" {
+    provide { Backend, http.Client.Stub(http.ClientStubConfig.empty()), aeyes.trusted.Trusted.Listed("http://nas:32400") } {
+        assert may_reach("http://nas:32400") && may_reach("https://plex.example")
+        for bad in ["http://plex.example", "http://169.254.169.254", "http://nas:22", "file:///etc/passwd"] { assert !may_reach(bad) }
     }
 }

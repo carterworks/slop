@@ -11,6 +11,8 @@ services:
     environment:
       # Create your account, then set this to closed so nobody else can.
       AEYES_REGISTRATION: open
+      # Media servers on your network that accounts may follow, separated by spaces.
+      AEYES_TRUSTED_SERVERS: ""
       # From https://steamcommunity.com/dev/apikey. Empty leaves Steam off.
       AEYES_STEAM_KEY: ""
 

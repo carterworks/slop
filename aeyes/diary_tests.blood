@@ -15,7 +15,7 @@ test "seeing a sighting twice counts it once" {
         let ada = seed()?
         let seen = [
             Sighting { work: book("Emma"), at: Moment { unix: NOON }, event: .Spent { key: "s1", seconds: 600, ended_at: NOON + 700 } },
-            Sighting { work: book("Emma"), at: Moment { unix: NOON }, event: .Finished { key: "f1" } },
+            Sighting { work: book("Emma"), at: Moment { unix: NOON }, event: .Finished { key: "f1", part: .None } },
         ]
         record(ada, seen)?
         record(ada, seen)?
@@ -136,15 +136,15 @@ test "eight hours in august and eight in october are told apart by day and year,
         assert game.years == [YearLine { year: 2026, seconds: 57_600, last_day: 20747 }, YearLine { year: 2027, seconds: 3_600, last_day: 20837 }]
         assert game.passes.len() == 1 && game.passes[0].started == .None
 
-        mark(ada, "steam", "620", .Finished, 20686)?
-        mark(ada, "steam", "620", .Started, 20747)?
+        mark(ada, "steam:620", .Finished, 20686)?
+        mark(ada, "steam:620", .Started, 20747)?
         let passes = works(ada)?[0].passes
         assert passes.len() == 2
         assert passes[0].seconds == 28_800 && passes[0].finished == .Some(20686)
         assert passes[1].seconds == 32_400 && passes[1].started == .Some(20747)
-        unmark(ada, "steam", "620", .Started, 20747)?
+        unmark(ada, "steam:620", .Started, 20747)?
         assert works(ada)?[0].passes.len() == 1
-        let unknown: Option<()> = try mark(ada, "steam", "621", .Finished, 20686)
+        let unknown: Option<()> = try mark(ada, "steam:621", .Finished, 20686)
         assert unknown is .None
     }
 }
@@ -156,7 +156,7 @@ test "setting a time zone moves the days no source gave a zone for, and only tho
         record(ada, [
             reading(late, 0.5),
             tally(late, 60), tally(late + 60, 120),
-            Sighting { work: Work { source: "letterboxd", id: "f", medium: .Movie }, at: Moment { unix: late, utc_offset_minutes: .Some(0) }, event: .Finished { key: "1" } },
+            Sighting { work: Work { source: "letterboxd", id: "f", medium: .Movie }, at: Moment { unix: late, utc_offset_minutes: .Some(0) }, event: .Finished { key: "1", part: .None } },
         ])?
         assert days(ada, 20444, 20444)?.len() == 0 && days(ada, 20445, 20445)?.len() == 3
         set_time_zone(ada, "America/Denver")?
@@ -184,5 +184,77 @@ test "a version 1 diary opens, and its unzoned days can then be put right" {
         assert lines.len() == 2
         assert lines[0].day == 20445 && lines[0].seconds == 60
         assert lines[1].day == 20444 && lines[1].fraction == .Some(0.5)
+    }
+}
+
+priv fn film(source: str, id: str) -> Work {
+    Work { source: source.clone(), id: id.clone(), identity: "tmdb:movie/949", medium: .Movie, title: if source == "plex" { "Heat" } else { "" } }
+}
+
+priv fn watched(work: Work, day: i64, key: str) -> Sighting {
+    Sighting { work: work.clone(), at: Moment { unix: day * 86_400, utc_offset_minutes: .Some(0) }, event: .Finished { key: key.clone(), part: .None } }
+}
+
+test "sources that share a work's identity tell one story, and one viewing counts once" {
+    provide { sql.sqlite.Memory, aeyes.zones.Zones.OnlyDenver } {
+        let ada = seed()?
+        record(ada, [
+            watched(film("letterboxd", "tmdb:movie/949"), 20445, "l1"),
+            watched(film("plex", "77"), 20446, "p1"),
+            watched(film("plex", "77"), 20800, "p2"),
+        ])?
+        let all = works(ada)?
+        assert all.len() == 1
+        assert all[0].work.identity == "tmdb:movie/949" && all[0].work.title == "Heat"
+        assert all[0].sources == ["letterboxd", "plex"]
+        assert all[0].passes.len() == 2
+        let lines = days(ada, 0, 99_999)?
+        assert lines.len() == 2 && lines[0].day == 20800 && lines[1].day == 20445
+
+        mark(ada, "tmdb:movie/949", .Finished, 20900)?
+        assert works(ada)?[0].passes.len() == 3
+        unmark(ada, "tmdb:movie/949", .Finished, 20900)?
+        assert works(ada)?[0].passes.len() == 2
+    }
+}
+
+test "a work keeps its shared identity when a source forgets it" {
+    provide { sql.sqlite.Memory, aeyes.zones.Zones.OnlyDenver } {
+        let ada = seed()?
+        let bare = Work { source: "plex", id: "77", medium: .Movie }
+        for w in [bare.clone(), film("plex", "77"), bare] { record(ada, [watched(w, 20445, "p1")])? }
+        assert works(ada)?[0].work.identity == "tmdb:movie/949"
+    }
+}
+
+priv fn season(source: str, day: i64, part: i64) -> Sighting {
+    Sighting {
+        work: Work { source: source.clone(), id: "9/season/1", identity: "tmdb:tv/95396/season/1", medium: .Show, title: "Severance", season: .Some(1), parts: 3 },
+        at: Moment { unix: day * 86_400 },
+        event: .Finished { key: "$source$part", part: .Some(part) },
+    }
+}
+
+test "a season gathers its episodes from every server" {
+    provide { sql.sqlite.Memory, aeyes.zones.Zones.OnlyDenver } {
+        let ada = seed()?
+        record(ada, [season("plex", 20445, 1), season("jellyfin", 20445, 1), season("jellyfin", 20445, 2)])?
+        assert days(ada, 20445, 20445)?[0].parts == 2 && days(ada, 20445, 20445)?[0].finished == 0
+        assert works(ada)?[0].passes[0].state == .Open
+        record(ada, [season("plex", 20447, 3)])?
+        assert works(ada)?[0].passes == [aeyes.passes.Pass { state: .Finished, started: .Some(20445), finished: .Some(20447), last: .Some(20447) }]
+    }
+}
+
+test "what nobody can date is in no day or year, until it can be" {
+    provide { sql.sqlite.Memory, aeyes.zones.Zones.OnlyDenver } {
+        let ada = seed()?
+        record(ada, [Sighting { work: film("plex", "77"), at: Moment { unix: 0 }, event: .FinishedOnce { key: "p1", part: .None } }])?
+        let all = works(ada)?
+        assert all[0].last_day is .None && all[0].years.len() == 0
+        assert all[0].passes == [aeyes.passes.Pass { state: .Finished }]
+        assert days(ada, -1, 99_999)?.len() == 0
+        record(ada, [watched(film("plex", "77"), 20445, "p1")])?
+        assert works(ada)?[0].passes == [aeyes.passes.Pass { state: .Finished, finished: .Some(20445), last: .Some(20445) }]
     }
 }

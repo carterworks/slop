@@ -3,17 +3,17 @@ namespace aeyes.passes
 priv const HOUR: i64 = 3600
 
 /// `hour` counts from midnight on `day`.
-priv fn point(day: i64, hour: i64, what: What) -> Point { Point { day, unix: day * 86_400 + hour * HOUR, what } }
+priv fn point(day: i64, hour: i64, what: What) -> Point { Point { day: .Some(day), unix: day * 86_400 + hour * HOUR, what } }
 priv fn at(day: i64, hour: i64, fraction: f64) -> Point { point(day, hour, .Reached { fraction }) }
 priv fn spent_on(day: i64, hours: i64) -> Point { point(day, 12, .Spent { seconds: hours * HOUR }) }
-priv fn told(day: i64) -> Point { point(day, 0, .Finished { by: .Source }) }
-priv fn owned(day: i64) -> Point { point(day, 0, .Finished { by: .Owner }) }
+priv fn told(day: i64) -> Point { point(day, 0, .Finished { by: .Source, part: .None }) }
+priv fn owned(day: i64) -> Point { point(day, 0, .Finished { by: .Owner, part: .None }) }
 
 test "nothing seen is no pass" { assert of([]).len() == 0 }
 
 test "a break never starts a new pass" {
     let all = of([spent_on(100, 8), spent_on(160, 8), spent_on(900, 1)])
-    assert all == [Pass { started: .Some(100), last: 900, seconds: 17 * HOUR }]
+    assert all == [Pass { started: .Some(100), last: .Some(900), seconds: 17 * HOUR }]
 }
 
 test "a book read to the end is finished that day, and stays so while its last pages are leafed through" {
@@ -46,20 +46,20 @@ test "a reread seen only at its start, middle and end counts" {
 test "a reread under way shows how far it is" {
     let all = of([at(1, 20, 0.5), at(3, 20, 1.0), at(40, 20, 0.05), at(41, 20, 0.15), at(42, 20, 0.25)])
     assert all.len() == 2
-    assert all[1] == Pass { started: .Some(40), last: 42, fraction: .Some(0.25) }
+    assert all[1] == Pass { started: .Some(40), last: .Some(42), fraction: .Some(0.25) }
 }
 
 test "time after a finish goes to the reread, or to the finished pass if there was none" {
     let reread = of([at(1, 20, 0.5), at(3, 20, 1.0), spent_on(40, 1), at(40, 13, 0.05), at(41, 20, 0.15), at(42, 20, 0.25)])
     assert reread.len() == 2 && reread[0].seconds == 0 && reread[1].seconds == HOUR
     let look = of([at(1, 20, 0.5), at(3, 20, 1.0), spent_on(40, 1), at(40, 13, 0.05)])
-    assert look.len() == 1 && look[0].seconds == HOUR && look[0].last == 40
+    assert look.len() == 1 && look[0].seconds == HOUR && look[0].last == .Some(40)
 }
 
 test "a peek at the last page is not a finish once reading goes on" {
     let first_seen_there = of([at(1, 20, 1.0), at(1, 21, 0.01), at(2, 20, 0.2)])
-    assert first_seen_there == [Pass { started: .Some(1), last: 2, fraction: .Some(0.2) }]
-    let from_the_start = of([at(1, 20, 0.01), Point { day: 1, unix: 86_400 + 20 * HOUR + 60, what: .Reached { fraction: 1.0 } }, at(1, 21, 0.01), at(9, 20, 1.0)])
+    assert first_seen_there == [Pass { started: .Some(1), last: .Some(2), fraction: .Some(0.2) }]
+    let from_the_start = of([at(1, 20, 0.01), Point { day: .Some(1), unix: 86_400 + 20 * HOUR + 60, what: .Reached { fraction: 1.0 } }, at(1, 21, 0.01), at(9, 20, 1.0)])
     assert from_the_start.len() == 1
 }
 
@@ -91,8 +91,8 @@ test "an owner marks playthroughs that a platform cannot tell apart" {
         point(160, 0, .Started), spent_on(160, 8), owned(165),
     ])
     assert all == [
-        Pass { started: .Some(100), finished: .Some(100), last: 101, seconds: 10 * HOUR },
-        Pass { started: .Some(160), finished: .Some(165), last: 165, seconds: 8 * HOUR },
+        Pass { state: .Finished, started: .Some(100), finished: .Some(100), last: .Some(101), seconds: 10 * HOUR },
+        Pass { state: .Finished, started: .Some(160), finished: .Some(165), last: .Some(165), seconds: 8 * HOUR },
     ]
 }
 
@@ -124,4 +124,67 @@ test "the order points arrive in changes nothing" {
     let back: Vec<Point> = []
     for i in 0..points.len() { back.push(points[points.len() - 1 - i]) }
     assert of(points) == of(back)
+}
+
+priv fn from(source: u64, p: Point) -> Point { Point { source, ..p } }
+priv fn undated(p: Point) -> Point { Point { day: .None, ..p } }
+priv fn part(day: i64, part: i64) -> Point { point(day, part, .Finished { by: .Source, part: .Some(part) }) }
+
+test "one viewing told by two sources is one, even across midnight" {
+    let all = of([from(1, told(10)), from(2, told(11))])
+    assert all.len() == 1 && all[0].finished == .Some(10)
+    assert of([from(1, told(10)), from(2, told(12))]).len() == 2
+}
+
+test "a source that tells of two viewings is matched one for one" {
+    assert of([from(1, told(10)), from(1, told(10)), from(2, told(10))]).len() == 2
+    assert of([from(1, told(10)), from(1, told(11)), from(2, told(10)), from(2, told(11))]).len() == 2
+    assert of([from(1, told(10)), from(2, told(11)), from(1, told(12)), from(2, told(13))]).len() == 2
+}
+
+test "an undated viewing is finished, comes first, and gives way to another source that knows the day" {
+    let alone = of([undated(told(0)), told(50)])
+    assert alone.len() == 2
+    assert alone[0] == Pass { state: .Finished } && alone[1].finished == .Some(50)
+    let both = of([from(1, undated(told(0))), from(2, told(50))])
+    assert both.len() == 1 && both[0].finished == .Some(50)
+}
+
+test "a season is finished once every episode is, on the day of the last" {
+    let some = of([part(10, 1), part(12, 3)], 3)
+    assert some == [Pass { started: .Some(10), last: .Some(12) }]
+    let whole = of([part(10, 1), part(12, 3), part(15, 2)], 3)
+    assert whole == [Pass { state: .Finished, started: .Some(10), finished: .Some(15), last: .Some(15) }]
+}
+
+test "a season seen as finished opens again when it grows" {
+    let points = [part(10, 1), part(12, 2)]
+    assert of(points, 2)[0].state == .Finished
+    assert of(points, 3)[0].state == .Open
+}
+
+test "episodes deleted after watching still count" {
+    assert of([part(10, 1), part(11, 2), part(12, 3)], 1)[0].finished == .Some(12)
+}
+
+test "watching an episode twice does not finish a season early, or start it again" {
+    assert of([part(10, 1), part(11, 1), part(12, 1)], 2)[0].state == .Open
+    let after = of([part(10, 1), part(11, 2), part(12, 3), part(90, 2)], 3)
+    assert after.len() == 1 && after[0].finished == .Some(12) && after[0].last == .Some(90)
+}
+
+test "watching a season again is a second pass" {
+    let points = [part(10, 1), part(11, 2), part(12, 3), part(13, 4), part(90, 1), part(91, 2), part(92, 3)]
+    let under_way = of(points, 4)
+    assert under_way.len() == 2 && under_way[1] == Pass { started: .Some(90), last: .Some(92) }
+    let more: Vec<Point> = [part(95, 4)]
+    for p in points { more.push(p) }
+    let done = of(more, 4)
+    assert done.len() == 2 && done[1].started == .Some(90) && done[1].finished == .Some(95)
+}
+
+test "a season imported without dates is finished, and one half imported has no start" {
+    assert of([undated(part(0, 1)), undated(part(0, 2))], 2) == [Pass { state: .Finished }]
+    let half = of([undated(part(0, 1)), part(50, 2)], 2)
+    assert half == [Pass { state: .Finished, finished: .Some(50), last: .Some(50) }]
 }

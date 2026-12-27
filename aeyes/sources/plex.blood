@@ -1,0 +1,130 @@
+/// Plex: films and episodes watched to the end, from a server's play history. The history goes back
+/// as far as the server does, so a new connection fills in the past.
+namespace aeyes.sources.plex
+
+/// The number Plex gives an account on its own server. The server's owner is 1.
+pub fn is_handle(handle: str) -> bool {
+    if handle.len() == 0 || handle.len() > 12 { return false }
+    for i in 0..handle.len() { if !std.text.is_ascii_digit(handle.byte(i)) { return false } }
+    true
+}
+
+pub fn fetch(who: aeyes.sources.Follow) -> Vec<aeyes.diary.Sighting>
+    needs { http.Client, aeyes.trusted.Trusted } fails { aeyes.sources.CannotPull }
+{
+    let films = std.Map.new<str, aeyes.sources.media.Title>()
+    let shows = aeyes.sources.media.Shows.new()
+    for section in all(who, "/library/sections?")? {
+        let key = aeyes.sources.media.text(section, "key") ?? continue
+        let path = "/library/sections/$key/all?"
+        match aeyes.sources.media.text(section, "type") ?? "" {
+            "movie" => {
+                for item in all(who, "${path}type=1&includeGuids=1&")? {
+                    if aeyes.sources.media.text(item, "ratingKey") is .Some(id) { films.insert(id, title(item)) }
+                }
+            },
+            "show" => {
+                for item in all(who, "${path}type=2&includeGuids=1&")? {
+                    if aeyes.sources.media.text(item, "ratingKey") is .Some(id) { shows.add(id, title(item)) }
+                }
+                for item in all(who, "${path}type=4&")? {
+                    if aeyes.sources.media.text(item, "grandparentRatingKey") is .Some(show) && place(item) is .Some((season, episode)) {
+                        shows.add_episode(show, season, episode)
+                    }
+                }
+            },
+            _ => {},
+        }
+    }
+
+    let seen: Vec<aeyes.diary.Sighting> = []
+    let plays: Vec<aeyes.sources.media.Play> = []
+    let names = std.Map.new<str, str>()
+    // The history ignores a `type`, so each entry says which it is.
+    for item in all(who, "/status/sessions/history/all?accountID=${who.handle}&")? {
+        let at = aeyes.sources.media.number(item, "viewedAt", 1, aeyes.sources.media.TIME_MAX) ?? continue
+        let id = id_in(item, ["ratingKey", "key", "thumb"]) ?? ""
+        let key = aeyes.sources.media.text(item, "historyKey") ?? "$id@$at"
+        match aeyes.sources.media.text(item, "type") ?? "" {
+            "movie" => {
+                let known = films.get_cloned(id) ?? title(item)
+                if known.name == "" { continue }
+                seen.push(aeyes.sources.media.film("plex", if id == "" { "title/${known.name}" } else { "movie/$id" }, known, .Some(at), key))
+            },
+            "episode" => {
+                let (season, episode) = place(item) ?? continue
+                let name = aeyes.sources.media.text(item, "grandparentTitle") ?? ""
+                let show = id_in(item, ["grandparentRatingKey", "grandparentKey"]) ?? shows.find(name)
+                names.insert(show.clone(), name)
+                plays.push(aeyes.sources.media.Play { show, season, episode, at: .Some(at), key })
+            },
+            _ => {},
+        }
+    }
+    for one in shows.sightings("plex", plays, names) { seen.push(one.clone()) }
+    seen
+}
+
+priv fn title(item: std.json.Value) -> aeyes.sources.media.Title {
+    let tmdb: Option<str> = .None
+    for guid in aeyes.sources.media.list(item, "Guid") {
+        let id = aeyes.sources.media.text(guid, "id") ?? continue
+        if id.starts_with("tmdb://") { tmdb = aeyes.sources.media.tmdb(.Some(id[7..id.len()].clone())) }
+    }
+    aeyes.sources.media.Title {
+        name: aeyes.sources.media.text(item, "title") ?? "",
+        year: aeyes.sources.media.number(item, "year", 1, 9999),
+        tmdb,
+    }
+}
+
+/// Which season and episode. Specials, season 0, belong to none.
+priv fn place(item: std.json.Value) -> Option<(i64, i64)> {
+    let season = aeyes.sources.media.number(item, "parentIndex", 1, 100_000)?
+    let episode = aeyes.sources.media.number(item, "index", 0, 100_000)?
+    .Some((season, episode))
+}
+
+/// A library id, from the first of `keys` that has one. Some hold it bare, some within a path as
+/// `/library/metadata/123/thumb/456`.
+priv fn id_in(item: std.json.Value, keys: [str]) -> Option<str> {
+    let before = "/library/metadata/"
+    for key in keys {
+        let raw = aeyes.sources.media.text(item, key) ?? continue
+        let from = if raw.starts_with(before) { before.len() } else { 0 }
+        let to = from
+        while to < raw.len() && std.text.is_ascii_digit(raw.byte(to)) { to = to + 1 }
+        if to > from && (to == raw.len() || raw.byte(to) == '/') { return .Some(raw[from..to].clone()) }
+    }
+    .None
+}
+
+/// Every item at `path`, which ends ready for another parameter.
+priv fn all(who: aeyes.sources.Follow, path: str) -> Vec<std.json.Value>
+    needs { http.Client, aeyes.trusted.Trusted } fails { aeyes.sources.CannotPull }
+{
+    let out: Vec<std.json.Value> = []
+    let size = aeyes.sources.media.PAGE
+    for _ in 0..aeyes.sources.media.PAGES_MAX {
+        let url = "${who.url}${path}X-Plex-Container-Start=${out.len()}&X-Plex-Container-Size=$size"
+        let answer = aeyes.sources.get_json(url, [("Accept", "application/json"), ("X-Plex-Token", who.token.clone())])?
+        let container = aeyes.web.field(answer, "MediaContainer") ?? fail aeyes.sources.CannotPull { why: "its answer is not Plex's" }
+        let items = aeyes.sources.media.list(container, "Metadata")
+        if items.len() == 0 { items = aeyes.sources.media.list(container, "Directory") }
+        let count = items.len().to_i64()
+        for item in items { out.push(slim(item)) }
+        let total = aeyes.sources.media.number(container, "totalSize", 0, aeyes.sources.media.TIME_MAX)
+        let is_last = match total { .Some(n) => out.len().to_i64() >= n, .None => count < size }
+        if count == 0 || is_last { return out }
+    }
+    fail aeyes.sources.CannotPull { why: "it has more than can be read" }
+}
+
+/// The few members we read. An item is several kilobytes, and a library has tens of thousands.
+priv fn slim(item: std.json.Value) -> std.json.Value {
+    let o = std.json.object()
+    for key in ["key", "type", "ratingKey", "title", "year", "Guid", "grandparentRatingKey", "grandparentKey", "grandparentTitle", "parentIndex", "index", "viewedAt", "historyKey", "thumb"] {
+        if aeyes.web.field(item, key) is .Some(v) { o.push(key, v) }
+    }
+    o.finish()
+}

@@ -80,12 +80,13 @@ priv fn sighting(item: Item) -> Option<aeyes.diary.Sighting> {
     .Some(aeyes.diary.Sighting {
         work: aeyes.diary.Work {
             source: "letterboxd",
-            id,
+            id: id.clone(),
+            identity: if id.starts_with("tmdb:") { id } else { "" },
             medium: if item.show != "" { .Show } else { .Movie },
             title: item.title.clone(),
             year,
         },
         at: aeyes.diary.Moment { unix: day * 86_400, utc_offset_minutes: .Some(0) },
-        event: .Finished { key: item.guid.clone() },
+        event: .Finished { key: item.guid.clone(), part: .None },
     })
 }

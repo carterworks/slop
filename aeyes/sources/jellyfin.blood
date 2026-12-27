@@ -1,0 +1,123 @@
+/// Jellyfin: films and episodes marked as played. It keeps only the last time each was, so a rewatch
+/// counts if we saw the earlier one before it was overwritten.
+namespace aeyes.sources.jellyfin
+
+/// A user's name on that server.
+pub fn is_handle(handle: str) -> bool { handle.len() > 0 && handle.len() <= 128 && handle.trim() == handle }
+
+pub fn fetch(who: aeyes.sources.Follow) -> Vec<aeyes.diary.Sighting>
+    needs { http.Client, aeyes.trusted.Trusted } fails { aeyes.sources.CannotPull }
+{
+    let user = user_id(who)?
+    let seen: Vec<aeyes.diary.Sighting> = []
+    for item in all(who, user, "Movie")? {
+        if !is_played(item) { continue }
+        let id = aeyes.sources.media.text(item, "Id") ?? continue
+        let at = played_at(item)
+        seen.push(aeyes.sources.media.film("jellyfin", id, title(item), at, play_key(id, at)))
+    }
+
+    let shows = aeyes.sources.media.Shows.new()
+    for item in all(who, user, "Series")? {
+        if aeyes.sources.media.text(item, "Id") is .Some(id) { shows.add(id, title(item)) }
+    }
+    let plays: Vec<aeyes.sources.media.Play> = []
+    let names = std.Map.new<str, str>()
+    for item in all(who, user, "Episode")? {
+        if is_missing(item) { continue }
+        let season = aeyes.sources.media.number(item, "ParentIndexNumber", 1, 100_000) ?? continue
+        let episode = aeyes.sources.media.number(item, "IndexNumber", 0, 100_000) ?? continue
+        let name = aeyes.sources.media.text(item, "SeriesName") ?? ""
+        let show = aeyes.sources.media.text(item, "SeriesId") ?? shows.find(name)
+        shows.add_episode(show, season, episode)
+        if !is_played(item) { continue }
+        let id = aeyes.sources.media.text(item, "Id") ?? continue
+        let at = played_at(item)
+        names.insert(show.clone(), name)
+        plays.push(aeyes.sources.media.Play { show, season, episode, at, key: play_key(id, at) })
+    }
+    for one in shows.sightings("jellyfin", plays, names) { seen.push(one.clone()) }
+    seen
+}
+
+/// One play a day at most: Jellyfin moves the time a little whenever it saves the item.
+priv fn play_key(id: str, at: Option<i64>) -> str {
+    match at { .Some(unix) => "$id@${unix / 86_400}", .None => id.clone() }
+}
+
+priv fn title(item: std.json.Value) -> aeyes.sources.media.Title {
+    let ids = aeyes.web.field(item, "ProviderIds") ?? std.json.object().finish()
+    aeyes.sources.media.Title {
+        name: aeyes.sources.media.text(item, "Name") ?? "",
+        year: aeyes.sources.media.number(item, "ProductionYear", 1, 9999),
+        tmdb: aeyes.sources.media.tmdb(aeyes.sources.media.text(ids, "Tmdb")),
+    }
+}
+
+/// Jellyfin lists episodes it knows of but does not hold.
+priv fn is_missing(item: std.json.Value) -> bool {
+    is_true(item, "IsMissing") || aeyes.sources.media.text(item, "LocationType") == .Some("Virtual")
+}
+
+/// Leaving a replay partway keeps `Played` but moves the date to that evening, when nothing was
+/// finished. The position it was left at gives it away.
+priv fn is_played(item: std.json.Value) -> bool {
+    match aeyes.web.field(item, "UserData") {
+        .Some(data) => is_true(data, "Played") && (aeyes.sources.media.text(data, "PlaybackPositionTicks") ?? "0") == "0",
+        .None => false,
+    }
+}
+
+priv fn is_true(o: std.json.Value, key: str) -> bool {
+    match aeyes.web.field(o, key) { .Some(v) => v.as_bool() == .Some(true), .None => false }
+}
+
+/// None for what was marked as played by hand, or imported.
+priv fn played_at(item: std.json.Value) -> Option<i64> {
+    let raw = aeyes.sources.media.text(aeyes.web.field(item, "UserData")?, "LastPlayedDate")?
+    let parsed: Option<std.time.Timestamp> = try std.time.parse_rfc3339(raw)
+    let unix = parsed?.ns / 1_000_000_000
+    if unix < 1 || unix > aeyes.sources.media.TIME_MAX { .None } else { .Some(unix) }
+}
+
+priv fn user_id(who: aeyes.sources.Follow) -> str needs { http.Client, aeyes.trusted.Trusted } fails { aeyes.sources.CannotPull } {
+    let users = aeyes.sources.get_json("${who.url}/Users", headers(who))?
+    let wanted = std.text.lower(who.handle)
+    for i in 0..users.len() {
+        let user = users.at_view(i) ?? continue
+        let user = user.to_owned()
+        if std.text.lower(aeyes.sources.media.text(user, "Name") ?? "") != wanted { continue }
+        let id = aeyes.sources.media.text(user, "Id") ?? continue
+        if aeyes.sources.is_token(id) { return id }
+    }
+    fail aeyes.sources.CannotPull { why: "it has no user of that name" }
+}
+
+priv fn all(who: aeyes.sources.Follow, user: str, kind: str) -> Vec<std.json.Value>
+    needs { http.Client, aeyes.trusted.Trusted } fails { aeyes.sources.CannotPull }
+{
+    let out: Vec<std.json.Value> = []
+    let size = aeyes.sources.media.PAGE
+    for _ in 0..aeyes.sources.media.PAGES_MAX {
+        let url = "${who.url}/Users/$user/Items?IncludeItemTypes=$kind&Recursive=true&Fields=ProviderIds,ProductionYear&StartIndex=${out.len()}&Limit=$size"
+        let answer = aeyes.sources.get_json(url, headers(who))?
+        let total = aeyes.sources.media.number(answer, "TotalRecordCount", 0, aeyes.sources.media.TIME_MAX) ?? fail aeyes.sources.CannotPull { why: "its answer is not Jellyfin's" }
+        let items = aeyes.sources.media.list(answer, "Items")
+        for item in items { out.push(slim(item)) }
+        if items.len() == 0 || out.len().to_i64() >= total { return out }
+    }
+    fail aeyes.sources.CannotPull { why: "it has more than can be read" }
+}
+
+/// The few members we read, since a library has tens of thousands of items.
+priv fn slim(item: std.json.Value) -> std.json.Value {
+    let o = std.json.object()
+    for key in ["Id", "Name", "ProductionYear", "ProviderIds", "UserData", "SeriesId", "SeriesName", "ParentIndexNumber", "IndexNumber", "IsMissing", "LocationType"] {
+        if aeyes.web.field(item, key) is .Some(v) { o.push(key, v) }
+    }
+    o.finish()
+}
+
+priv fn headers(who: aeyes.sources.Follow) -> [(str, str); 2] {
+    [("Accept", "application/json"), ("Authorization", "MediaBrowser Token=\"${who.token}\"")]
+}

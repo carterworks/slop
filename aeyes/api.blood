@@ -24,6 +24,7 @@ pub fn days(req: http.Request, account: i64) -> http.Response
         o.push("seconds", aeyes.web.number(line.seconds))
         o.push("fraction", maybe_fraction(line.fraction))
         o.push("finished", aeyes.web.number(line.finished))
+        o.push("parts_finished", aeyes.web.number(line.parts))
         works.push(o.finish())
         if i + 1 == lines.len() || lines[i + 1].day != line.day {
             let d = std.json.object()
@@ -62,16 +63,20 @@ priv fn work_value(line: aeyes.diary.WorkLine) -> std.json.Value {
     let passes: Vec<std.json.Value> = []
     for p in line.passes {
         let o = std.json.object()
+        o.push("state", aeyes.web.text(match p.state { .Open => "open", .Finished => "finished", .Stopped => "stopped" }))
         o.push("started", maybe_date(p.started))
         o.push("finished", maybe_date(p.finished))
         o.push("stopped", maybe_date(p.stopped))
-        o.push("last_date", aeyes.web.text(date(p.last)))
+        o.push("last_date", maybe_date(p.last))
         o.push("seconds", aeyes.web.number(p.seconds))
         o.push("fraction", maybe_fraction(p.fraction))
         passes.push(o.finish())
     }
     let o = std.json.object()
     describe(mut o, line.work)
+    let sources: Vec<std.json.Value> = []
+    for source in line.sources { sources.push(aeyes.web.text(source)) }
+    o.push("sources", aeyes.web.list(sources))
     o.push("seconds", aeyes.web.number(line.seconds))
     o.push("undated_seconds", aeyes.web.number(line.undated_seconds))
     o.push("last_date", maybe_date(line.last_day))
@@ -81,36 +86,37 @@ priv fn work_value(line: aeyes.diary.WorkLine) -> std.json.Value {
 }
 
 priv fn describe(mut o: std.json.ObjectBuilder, work: aeyes.diary.Work) {
-    o.push("source", aeyes.web.text(work.source))
-    o.push("id", aeyes.web.text(work.id))
+    o.push("id", aeyes.web.text(work.identity))
     o.push("medium", aeyes.web.text(aeyes.diary.medium_name(work.medium)))
     o.push("title", aeyes.web.text(work.title))
     o.push("creator", aeyes.web.text(work.creator))
     o.push("year", aeyes.web.maybe_number(work.year))
+    if work.season is .Some(season) { o.push("season", aeyes.web.number(season)) }
+    if work.parts > 0 { o.push("parts", aeyes.web.number(work.parts)) }
 }
 
-/// `PUT /diary/marks?source=steam&id=620&mark=finished&date=2026-08-20`. Answers with the work as
+/// `PUT /diary/marks?id=steam:620&mark=finished&date=2026-08-20`. Answers with the work as
 /// it now stands.
 pub fn mark(req: http.Request, account: i64) -> http.Response needs { sql.Db } fails { aeyes.web.Refusal, sql.Error } {
     let m = marking(req)?
-    try { aeyes.diary.mark(account, m.source, m.id, m.mark, m.day)? } catch {
+    try { aeyes.diary.mark(account, m.id, m.mark, m.day)? } catch {
         aeyes.diary.NoSuchWork {} => fail aeyes.web.NO_SUCH_WORK,
         _ => ?,
     }
     marked(account, m)?
 }
 
-/// `DELETE /diary/marks?source=steam&id=620&mark=finished&date=2026-08-20`
+/// `DELETE /diary/marks?id=steam:620&mark=finished&date=2026-08-20`
 pub fn unmark(req: http.Request, account: i64) -> http.Response needs { sql.Db } fails { aeyes.web.Refusal, sql.Error } {
     let m = marking(req)?
-    try { aeyes.diary.unmark(account, m.source, m.id, m.mark, m.day)? } catch {
+    try { aeyes.diary.unmark(account, m.id, m.mark, m.day)? } catch {
         aeyes.diary.NoSuchWork {} => fail aeyes.web.NO_SUCH_WORK,
         _ => ?,
     }
     marked(account, m)?
 }
 
-priv struct Marking { source: str, id: str, mark: aeyes.diary.Mark, day: i64 }
+priv struct Marking { id: str, mark: aeyes.diary.Mark, day: i64 }
 
 priv fn marking(req: http.Request) -> Marking fails { aeyes.web.Refusal } {
     let mark: aeyes.diary.Mark = match aeyes.web.query(req, "mark") ?? "" {
@@ -120,7 +126,6 @@ priv fn marking(req: http.Request) -> Marking fails { aeyes.web.Refusal } {
         _ => fail aeyes.web.INVALID,
     }
     Marking {
-        source: aeyes.web.query(req, "source") ?? fail aeyes.web.INVALID,
         id: aeyes.web.query(req, "id") ?? fail aeyes.web.INVALID,
         mark,
         day: day_in(aeyes.web.query(req, "date") ?? "")?,
@@ -131,7 +136,7 @@ priv fn marked(account: i64, m: Marking) -> http.Response needs { sql.Db } fails
     let o = std.json.object()
     let found: std.json.Value = .Null
     for line in aeyes.diary.works(account)? {
-        if line.work.source == m.source && line.work.id == m.id { found = work_value(line) }
+        if line.work.identity == m.id { found = work_value(line) }
     }
     o.push("work", found)
     aeyes.web.answer(200, o.finish())
@@ -165,17 +170,24 @@ pub fn sources(account: i64, keys: aeyes.sources.Keys) -> http.Response needs { 
         let o = std.json.object()
         o.push("source", aeyes.web.text(name))
         o.push("available", .Bool { value: aeyes.sources.is_configured(source, keys) })
+        o.push("is_own_server", .Bool { value: aeyes.sources.is_own_server(source) })
         let handle: std.json.Value = .Null
+        let url: std.json.Value = .Null
+        let imported_on: std.json.Value = .Null
         let pulled_at: std.json.Value = .Null
         let last_error: std.json.Value = .Null
         for c in held {
             if c.source == name {
                 handle = aeyes.web.text(c.handle)
+                if c.url != "" { url = aeyes.web.text(c.url) }
+                imported_on = maybe_date(c.imported_on)
                 pulled_at = aeyes.web.maybe_number(c.pulled_at)
                 last_error = match c.last_error { .Some(why) => aeyes.web.text(why), .None => .Null }
             }
         }
         o.push("handle", handle)
+        o.push("url", url)
+        o.push("imported_on", imported_on)
         o.push("pulled_at", pulled_at)
         o.push("last_error", last_error)
         out.push(o.finish())
@@ -185,15 +197,26 @@ pub fn sources(account: i64, keys: aeyes.sources.Keys) -> http.Response needs { 
     aeyes.web.answer(200, o.finish())
 }
 
-/// `PUT /sources/{source}` with `{"handle":"…"}`
+/// `PUT /sources/{source}` with `{"handle":"…"}`, and for a source that people run themselves also
+/// `"url"`, `"token"` and perhaps `"imported_on"`. The token never comes back out.
 pub fn connect(req: http.Request, account: i64, keys: aeyes.sources.Keys) -> http.Response
-    needs { sql.Db, std.sys.Clock } fails { aeyes.web.Refusal, sql.Error }
+    needs { sql.Db, aeyes.trusted.Trusted, std.sys.Clock } fails { aeyes.web.Refusal, sql.Error }
 {
     let source = source_in(req)?
     if !aeyes.sources.is_configured(source, keys) { fail aeyes.web.SOURCE_NOT_CONFIGURED }
-    let handle = aeyes.web.text_in(aeyes.web.object_in(req.body_bytes())?, "handle", 128)? ?? ""
-    if !aeyes.sources.is_handle(source, handle) { fail aeyes.web.INVALID }
-    aeyes.sources.connect(account, source, handle)?
+    let body = aeyes.web.object_in(req.body_bytes())?
+    let who = aeyes.sources.Follow { handle: aeyes.web.text_in(body, "handle", 128)? ?? "" }
+    if !aeyes.sources.is_handle(source, who.handle) { fail aeyes.web.INVALID }
+    if aeyes.sources.is_own_server(source) {
+        let url = aeyes.web.text_in(body, "url", 512)? ?? ""
+        while url.ends_with("/") { url = url[0..url.len() - 1].clone() }
+        who.url = url
+        who.token = aeyes.web.text_in(body, "token", 256)? ?? ""
+        if aeyes.web.text_in(body, "imported_on", 10)? is .Some(date) { who.imported_on = .Some(day_in(date)?) }
+        if !aeyes.trusted.is_address(who.url) || !aeyes.sources.is_token(who.token) { fail aeyes.web.INVALID }
+        if !aeyes.sources.may_reach(who.url) { fail aeyes.web.UNREACHABLE }
+    }
+    aeyes.sources.connect(account, source, who)?
     sources(account, keys)?
 }
 
