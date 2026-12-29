@@ -1,3 +1,4 @@
 /data/
 /podmaker
 *.test
+/assets/artwork/blender/*.blend
