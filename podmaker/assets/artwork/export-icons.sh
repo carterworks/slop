@@ -16,6 +16,8 @@ resize app-icon 192 icon-192
 resize app-icon 512 icon-512
 resize app-icon-maskable 512 icon-maskable-512
 
+magick blender/app-icon.png -alpha off -strip -quality 92 "$web/artwork/default-cover.jpg"
+
 for size in 16 32 48; do
   rsvg-convert --width "$size" --height "$size" "$web/favicon.svg" --output "$work/$size.png"
 done

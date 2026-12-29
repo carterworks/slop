@@ -37,10 +37,10 @@ const (
 	maxArtworkSize  = 5 << 20
 
 	defaultArtworkPath = "artwork/default-cover.jpg"
-	defaultArtworkName = "podmaker-default-v1.jpg"
+	defaultArtworkName = "podmaker-default-v2.jpg"
 )
 
-var defaultArtworkModTime = time.Date(2026, 10, 31, 0, 0, 0, 0, time.UTC)
+var defaultArtworkModTime = time.Date(2026, 12, 29, 0, 0, 0, 0, time.UTC)
 
 // Go knows these types only from the system's MIME tables, which a container may not have.
 var iconTypes = map[string]string{

@@ -1,13 +1,13 @@
 # Default artwork
 
-Generated locally with MOSS-Image SFT through the `imgen` API.
+The default cover is the [app icon](#app-icon). The app embeds it as
+`internal/server/web/artwork/default-cover.jpg` and serves it, token-scoped, when a feed has no
+custom artwork. Podcast apps cache covers by address, so when the picture changes, raise the version
+in `defaultArtworkName` in `internal/server/server.go`.
 
-The app embeds `liquid-glass-midnight.jpg` as `internal/server/web/artwork/default-cover.jpg`
-and serves it, token-scoped, when a feed has no custom artwork and no episode cover yet.
+These are earlier covers, generated locally with MOSS-Image SFT through the `imgen` API:
 
-The other files are alternatives from the same batch:
-
-- `liquid-glass-midnight.jpg` — dark glass waveform (current default)
+- `liquid-glass-midnight.jpg` — dark glass waveform
 - `liquid-glass-cream.jpg` — warm cream glass waveform
 - `liquid-glass-sage.jpg` — sage glass sound rings
 - `liquid-glass-mic.jpg` — cream glass microphone
@@ -93,6 +93,6 @@ ba --session icon session.shutdown
 `app-icon-maskable.png` stands further back, so Android can crop it to any shape without touching
 the bars.
 
-`./export-icons.sh` turns both renders into the sizes the site serves, and makes `favicon.ico` from
+`./export-icons.sh` turns both renders into the sizes the site serves and the default cover, and makes `favicon.ico` from
 `internal/server/web/favicon.svg`. That SVG is a flat drawing of the same icon with its bars on whole
 pixels, as the render blurs at 16 px.

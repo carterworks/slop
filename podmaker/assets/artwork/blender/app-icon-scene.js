@@ -128,7 +128,7 @@ export function buildIcon({ plate = false, view = plate ? VIEW.video : VIEW.icon
   S.cycles.samples = samples;
   S.cycles.use_denoising = true;
   S.cycles.max_bounces = S.cycles.transmission_bounces = 16;
-  S.render.resolution_x = S.render.resolution_y = 1024;
+  S.render.resolution_x = S.render.resolution_y = 1400;
   S.view_settings.view_transform = 'Standard';
 
   return { rms, peak, heights, barHeight, barX, dotX, bar, barObjects, dotObject, plateObject, ember };
