@@ -1,5 +1,7 @@
 // Builds the "midnight" cover in an empty scene. Positions are written in pixels of
 // the 1400 px cover, so they can be read straight off the artwork.
+import { openRecording } from './recording.js';
+
 export function buildScene({ TINT = 0.62, BEVEL = 0.11, STUDIO_SCALE = 1.6, samples = 256, engine = 'CYCLES' } = {}) {
   const S = C.scene;
 
@@ -422,45 +424,7 @@ export function buildScene({ TINT = 0.62, BEVEL = 0.11, STUDIO_SCALE = 1.6, samp
   // Neil Armstrong, 20 July 1969: "giant leap for mankind". Times are in seconds.
   const CLIP = { file: 'apollo-11-one-small-step.wav', from: 21.6, to: 23.9 };
 
-  function readWav(path) {
-    const bytes = fs.read_bytes(path);
-    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-    const chunks = {};
-    for (let p = 12; p + 8 <= view.byteLength; ) {
-      const size = view.getUint32(p + 4, true);
-      chunks[String.fromCharCode(...bytes.subarray(p, p + 4))] = { start: p + 8, size };
-      p += 8 + size + (size % 2);
-    }
-    const format = chunks['fmt '].start;
-    const [codec, channels, bits] = [0, 2, 14].map((offset) => view.getUint16(format + offset, true));
-    if (codec !== 1 || channels !== 1 || ![8, 16].includes(bits)) throw new Error('Expected a mono 8 or 16-bit PCM WAV');
-    const { start, size } = chunks.data;
-    const read = bits === 8 ? (i) => (view.getUint8(start + i) - 128) / 128 : (i) => view.getInt16(start + 2 * i, true) / 32768;
-    return { rate: view.getUint32(format + 4, true), samples: Float32Array.from({ length: size / (bits / 8) }, (_, i) => read(i)) };
-  }
-
-  // Second-order Butterworth. The recording carries mains hum that would lift every quiet bar.
-  function highpass(samples, rate, cutoff) {
-    const w = (2 * Math.PI * cutoff) / rate;
-    const alpha = Math.sin(w) / Math.SQRT2;
-    const [b, a1, a2] = [(1 + Math.cos(w)) / 2, -2 * Math.cos(w), 1 - alpha].map((c) => c / (1 + alpha));
-    let [x1, x2, y1, y2] = [0, 0, 0, 0];
-    return samples.map((x) => {
-      const y = b * (x - 2 * x1 + x2) - a1 * y1 - a2 * y2;
-      [x2, x1, y2, y1] = [x1, x, y1, y];
-      return y;
-    });
-  }
-
-  const RECORDING = (() => {
-    const { rate, samples } = readWav(CLIP.file);
-    return { rate, samples: highpass(highpass(samples, rate, 300), rate, 300) };
-  })();
-  // Loudness (RMS) between two times in the recording.
-  function rms(from, to) {
-    const slice = RECORDING.samples.slice(Math.round(from * RECORDING.rate), Math.round(to * RECORDING.rate));
-    return Math.sqrt(slice.reduce((sum, x) => sum + x * x, 0) / slice.length);
-  }
+  const rms = openRecording(CLIP.file);
 
   const WAVE = { left: 397, y: 660, count: 19, width: 17, gap: 9, tallest: 272 };
   const PITCH = WAVE.width + WAVE.gap;

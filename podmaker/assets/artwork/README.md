@@ -26,6 +26,7 @@ height is the measured loudness of one slice of the clip, after filtering out ma
 other audio, add a mono PCM WAV and change `CLIP` in `scene.js`. `WAVE` sets the bar layout.
 
 - `scene.js` — the source: builds the whole scene from nothing
+- `recording.js` — reads the WAV and measures its loudness
 - `liquid-glass-midnight.js` — runs `scene.js` for the still cover
 - `liquid-glass-midnight-animation.js` — sets the pieces in motion and renders the animation frames
 - `render-animation.sh` — renders the animation and adds the sound
@@ -53,15 +54,41 @@ light through the rim the same way.
 
 ### Animation
 
-`./render-animation.sh` writes `liquid-glass-midnight.mp4`. The tile drops in, the bars slot into it
-and the red orb slams home just as Armstrong starts to speak. The knock runs through the glass, and
-from then on the waveform follows the recording live and the orb beats with his voice. As "one giant leap for mankind" ends, the bars
-are the cover's own, so the animation comes to rest on the logo. The aurora drifts throughout and reaches the cover's sky
-on the last frame.
+`./render-animation.sh liquid-glass-midnight` writes `liquid-glass-midnight.mp4`. The tile drops in, the
+bars slot into it and the red orb slams home just as Armstrong starts to speak. The knock runs
+through the glass, and from then on the waveform follows the recording live and the orb beats with
+his voice. As "one giant leap for mankind" ends, the bars are the cover's own, so the animation
+comes to rest on the logo. The aurora drifts throughout and reaches the cover's sky on the last
+frame.
 
 Every landing is a damped spring; `struck` and `released` in the animation script are the two
 building blocks. Before he speaks the bars move to the radio static, turned up.
 
-It takes about 30 minutes on an RX 9070 XT. A small draft, `./render-animation.sh 400 24`, still
-takes several minutes, mostly scene setup per frame. The pause between the two phrases is shortened.
+It takes about 30 minutes on an RX 9070 XT. A small draft,
+`./render-animation.sh liquid-glass-midnight 400 24`, still takes several minutes, mostly scene
+setup per frame. The pause between the two phrases is shortened.
 If you change `TAPE_START`, `RESUME` or `CUT`, change the cuts in `render-animation.sh` to match.
+
+## App icon
+
+`blender/app-icon.png` is the app icon: five black acrylic bars and an orange dot on warm paper, in
+the site's colours. It is square and full-bleed, as phones round the corners themselves. The bars
+are the same "giant leap for mankind", in five slices, with their differences drawn out.
+
+- `app-icon-scene.js` — the source. `plate: true` adds the glass plate and steps the camera back,
+  which is the last frame of the video
+- `app-icon.js` — runs it for the still
+- `app-icon-animation.js` — the video: `./render-animation.sh app-icon` writes `app-icon.mp4`
+
+```sh
+ba --session icon session.reset
+ba --session icon script app-icon.js --root "$PWD"
+ba --session icon render.frame --path "$PWD/app-icon.png" --device GPU
+ba --session icon session.reset
+ba --session icon script app-icon.js --root "$PWD" --params '{"view":2.4}'
+ba --session icon render.frame --path "$PWD/app-icon-maskable.png" --device GPU
+ba --session icon session.shutdown
+```
+
+`app-icon-maskable.png` stands further back, so Android can crop it to any shape without touching
+the bars.
