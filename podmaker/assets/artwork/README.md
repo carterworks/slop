@@ -31,7 +31,8 @@ other audio, add a mono PCM WAV and change `CLIP` in the script. `WAVE` sets the
   the steps below rebuild it
 - `liquid-glass-midnight.png` — the Cycles render
 
-Edit the script, then rebuild the scene and render from `assets/artwork/blender`:
+`nix develop .#artwork` provides `ba`, plus ROCm on machines with an AMD GPU. Edit the script, then
+rebuild the scene and render from `assets/artwork/blender`:
 
 ```sh
 rm -f liquid-glass-midnight.blend

@@ -21,6 +21,7 @@
             ffmpeg
           ];
         };
+        artwork = pkgs.callPackage ./assets/artwork/shell.nix { nixpkgsRev = nixpkgs.rev; };
       });
     };
 }
