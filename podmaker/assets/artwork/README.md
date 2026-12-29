@@ -92,3 +92,7 @@ ba --session icon session.shutdown
 
 `app-icon-maskable.png` stands further back, so Android can crop it to any shape without touching
 the bars.
+
+`./export-icons.sh` turns both renders into the sizes the site serves, and makes `favicon.ico` from
+`internal/server/web/favicon.svg`. That SVG is a flat drawing of the same icon with its bars on whole
+pixels, as the render blurs at 16 px.

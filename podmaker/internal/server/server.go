@@ -42,6 +42,12 @@ const (
 
 var defaultArtworkModTime = time.Date(2026, 10, 31, 0, 0, 0, 0, time.UTC)
 
+// Go knows these types only from the system's MIME tables, which a container may not have.
+var iconTypes = map[string]string{
+	".ico":         "image/x-icon",
+	".webmanifest": "application/manifest+json",
+}
+
 type Config struct {
 	Author        string
 	Email         string
@@ -188,7 +194,10 @@ func (s *Server) handleAsset(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	contentType := mime.TypeByExtension(filepath.Ext(name))
+	contentType := iconTypes[filepath.Ext(name)]
+	if contentType == "" {
+		contentType = mime.TypeByExtension(filepath.Ext(name))
+	}
 	if contentType == "" {
 		contentType = "application/octet-stream"
 	}

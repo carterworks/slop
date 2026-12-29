@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
@@ -803,6 +804,49 @@ func TestIndexAndHealth(t *testing.T) {
 	}
 	if rr := serve(t, s, "GET", "/healthz", nil); rr.Code != http.StatusOK {
 		t.Fatalf("health status = %d", rr.Code)
+	}
+}
+
+func TestIcons(t *testing.T) {
+	s, _, _ := newTestServer(t)
+	manifest := serve(t, s, "GET", "/assets/site.webmanifest", nil)
+	var app struct {
+		Icons []struct{ Src, Sizes, Type string }
+	}
+	if err := json.Unmarshal(manifest.Body.Bytes(), &app); err != nil {
+		t.Fatal(err)
+	}
+	if len(app.Icons) == 0 {
+		t.Fatal("manifest has no icons")
+	}
+	for _, icon := range app.Icons {
+		rr := serve(t, s, "GET", icon.Src, nil)
+		if rr.Code != http.StatusOK || rr.Header().Get("Content-Type") != icon.Type {
+			t.Fatalf("%s: status = %d, type = %q", icon.Src, rr.Code, rr.Header().Get("Content-Type"))
+		}
+		size, err := png.DecodeConfig(rr.Body)
+		if err != nil {
+			t.Fatalf("%s: %v", icon.Src, err)
+		}
+		if got := fmt.Sprintf("%dx%d", size.Width, size.Height); got != icon.Sizes {
+			t.Fatalf("%s is %s, manifest says %s", icon.Src, got, icon.Sizes)
+		}
+	}
+
+	index := serve(t, s, "GET", "/", nil).Body.String()
+	for path, contentType := range map[string]string{
+		"/assets/site.webmanifest":     "application/manifest+json",
+		"/assets/favicon.ico":          "image/x-icon",
+		"/assets/favicon.svg":          "image/svg+xml",
+		"/assets/apple-touch-icon.png": "image/png",
+	} {
+		if !strings.Contains(index, `href="`+path+`"`) {
+			t.Errorf("index does not link %s", path)
+		}
+		rr := serve(t, s, "GET", path, nil)
+		if rr.Code != http.StatusOK || rr.Header().Get("Content-Type") != contentType {
+			t.Errorf("%s: status = %d, type = %q", path, rr.Code, rr.Header().Get("Content-Type"))
+		}
 	}
 }
 

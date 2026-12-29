@@ -4,6 +4,8 @@
   mkShell,
   callPackage,
   ffmpeg,
+  imagemagick,
+  librsvg,
   nixpkgsRev,
 }:
 
@@ -12,7 +14,12 @@ let
 in
 mkShell {
   # Baku has no build for ARM Linux.
-  packages = [ ffmpeg ] ++ lib.optional (lib.meta.availableOn stdenv.hostPlatform baku) baku;
+  packages = [
+    ffmpeg
+    imagemagick
+    librsvg
+  ]
+  ++ lib.optional (lib.meta.availableOn stdenv.hostPlatform baku) baku;
 
   # Rendering on an AMD GPU needs about 700 MB of ROCm. A flake cannot see the hardware
   # when it is evaluated, so this looks when the shell opens and only then downloads it.
