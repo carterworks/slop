@@ -17,22 +17,26 @@ All are 1400 × 1400 JPEGs, sized for podcast artwork.
 ## Blender version
 
 `blender/` holds a rebuild of the midnight cover as a 3D scene, for Blender 5.3 and Baku (`ba`).
-It is a close match, not a pixel copy, and the app does not use it yet. The rim is real refracting
-glass, tinted with colour stops sampled from the original cover; the panel's light is sampled too.
+The tile is a close match, not a pixel copy; the aurora behind it is new. The app does not use it
+yet. The rim is real refracting glass, tinted with colour stops sampled from the original cover; the
+panel's light is sampled too.
 
-The waveform is a real recording: Neil Armstrong saying "That's one small step for man". Each bar's
+The waveform is a real recording: Neil Armstrong saying "giant leap for mankind". Each bar's
 height is the measured loudness of one slice of the clip, after filtering out mains hum. To use
-other audio, add a mono PCM WAV and change `CLIP` in the script. `WAVE` sets the bar layout.
+other audio, add a mono PCM WAV and change `CLIP` in `scene.js`. `WAVE` sets the bar layout.
 
-- `liquid-glass-midnight.js` — the source: builds the whole scene from nothing
+- `scene.js` — the source: builds the whole scene from nothing
+- `liquid-glass-midnight.js` — runs `scene.js` for the still cover
+- `liquid-glass-midnight-animation.js` — sets the pieces in motion and renders the animation frames
+- `render-animation.sh` — renders the animation and adds the sound
 - `apollo-11-one-small-step.wav` — the recording the waveform is measured from. NASA, public domain,
   via [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Neil_Armstrong_small_step.wav)
 - `liquid-glass-midnight.blend` — the scene that script produces, to open in Blender. Git ignores it;
   the steps below rebuild it
 - `liquid-glass-midnight.png` — the Cycles render
 
-`nix develop .#artwork` provides `ba`, plus ROCm on machines with an AMD GPU. Edit the script, then
-rebuild the scene and render from `assets/artwork/blender`:
+`nix develop .#artwork` provides `ba` and FFmpeg, plus ROCm on machines with an AMD GPU. Edit
+`scene.js`, then rebuild the scene and render from `assets/artwork/blender`:
 
 ```sh
 rm -f liquid-glass-midnight.blend
@@ -46,3 +50,18 @@ ba --session cover session.shutdown
 Use `--device CPU` without a supported GPU. For faster drafts pass `--params '{"samples":32}'` to
 the script. `"engine":"BLENDER_EEVEE"` also works, but looks different: it does not bend
 light through the rim the same way.
+
+### Animation
+
+`./render-animation.sh` writes `liquid-glass-midnight.mp4`. The tile drops in, the bars slot into it
+and the red orb slams home just as Armstrong starts to speak. The knock runs through the glass, and
+from then on the waveform follows the recording live and the orb beats with his voice. As "one giant leap for mankind" ends, the bars
+are the cover's own, so the animation comes to rest on the logo. The aurora drifts throughout and reaches the cover's sky
+on the last frame.
+
+Every landing is a damped spring; `struck` and `released` in the animation script are the two
+building blocks. Before he speaks the bars move to the radio static, turned up.
+
+It takes about 30 minutes on an RX 9070 XT. A small draft, `./render-animation.sh 400 24`, still
+takes several minutes, mostly scene setup per frame. The pause between the two phrases is shortened.
+If you change `TAPE_START`, `RESUME` or `CUT`, change the cuts in `render-animation.sh` to match.
