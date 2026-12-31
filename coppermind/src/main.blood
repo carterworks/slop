@@ -1,0 +1,124 @@
+/// Files kept on your own machine, for you and your agents.
+namespace coppermind
+
+@derive(cli.Command)
+@cli.Command(name: "coppermind")
+pub enum Command {
+    /// Add files and print a link for each.
+    Add {
+        @cli.Command(positional: true, help: "Files to add, or - for standard input", value_name: "FILE")
+        files: Vec<str>
+        @cli.Command(long: "name", short: "n", help: "Another name for the file")
+        name: Option<str>
+        @cli.Command(long: "description", short: "d", help: "What the file is, for searching later", default: "")
+        description: str
+        @cli.Command(long: "tag", short: "t", help: "A tag. Can be given more than once")
+        tags: Vec<str>
+        @cli.Command(long: "json", help: "Print everything about the file as JSON")
+        json: bool
+    }
+    /// List the newest files.
+    List {
+        @cli.Command(long: "limit", short: "l", help: "How many at most", default: "50")
+        limit: u64
+        @cli.Command(long: "json", help: "Print JSON")
+        json: bool
+    }
+    /// Find files by name, description or tag. All words must match, and #word is a whole tag.
+    Search {
+        @cli.Command(positional: true, help: "What to look for", value_name: "WORD")
+        words: Vec<str>
+        @cli.Command(long: "limit", short: "l", help: "How many at most", default: "50")
+        limit: u64
+        @cli.Command(long: "json", help: "Print JSON")
+        json: bool
+    }
+    /// Show what is known about a file, as JSON.
+    Info {
+        @cli.Command(positional: true, help: "A link or an id", value_name: "LINK")
+        link: str
+    }
+    /// Download a file and print where it went.
+    Get {
+        @cli.Command(positional: true, help: "A link or an id", value_name: "LINK")
+        link: str
+        @cli.Command(long: "output", short: "o", help: "Where to put it, or - for standard output", value_name: "PATH")
+        output: Option<str>
+    }
+    /// Remember a server. Reads the token from standard input.
+    Connect {
+        @cli.Command(positional: true, help: "The address of the server", value_name: "URL")
+        url: str
+    }
+    /// Run the server.
+    Serve {
+        @cli.Command(long: "dir", help: "The storage folder", value_name: "DIR", env: "COPPERMIND_DIR")
+        dir: Option<str>
+        @cli.Command(long: "listen", help: "The address to listen on", default: "127.0.0.1:4810", env: "COPPERMIND_LISTEN")
+        listen: str
+        @cli.Command(long: "url", help: "The address others use, for links", default: "", env: "COPPERMIND_PUBLIC_URL")
+        url: str
+    }
+    /// On the server: print a link that signs one browser in.
+    SignIn {
+        @cli.Command(long: "dir", help: "The storage folder", value_name: "DIR", env: "COPPERMIND_DIR")
+        dir: Option<str>
+        @cli.Command(long: "url", help: "The address to open it at", default: "http://127.0.0.1:4810", env: "COPPERMIND_PUBLIC_URL")
+        url: str
+    }
+    @cli.Command(hidden: true)
+    Render {
+        @cli.Command(positional: true)
+        args: Vec<str>
+    }
+}
+
+priv fn storage(dir: Option<str>) -> str needs { std.sys.Env, std.sys.Fs } fails { ClientError, std.sys.IoError } {
+    let wanted = dir ?? std.path.join(std.sys.Env.var("HOME") ?? fail oops("HOME isn't set."), "Coppermind")
+    std.sys.Fs.make_dir_all(wanted)?
+    std.sys.Fs.resolve(wanted)?
+}
+
+priv fn run(command: Command) needs { std.sys.Host, std.sys.Threads } fails { ClientError, CannotRender, std.sys.IoError, std.Malformed } {
+    match command {
+        .Add { files, name, description, tags, json } => {
+            if files.len() == 0 { fail oops("Which file? coppermind add FILE") }
+            add_files(files, name, description, tags, json)?
+        }
+        .List { limit, json } => list_files("", limit, json)?,
+        .Search { words, limit, json } => list_files(std.text.join(words, " "), limit, json)?,
+        .Info { link } => show_file(link)?,
+        .Get { link, output } => get_file(link, output)?,
+        .Connect { url } => {
+            std.sys.Stdio.eprintln("Paste the token, then press Enter and Ctrl-D.")
+            connect(url, std.sys.Stdio.read_all_bytes(4096)?.to_str()?)?
+        }
+        .Serve { dir, listen, url } => {
+            let config = Config { dir: storage(dir)?, url: trim_url(url), host: std.sys.Env.hostname() ?? "this machine" }
+            serve(listen, move config)?
+        }
+        .SignIn { dir, url } => {
+            let code = offer_sign_in(storage(dir)?)?
+            std.sys.Stdio.write_out("${trim_url(url)}/sign-in?code=$code\n")?
+            std.sys.Stdio.eprintln("Works once, for $SIGN_IN_MINUTES minutes.")
+        }
+        .Render { args } => {
+            if args.len() != 4 { fail CannotRender {} }
+            render_job(args[0], args[1], args[2], args[3])?
+        }
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Threads } {
+    provide { std.sys.Host } {
+        let command = cli.parse<Command>(std.os.args()) catch { u => return cli.report(u) }
+        let problem: str = try { run(command)?; return 0 } catch {
+            ClientError { message } => message,
+            CannotRender {} => "This file can't be rendered.",
+            std.sys.IoError { kind, path } => "$kind: $path",
+            std.Malformed { .. } => "That isn't valid text or a valid address.",
+        }
+        std.sys.Stdio.eprintln("coppermind: $problem")
+        1
+    }
+}

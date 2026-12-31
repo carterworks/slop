@@ -1,0 +1,201 @@
+/// Thumbnails and rendered Markdown. A file that is made to break a decoder can end the process that
+/// reads it, so all of it happens in a child: `coppermind render JOB IN OUT`.
+namespace coppermind
+
+@derive(Copy, Eq)
+pub enum Rendition {
+    Thumbnail
+    /// For images the browser can't show.
+    Display
+    /// Markdown as a page.
+    Page
+}
+
+const RENDER_TIMEOUT_NS: u64 = 30_000_000_000
+const MAX_MARKDOWN: u64 = 2 * 1024 * 1024
+const MAX_IMAGE: u64 = 200 * 1024 * 1024
+
+@derive(Copy)
+pub struct CannotRender {}
+
+pub fn Rendition.job(r: Rendition) -> str {
+    match r { .Thumbnail => "thumbnail", .Display => "display", .Page => "page" }
+}
+
+priv fn Rendition.file_name(r: Rendition, id: str) -> str {
+    match r { .Thumbnail => "$id.thumbnail.jpg", .Display => "$id.display.jpg", .Page => "$id.page.html" }
+}
+
+pub fn rendition_for(mime: str, thumbnail: bool) -> Option<Rendition> {
+    match kind_of(mime) {
+        .Image if mime == "image/svg+xml" => .None,
+        .Image if thumbnail || needs_rendition(mime) => .Some(if thumbnail { .Thumbnail } else { .Display }),
+        .Video | .Pdf if thumbnail => .Some(.Thumbnail),
+        .Markdown if !thumbnail => .Some(.Page),
+        _ => .None,
+    }
+}
+
+/// The path of the rendition, made on the first request. A failure is remembered as an empty file.
+pub fn render(dir: str, f: FileRecord, source: str, what: Rendition, slots: std.sync.Semaphore) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Random } fails { std.sys.IoError, CannotRender } {
+    let out = std.path.join(renditions_dir(dir), what.file_name(f.id))
+    if !is_fresh(out, source)? {
+        slots.with_permit(1) { =>
+            if !is_fresh(out, source)? {
+                // Its own name, because the program that writes it may choose the format by the ending.
+                let draft = std.path.join(incoming_dir(dir), "${random_text(10)?}-${what.file_name(f.id)}")
+                let cmd = std.sys.command(std.sys.Process.self_path()?)
+                cmd.args = ["render", what.job(), f.mime.clone(), source.clone(), draft.clone()]
+                cmd.stdout = .Null
+                cmd.stderr = .Null
+                cmd.timeout_ns = RENDER_TIMEOUT_NS
+                let result = std.sys.Process.run_status(cmd)?
+                if !(result.status is .Code { code: 0 }) || !std.sys.Fs.exists(draft)? {
+                    std.sys.Fs.write_atomic(draft, b"")?
+                }
+                std.sys.Fs.rename(draft, out)?
+            }
+        }
+    }
+    if std.sys.Fs.stat(out)?.len == 0 { fail CannotRender {} }
+    out
+}
+
+/// Whether `out` was made after the last change to `source`.
+priv fn is_fresh(out: str, source: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.exists(out)? && std.sys.Fs.stat(out)?.modified.ns >= std.sys.Fs.stat(source)?.modified.ns
+}
+
+/// The child's side.
+pub fn render_job(job: str, mime: str, source: str, out: str) needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, CannotRender } {
+    if job == "page" { return render_markdown(source, out)? }
+    let edge: u32 = if job == "display" { 2048 } else { 640 }
+    if mime == "application/pdf" { return run_tool("pdftoppm", ["-f", "1", "-l", "1", "-singlefile", "-jpeg", "-scale-to", "$edge", source.clone(), out.replace(".jpg", "")])? }
+    let done: bool = try { shrink_image(source, out, edge)?; true } catch {
+        image.Error.Malformed | image.Error.Unsupported | image.Error.PixelLimit { .. } => false,
+        std.sys.IoError { kind, path } => fail std.sys.IoError { kind, path },
+    }
+    if !done { extract_frame(source, out, edge)? }
+}
+
+priv fn run_tool(program: str, args: Vec<str>) needs { std.sys.Process } fails { std.sys.IoError, CannotRender } {
+    let cmd = std.sys.command(program)
+    cmd.args = args.clone()
+    cmd.stdout = .Null
+    cmd.stderr = .Null
+    cmd.timeout_ns = RENDER_TIMEOUT_NS - 2_000_000_000
+    if !(std.sys.Process.run_status(cmd)?.status is .Code { code: 0 }) { fail CannotRender {} }
+}
+
+/// Videos, and images that `pkg/image` can't read, such as HEIC.
+priv fn extract_frame(source: str, out: str, edge: u32) needs { std.sys.Process } fails { std.sys.IoError, CannotRender } {
+    // Playlists and the like can name other files and addresses, so only real containers are opened.
+    let formats = "mov,matroska,webm,avi,mpegts,mpeg,ogg,flv,asf,png_pipe,jpeg_pipe,webp_pipe,tiff_pipe,gif,bmp_pipe"
+    let scale = "thumbnail=30,scale='min($edge,iw)':'min($edge,ih)':force_original_aspect_ratio=decrease"
+    run_tool("ffmpeg", [
+        "-nostdin", "-v", "error", "-protocol_whitelist", "file", "-format_whitelist", formats,
+        "-i", "file:$source", "-frames:v", "1", "-vf", scale, "-q:v", "4", "-update", "1", "-y", "file:$out",
+    ])?
+}
+
+priv fn shrink_image(source: str, out: str, edge: u32) needs { std.sys.Fs } fails { std.sys.IoError, image.Error } {
+    let bytes = std.sys.Fs.read_regular_bounded(source, MAX_IMAGE)?
+    let caps = image.Caps { max_pixels: 120_000_000, ..image.Caps.default() }
+    let about = image.inspect(bytes.view_of(), caps)?
+    let is_jpeg = about.format is .Jpeg
+    let full = if is_jpeg {
+        // Eighths. Decoding a photo at a quarter of its size is most of the work saved.
+        let scale: u32 = 8
+        while scale > 1 && std.num.max(about.w, about.h) * (scale / 2) / 8 >= edge { scale /= 2 }
+        image.jpeg_decode_with(bytes.view_of(), caps, image.JpegOptions { scale })?
+    } else {
+        image.decode(bytes.view_of(), caps)?
+    }
+    let long = std.num.max(full.w, full.h)
+    let small = if long > edge {
+        image.resample(full, std.num.max(full.w * edge / long, 1), std.num.max(full.h * edge / long, 1), .Lanczos)?
+    } else { move full }
+    let turned = turn(move small, if is_jpeg { exif_orientation(bytes.view_of()) } else { 1 })
+    std.sys.Fs.write_atomic(out, image.jpeg_encode_420(image.flatten_rgba(turned, 0xffffff)?, 82)?)?
+}
+
+/// How a camera was held, `1` to `8`, from a JPEG's Exif block. `1` is upright.
+pub fn exif_orientation(jpeg: [u8]) -> u64 {
+    let at: u64 = 2
+    while at + 4 <= jpeg.len() && jpeg[at] == 0xffu8 {
+        let len = number(jpeg, at + 2, 2, false) ?? return 1
+        if jpeg[at + 1] == 0xe1u8 && at + 2 + len <= jpeg.len() && len > 16 && std.bytes.eq(jpeg[at + 4..at + 8], "Exif") {
+            return orientation_in_tiff(jpeg[at + 10..at + 2 + len])
+        }
+        // The picture itself starts here.
+        if jpeg[at + 1] == 0xdau8 || len < 2 { return 1 }
+        at += 2 + len
+    }
+    1
+}
+
+priv fn orientation_in_tiff(tiff: [u8]) -> u64 {
+    if tiff.len() < 8 { return 1 }
+    let little = tiff[0] == 'I'
+    let dir = number(tiff, 4, 4, little) ?? return 1
+    let count = number(tiff, dir, 2, little) ?? return 1
+    for i in 0..count {
+        let entry = dir + 2 + i * 12
+        if (number(tiff, entry, 2, little) ?? return 1) == 0x0112 {
+            let v = number(tiff, entry + 8, 2, little) ?? return 1
+            return if v >= 1 && v <= 8 { v } else { 1 }
+        }
+    }
+    1
+}
+
+priv fn number(b: [u8], at: u64, len: u64, little: bool) -> Option<u64> {
+    if at + len > b.len() { return .None }
+    let n: u64 = 0
+    for i in 0..len {
+        n = n * 256 + b[if little { at + len - 1 - i } else { at + i }].to_u64()
+    }
+    .Some(n)
+}
+
+priv fn turn(move src: image.Image, orientation: u64) -> image.Image {
+    if orientation == 1 { return src }
+    let w = src.w.to_u64()
+    let h = src.h.to_u64()
+    let (tw, th) = if orientation >= 5 { (h, w) } else { (w, h) }
+    let px: Vec<u8> = Vec.with_capacity(w * h * 4)
+    for y in 0..th {
+        for x in 0..tw {
+            let (sx, sy) = match orientation {
+                2 => (w - 1 - x, y),
+                3 => (w - 1 - x, h - 1 - y),
+                4 => (x, h - 1 - y),
+                5 => (y, x),
+                6 => (y, h - 1 - x),
+                7 => (w - 1 - y, h - 1 - x),
+                _ => (w - 1 - y, x),
+            }
+            let at = (sy * w + sx) * 4
+            for c in 0..4 { px.push(src.pixels[at + c]) }
+        }
+    }
+    image.Image { w: tw.to_u32(), h: th.to_u32(), pixels: move px }
+}
+
+/// `md` escapes raw HTML and refuses `javascript:` links. The page is also sent with a policy that
+/// allows no scripts, so neither is trusted alone.
+priv fn render_markdown(source: str, out: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let bytes = std.sys.Fs.read_regular_bounded(source, MAX_MARKDOWN)?
+    let text = std.text.from_utf8_lossy(bytes.view_of())
+    let page = """
+        <!doctype html><html lang="en"><meta charset="utf-8"><base target="_blank"><style>
+        :root{color-scheme:light dark}
+        body{font:16px/1.6 system-ui,sans-serif;max-width:68ch;margin:0 auto;padding:2rem 1.5rem;color:light-dark(#17302c,#dfe9e4);background:light-dark(#fbfdfb,#10211e);overflow-wrap:break-word}
+        h1,h2,h3{line-height:1.2;text-wrap:balance}a{color:light-dark(#97431b,#eb9a6c)}
+        pre,code{font-family:ui-monospace,monospace;font-size:.9em}pre{overflow:auto;padding:1rem;border:1px solid light-dark(#c5d6cd,#2b4741)}
+        table{border-collapse:collapse;display:block;overflow:auto}td,th{border:1px solid light-dark(#c5d6cd,#2b4741);padding:.35rem .7rem;text-align:left}
+        blockquote{margin-inline:0;padding-inline-start:1rem;border-inline-start:3px solid light-dark(#c5d6cd,#2b4741)}img{max-width:100%}
+        </style>
+        """
+    std.sys.Fs.write_atomic(out, "$page${md.to_html_with(text, md.Options.gfm())}</html>")?
+}

@@ -1,0 +1,190 @@
+/// The commands that talk to a server. They run `curl` for it: Blood's own TLS is unaudited, and
+/// `curl` streams files of any size.
+namespace coppermind
+
+@derive(std.Json)
+struct Connection { url: str, token: str }
+
+pub struct ClientError { message: str }
+
+priv fn oops(message: str) -> ClientError { ClientError { message: message.clone() } }
+
+priv fn connection_path() -> str needs { std.sys.Env } fails { ClientError } {
+    let base = std.sys.Env.var("XDG_CONFIG_HOME") ?? std.path.join(std.sys.Env.var("HOME") ?? fail oops("HOME isn't set."), ".config")
+    std.path.join(std.path.join(base, "coppermind"), "connection.json")
+}
+
+priv fn connection() -> Connection needs { std.sys.Env, std.sys.Fs } fails { ClientError } {
+    let saved: Option<Connection> = try { .Some(std.json.decode<Connection>(std.sys.Fs.read_text(connection_path()?)?)?) } catch {
+        ClientError { message } => fail ClientError { message },
+        std.sys.IoError { .. } | std.Malformed { .. } | std.json.Bad { .. } => .None,
+    }
+    let url = std.sys.Env.var("COPPERMIND_URL")
+    let token = std.sys.Env.var("COPPERMIND_TOKEN")
+    match (url, token, saved) {
+        (.Some(url), .Some(token), _) => Connection { url: trim_url(url), token },
+        (.None, .None, .Some(c)) => c,
+        // The saved token belongs to the saved address and isn't sent to another one.
+        (.None, .Some(token), .Some(c)) => Connection { url: c.url.clone(), token },
+        _ => fail oops("Not connected. Make a token under Tokens in Coppermind, then run: coppermind connect URL"),
+    }
+}
+
+priv fn trim_url(url: str) -> str { if url.ends_with("/") { url[0..url.len() - 1].clone() } else { url.clone() } }
+
+/// Runs curl and returns the body of a successful answer. The token goes through the environment,
+/// where other users can't read it as they could an argument.
+priv fn curl(at: Connection, path: str, more: Vec<str>) -> str needs { std.sys.Env, std.sys.Process } fails { ClientError } {
+    if !(at.url.starts_with("https://") || at.url.starts_with("http://")) { fail oops("The address must start with https:// or http://") }
+    let cmd = std.sys.command("curl")
+    cmd.args = [
+        "--disable", "--silent", "--show-error", "--globoff", "--proto", "=http,https",
+        "--variable", "%COPPERMIND_TOKEN", "--expand-header", "Authorization: Bearer {{COPPERMIND_TOKEN}}",
+        "--header", "X-Coppermind-Machine: ${std.sys.Env.hostname() ?? ""}",
+        "--write-out", "%{stderr}%{http_code}",
+    ]
+    for m in more { cmd.args.push(m.clone()) }
+    cmd.args.push("--url")
+    cmd.args.push("${at.url}$path")
+    let env: Vec<str> = ["COPPERMIND_TOKEN=${at.token}"]
+    for name in ["PATH", "HOME", "SSL_CERT_FILE", "NIX_SSL_CERT_FILE", "CURL_CA_BUNDLE", "https_proxy", "http_proxy", "no_proxy"] {
+        if std.sys.Env.var(name) is .Some(v) { env.push("$name=$v") }
+    }
+    cmd.env = .Some(env)
+    let out = std.sys.Process.run_status(cmd) catch { std.sys.IoError { .. } => fail oops("curl isn't installed.") }
+    if !(out.status is .Code { code: 0 }) { fail oops("Can't reach ${at.url}: ${out.stderr.trim()}") }
+    let code = out.stderr[std.num.max(out.stderr.len(), 3) - 3..].clone()
+    if code.starts_with("2") { return out.stdout.clone() }
+    let problem = std.json.decode<Problem>(out.stdout) catch { std.json.Bad { .. } => fail oops("${at.url} answered $code.") }
+    fail oops(problem.error)
+}
+
+priv fn read_answer<T: std.Json>(text: str) -> T fails { ClientError } {
+    std.json.decode<T>(text) catch { std.json.Bad { .. } => fail oops("The server gave an answer this version doesn't understand.") }
+}
+
+/// Checks a token and keeps it, readable only by this user.
+pub fn connect(url: str, token: str) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { ClientError, std.sys.IoError } {
+    let at = Connection { url: trim_url(url), token: token.trim() }
+    let status = read_answer<Status>(curl(at, "/api/status", [])?)?
+    let path = connection_path()?
+    std.sys.Fs.make_dir_all(std.path.parent(path) ?? ".")?
+    // `write` creates files for this user only.
+    std.sys.Fs.write(path, std.bytes.of_str(std.json.encode(at)))?
+    std.sys.Stdio.write_out("Connected to ${status.host}, ${status.files} files.\n")?
+}
+
+fn parameter(name: str, value: str) -> str {
+    let s = "$name="
+    std.url.encode_component(mut s, value)
+    s
+}
+
+pub fn add_files(paths: Vec<str>, name: Option<str>, description: str, tags: Vec<str>, json: bool) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { ClientError, std.sys.IoError } {
+    if name.is_some() && paths.len() != 1 { fail oops("--name works with one file at a time.") }
+    let at = connection()?
+    for path in paths {
+        if path == "-" && name.is_none() { fail oops("Give what you pipe in a name: --name notes.txt") }
+        if path != "-" && !(std.sys.Fs.stat(path)?.kind is .File) { fail oops("$path isn't a file.") }
+        let query = parameter("name", name ?? path)
+        if description != "" { query.push("&${parameter("description", description)}") }
+        for t in tags { query.push("&${parameter("tag", t)}") }
+        let answer = if path == "-" {
+            // `run_status` gives a child no input, so what is piped in is kept in a file first.
+            let draft = std.r#test.TempDir.with_prefix("coppermind")?
+            defer std.r#test.TempDir.close_quiet(move draft)
+            let copy = draft.join("stdin")?
+            save_stdin(copy)?
+            curl(at, "/api/files?$query", ["--request", "POST", "--upload-file", copy])?
+        } else {
+            curl(at, "/api/files?$query", ["--request", "POST", "--upload-file", path.clone()])?
+        }
+        std.sys.Stdio.write_out(if json { "$answer\n" } else { "${read_answer<FileView>(answer)?.url}\n" })?
+    }
+}
+
+priv fn save_stdin(path: str) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let out = std.sys.Fs.open(path, .CreateNew)?
+    defer std.sys.Fs.close_quiet(move out)
+    let buf = std.bytes.Bytes.with_capacity(BODY_CHUNK)
+    while std.sys.Stdio.read_in(mut buf)? > 0 {
+        std.sys.Fs.write_all(out, buf.view_of())?
+        buf.clear()
+    }
+}
+
+pub fn list_files(query: str, limit: u64, json: bool) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { ClientError, std.sys.IoError } {
+    let answer = curl(connection()?, "/api/files?limit=$limit&${parameter("q", query)}", [])?
+    if json { return std.sys.Stdio.write_out("$answer\n")? }
+    let page = read_answer<Listing>(answer)?
+    for f in page.files {
+        let tags = std.text.join([" #$t" for t in f.tags], "")
+        std.sys.Stdio.write_out("${f.url}  ${f.added_at[0..10]}  ${size_text(f.size)}  ${f.name}$tags\n")?
+    }
+    if page.next.is_some() { std.sys.Stdio.eprintln("There are more. Use --limit or narrow the search.") }
+}
+
+pub fn size_text(n: u64) -> str {
+    if n < 1000 { return "$n B" }
+    let units = ["kB", "MB", "GB", "TB", "PB"]
+    let scale: u64 = 1000
+    for i in 0..units.len() {
+        let tenths = n * 10 / scale
+        if tenths < 10_000 { return if tenths < 100 { "${tenths / 10}.${tenths % 10} ${units[i]}" } else { "${tenths / 10} ${units[i]}" } }
+        scale *= 1000
+    }
+    "$n B"
+}
+
+/// The id in a link such as `https://…/f/abc`, or an id by itself.
+pub fn id_in(link: str) -> Option<str> {
+    let parts = link.split("#")[0].split("?")[0].split("/")
+    let id = parts[parts.len() - 1].clone()
+    if id == "" || (parts.len() > 1 && parts[parts.len() - 2] != "f") { return .None }
+    for b in std.bytes.of_str(id) {
+        if !((b >= 'a' && b <= 'z') || (b >= '0' && b <= '9')) { return .None }
+    }
+    .Some(id)
+}
+
+priv fn need_id(link: str) -> str fails { ClientError } { id_in(link) ?? fail oops("$link isn't a Coppermind link.") }
+
+pub fn show_file(link: str) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { ClientError, std.sys.IoError } {
+    // Only the id is taken from the link, so a link can't send the token to another server.
+    let answer = curl(connection()?, "/api/files/${need_id(link)?}", [])?
+    std.sys.Stdio.write_out("${std.json.format_pretty(answer) ?? answer}\n")?
+}
+
+priv fn is_folder(path: str) -> bool needs { std.sys.Fs } {
+    let st = std.sys.Fs.stat(path) catch { std.sys.IoError { .. } => return false }
+    st.kind is .Dir
+}
+
+pub fn get_file(link: str, output: Option<str>) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { ClientError, std.sys.IoError } {
+    let at = connection()?
+    let id = need_id(link)?
+    let f = read_answer<FileView>(curl(at, "/api/files/$id", [])?)?
+    let here = clean_name(f.name)
+    let wanted = output ?? here
+    let to = if is_folder(wanted) { std.path.join(wanted, here) } else { wanted }
+    if to == "-" { return copy_out(at, id)? }
+    if output != .Some(to.clone()) && std.sys.Fs.exists(to)? { fail oops("$to is already here. Choose another place with --output.") }
+    let part = "$to.part"
+    let _ = curl(at, "/api/files/$id/content", ["--output", part.clone()])?
+    std.sys.Fs.rename(part, to)?
+    std.sys.Stdio.write_out("$to\n")?
+}
+
+priv fn copy_out(at: Connection, id: str) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { ClientError, std.sys.IoError } {
+    let draft = std.r#test.TempDir.with_prefix("coppermind")?
+    defer std.r#test.TempDir.close_quiet(move draft)
+    let copy = draft.join("content")?
+    let _ = curl(at, "/api/files/$id/content", ["--output", copy.clone()])?
+    let fd = std.sys.Fs.open(copy, .Read)?
+    defer std.sys.Fs.close_quiet(move fd)
+    let buf = std.bytes.Bytes.with_capacity(BODY_CHUNK)
+    while std.sys.Fs.read_some(fd, mut buf)? > 0 {
+        std.sys.Stdio.write_out(buf.view_of())?
+        buf.clear()
+    }
+}

@@ -1,0 +1,90 @@
+/// What a file is, and how it may be shown. Uploaded files come from anywhere, so nothing here lets
+/// one run as a page of this site.
+namespace coppermind
+
+@derive(Copy, Eq, Show)
+pub enum Kind {
+    Image
+    Video
+    Audio
+    Pdf
+    Markdown
+    Text
+    Other
+}
+
+pub fn Kind.name(k: Kind) -> str {
+    match k {
+        .Image => "image",
+        .Video => "video",
+        .Audio => "audio",
+        .Pdf => "pdf",
+        .Markdown => "markdown",
+        .Text => "text",
+        .Other => "other",
+    }
+}
+
+/// The media type from the name, or from the first bytes when the name says nothing.
+pub fn media_type(name: str, start: [u8]) -> str {
+    if std.mime.from_path(name) is .Some(m) { return m }
+    if looks_like_text(start) { "text/plain" } else { "application/octet-stream" }
+}
+
+priv fn looks_like_text(start: [u8]) -> bool {
+    if start.len() == 0 || std.bytes.find_byte(start, 0, start.len(), 0) < start.len() { return false }
+    // The sample can end in the middle of a character.
+    let end = start.len()
+    for _ in 0..4 {
+        if std.bytes.is_valid_utf8(start[0..end]) { return true }
+        if end == 0 { return false }
+        end -= 1
+    }
+    false
+}
+
+pub fn kind_of(mime: str) -> Kind {
+    if mime.starts_with("image/") { return .Image }
+    if mime.starts_with("video/") { return .Video }
+    if mime.starts_with("audio/") { return .Audio }
+    if mime == "application/pdf" { return .Pdf }
+    if mime == "text/markdown" { return .Markdown }
+    if mime.starts_with("text/") || mime.ends_with("+json") || mime.ends_with("+xml") { return .Text }
+    match mime {
+        "application/json" | "application/xml" | "application/x-ndjson" | "application/toml" | "application/yaml" | "application/x-sh" | "application/sql" => .Text,
+        _ => .Other,
+    }
+}
+
+/// Images that no common browser shows itself, so the file page gets a JPEG instead.
+pub fn needs_rendition(mime: str) -> bool {
+    match mime {
+        "image/heic" | "image/heif" | "image/tiff" | "image/x-portable-pixmap" | "image/x-tga" | "image/qoi" => true,
+        _ => false,
+    }
+}
+
+pub struct Delivery {
+    pub content_type: str
+    pub inline: bool
+    pub policy: str
+}
+
+const PLAIN_POLICY: str = "default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'self'"
+/// `sandbox` gives the document an origin of its own and no scripts.
+pub const SANDBOX_POLICY: str = "sandbox allow-popups allow-popups-to-escape-sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline'; frame-ancestors 'self'"
+
+/// How a file's own bytes are sent. HTML, scripts and XML go out as plain text, and a type that isn't
+/// known to be harmless is only ever a download.
+pub fn delivery(mime: str) -> Delivery {
+    if mime == "image/svg+xml" {
+        return Delivery { content_type: mime.clone(), inline: true, policy: SANDBOX_POLICY }
+    }
+    match kind_of(mime) {
+        .Image | .Video | .Audio => Delivery { content_type: mime.clone(), inline: true, policy: PLAIN_POLICY },
+        // Browsers refuse to show a PDF under a policy that forbids everything.
+        .Pdf => Delivery { content_type: mime.clone(), inline: true, policy: "frame-ancestors 'self'" },
+        .Markdown | .Text => Delivery { content_type: "text/plain; charset=utf-8", inline: true, policy: PLAIN_POLICY },
+        .Other => Delivery { content_type: "application/octet-stream", inline: false, policy: PLAIN_POLICY },
+    }
+}

@@ -1,0 +1,58 @@
+/// File names from outside, made safe to use as one name inside a folder.
+namespace coppermind
+
+const MAX_NAME: u64 = 200
+
+/// The last part of `raw` as a name that can't leave its folder. Names are only ever joined to a
+/// folder after they have been through here.
+pub fn clean_name(raw: str) -> str {
+    let kept = std.bytes.Bytes.new()
+    let parts = raw.replace("\\", "/").split("/")
+    for b in std.bytes.of_str(parts[parts.len() - 1]) {
+        if b >= 32 && b != 127 { kept.push_byte(b) }
+    }
+    let name = (kept.to_str() ?? "").trim()
+    if name == "" || name == "." || name == ".." { return "untitled" }
+    if name.len() <= MAX_NAME { return name }
+    let (stem, ext) = split_ext(name)
+    if ext.len() > 20 { return name[0..name.floor_char_boundary(MAX_NAME)].clone() }
+    let cut = stem.floor_char_boundary(MAX_NAME - ext.len())
+    "${stem[0..cut]}$ext"
+}
+
+/// `("photo", ".jpg")`, or an empty extension. A leading dot doesn't start one.
+fn split_ext(name: str) -> (str, str) {
+    let i = name.len()
+    while i > 1 {
+        i -= 1
+        if name.byte(i) == '.' { return (name[0..i].clone(), name[i..].clone()) }
+    }
+    (name.clone(), "")
+}
+
+/// `photo.jpg` as `photo (2).jpg`.
+pub fn numbered_name(name: str, n: u64) -> str {
+    if n < 2 { return name.clone() }
+    let (stem, ext) = split_ext(name)
+    "$stem ($n)$ext"
+}
+
+/// Tags as they are kept: lower case, without `#` or spaces at the ends, each once.
+pub fn clean_tags(raw: Vec<str>) -> Vec<str> {
+    let tags: Vec<str> = []
+    for r in raw {
+        let tag = std.text.ascii_lower_str(clean_text(r.replace("#", "").replace(",", " "), 60))
+        if tag != "" && !tags.contains(tag) && tags.len() < 50 { tags.push(tag) }
+    }
+    tags
+}
+
+/// `raw` without control characters other than line breaks, cut to `max` bytes.
+pub fn clean_text(raw: str, max: u64) -> str {
+    let kept = std.bytes.Bytes.new()
+    for b in std.bytes.of_str(raw) {
+        if (b >= 32 || b == '\n') && b != 127 { kept.push_byte(b) }
+    }
+    let text = (kept.to_str() ?? "").trim()
+    if text.len() <= max { text } else { text[0..text.floor_char_boundary(max)].clone() }
+}

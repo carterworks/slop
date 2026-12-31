@@ -1,0 +1,37 @@
+namespace coppermind
+
+test "a name can't lead out of its folder" {
+    for c in [
+        ("notes.txt", "notes.txt"), ("../../etc/passwd", "passwd"), ("C:\\Users\\me\\a.txt", "a.txt"), ("/abs/file", "file"),
+        ("..", "untitled"), (".", "untitled"), ("", "untitled"), ("a/", "untitled"), ("a/..", "untitled"), ("  \t ", "untitled"),
+        ("a\u{0}b\nc.txt", "abc.txt"), ("größe 😀.png", "größe 😀.png"), (".bashrc", ".bashrc"),
+    ] { assert clean_name(c.0) == c.1 }
+}
+
+test "any name at all stays one part of a path" {
+    for a in ["..", ".", "/", "\\", "a", " ", "\n", "\u{0}", "é"] {
+        for b in ["..", ".", "/", "\\", "a", " ", "\n", "\u{0}", "é"] {
+            for c in ["..", ".", "/", "\\", "a", " ", "\n", "\u{0}", "é"] {
+                let name = clean_name("$a$b$c")
+                assert name != "" && name != "." && name != ".." && !name.contains("/") && !name.contains("\u{0}")
+                assert clean_name(name) == name
+            }
+        }
+    }
+}
+
+test "a long name keeps its ending and whole characters" {
+    let name = clean_name("${std.text.repeat("é", 300)}.jpg")
+    assert name.len() <= 200 && name.ends_with("é.jpg")
+    assert clean_name("a.${std.text.repeat("b", 400)}").len() == 200
+}
+
+test "a taken name gets a number before its ending" {
+    assert numbered_name("photo.jpg", 1) == "photo.jpg"
+    assert numbered_name("photo.jpg", 2) == "photo (2).jpg"
+    assert numbered_name(".bashrc", 3) == ".bashrc (3)"
+}
+
+test "tags are lower case, without # and commas, and each is there once" {
+    assert clean_tags([" #Copper ", "copper", "", "#", "two words", "a,b"]) == ["copper", "two words", "a b"]
+}

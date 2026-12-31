@@ -11,6 +11,7 @@ toolchain and lockfile, and its commands run from inside it.
 | [`bunny-stealth-game`](bunny-stealth-game) | Browser stealth game about a bunny, in Blood |
 | [`bunny-wizard-game`](bunny-wizard-game) | Cozy browser game about a bunny wizard who crafts wands in a foggy valley, in Three.js |
 | [`clipsmash`](clipsmash) | Search your media library by what is said in it |
+| [`coppermind`](coppermind) | A drive for files kept on your own machine, for you and your agents, in Blood |
 | [`FARM-gaming`](FARM-gaming) | Browser game set on a simulated 2006 internet |
 | [`gbsp`](gbsp) | Second-screen game companions, served by a local hub |
 | [`isometric-rally`](isometric-rally) | Comic-print rally game for phones, in Three.js |

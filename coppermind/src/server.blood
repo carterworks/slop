@@ -1,0 +1,78 @@
+/// One thread per connection. A slow disk or a big thumbnail then holds up only the request that
+/// wants it, and the code reads from top to bottom.
+namespace coppermind
+
+const MAX_CONNECTIONS: u64 = 512
+
+linear struct Job { sock: std.os.Fd, shelf: std.sync.Shared<Shelf> }
+
+priv fn release(move shelf: std.sync.Shared<Shelf>) {
+    std.sync.Shared.release_with(move shelf) { move s =>
+        let Shelf { library, .. } = move s
+        let _ = std.sync.Mutex.into_inner(move library)
+    }
+}
+
+priv fn converse(move job: Job) needs { std.sys.Fs, std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Random, std.sys.Stdio } {
+    let Job { sock, shelf } = move job
+    try {
+        let c = Conn.open(move sock)?
+        defer Conn.close(move c)
+        loop {
+            let head = c.read_head() catch {
+                ConnError.Refused { status } => {
+                    let out = std.bytes.Bytes.new()
+                    out.push_str("HTTP/1.1 $status Refused\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                    c.send(out) ?? ()
+                    break
+                }
+                ConnError.Closed | ConnError.TimedOut => break,
+            }
+            let req = Request.of(move head)
+            shelf.with { s => answer(mut c, s, req) ?? { c.keep_alive = false } }
+            if !c.stays_open() {
+                c.finish_refusal()
+                break
+            }
+        }
+    } catch { std.sys.IoError { kind, .. } => std.sys.Stdio.eprintln("coppermind: a connection failed: $kind") }
+    release(move shelf)
+}
+
+pub fn serve(listen: str, move config: Config) needs { std.sys.Fs, std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Random, std.sys.Stdio, std.sys.Threads } fails { std.sys.IoError, std.Malformed } {
+    std.sys.Process.ignore_sigpipe()
+    let lib = Library.open(config.dir)?
+    let listener = std.sys.Net.listen(std.sys.SocketAddr.parse(listen)?, std.sys.ListenOptions {})?
+    std.sys.Stdio.eprintln("coppermind: ${lib.files.len()} files in ${config.dir}, listening on http://$listen")
+    let shelf = std.sync.Shared.new(Shelf { config: move config, library: std.sync.Mutex.new(move lib), renders: std.sync.Semaphore.new(3) })
+    let threads: Vec<std.sys.Thread<()>> = Vec.new_linear<std.sys.Thread<()>>()
+    while true {
+        let sock = std.sys.Net.accept(listener) catch {
+            // Out of descriptors, or the client has gone again. Neither is a reason to stop.
+            std.sys.IoError { .. } => {
+                std.sys.Clock.sleep(std.time.millis(20))
+                continue
+            }
+        }
+        let i: u64 = 0
+        while i < threads.len() {
+            if threads[i].is_finished() { std.sys.Thread.join(threads.swap_remove(i) ?? break) } else { i += 1 }
+        }
+        if threads.len() >= MAX_CONNECTIONS {
+            std.sys.Net.close_quiet(move sock)
+            continue
+        }
+        match move std.sys.Thread.spawn(Job { sock: move sock, shelf: shelf.share() }, { move job => converse(move job) }) {
+            .Ok(t) => threads.push_linear(move t),
+            .Err(e) => {
+                let std.sys.Thread.SpawnError { arg, .. } = move e
+                let Job { sock, shelf } = move arg
+                std.sys.Net.close_quiet(move sock)
+                release(move shelf)
+            }
+        }
+    }
+    threads.drain_with { move t => std.sys.Thread.join(move t) }
+    release(move shelf)
+    std.sys.Net.close_quiet(move listener)
+}

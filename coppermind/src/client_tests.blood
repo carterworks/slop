@@ -1,0 +1,28 @@
+namespace coppermind
+
+test "only the id is taken from a link" {
+    assert id_in("https://scylla.example.ts.net/f/abc234") == .Some("abc234")
+    assert id_in("http://elsewhere.example/f/abc234?x=/f/no#frag") == .Some("abc234")
+    assert id_in("abc234") == .Some("abc234")
+    for link in ["", "https://x/f/", "https://x/tokens", "../abc", "abc/../../tokens", "https://x/f/a%2fb", "ABC", "a b"] { assert id_in(link).is_none() }
+}
+
+test "sizes are short" {
+    for c in [(0u64, "0 B"), (999u64, "999 B"), (1000u64, "1.0 kB"), (9_999u64, "9.9 kB"), (64_591u64, "64 kB"), (999_999u64, "999 kB"), (2_147_483_648u64, "2.1 GB")] {
+        assert size_text(c.0) == c.1
+    }
+}
+
+test "ages and patina" {
+    let now = std.time.parse_rfc3339("2026-12-30T12:00:00Z") ?? std.time.Timestamp { ns: 0 }
+    for c in [
+        ("2026-12-30T11:59:30Z", "just now", 0u64), ("2026-12-30T11:15:00Z", "45 min ago", 0u64), ("2026-12-29T10:00:00Z", "26 h ago", 1u64),
+        ("2026-12-20T12:00:00Z", "10 days ago", 3u64), ("2026-06-30T12:00:00Z", "6 months ago", 7u64), ("2023-01-01T00:00:00Z", "3 years ago", 9u64),
+        // From a clock that ran ahead.
+        ("2027-01-01T00:00:00Z", "just now", 0u64),
+    ] {
+        assert ago(c.0, now) == c.1
+        assert patina(c.0, now) == c.2
+    }
+    assert ago("nonsense", now) == ""
+}

@@ -1,0 +1,483 @@
+/// What each address does. Agents bring a token to `/api`, where they can add, list, search and fetch.
+/// Everything else is pages and forms for a signed-in browser, see `pages.blood`.
+namespace coppermind
+
+pub struct Config {
+    pub dir: str
+    /// The address in links, such as `https://scylla.example.ts.net`. Empty: the one the request used.
+    pub url: str
+    pub host: str
+}
+
+pub struct Shelf {
+    pub config: Config
+    pub library: std.sync.Mutex<Library>
+    pub renders: std.sync.Semaphore
+}
+
+pub struct Fault {
+    status: u16
+    message: str
+}
+
+pub struct Request {
+    method: http.Method
+    path: str
+    query: Vec<(str, str)>
+    head: Head
+}
+
+@derive(std.Json)
+pub struct FileView {
+    pub id: str
+    pub url: str
+    pub name: str
+    pub size: u64
+    pub mime: str
+    pub kind: str
+    pub added_at: str
+    pub machine: str
+    pub token: str
+    pub description: str
+    pub tags: Vec<str>
+    pub trashed_at: Option<str>
+    pub has_thumbnail: bool
+}
+
+@derive(Copy, std.Json)
+pub struct Counts {
+    pub all: u64 = 0
+    pub images: u64 = 0
+    pub media: u64 = 0
+    pub documents: u64 = 0
+    pub other: u64 = 0
+    pub trash: u64 = 0
+}
+
+@derive(std.Json)
+pub struct Listing {
+    pub files: Vec<FileView>
+    pub counts: Counts
+    /// Pass as `after` to get the rest.
+    pub next: Option<str>
+}
+
+@derive(std.Json)
+pub struct Status { pub host: str, pub files: u64, pub bytes: u64, pub url: str }
+
+@derive(std.Json)
+pub struct Problem { pub error: str }
+
+const COOKIE: str = "coppermind"
+const YEAR_SECONDS: u64 = 31_536_000
+const PAGE_POLICY: str = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; media-src 'self'; font-src 'self'; connect-src 'self'; frame-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+
+pub fn Request.of(move head: Head) -> Request {
+    let query = http.query_text(head.bytes, head.parsed)
+    Request { method: head.parsed.method, path: http.path(head.bytes, head.parsed), query: http.Form.parse(query), head: move head }
+}
+
+priv fn Request.header(req: Request, name: str) -> str {
+    let span = http.header(req.head.bytes, req.head.parsed, name) catch { std.NotFound {} => return "" }
+    let at = span.off.to_u64()
+    http.text(req.head.bytes, at, at + span.len.to_u64()) ?? ""
+}
+
+priv fn Request.param(req: Request, key: str) -> str { http.Form.get_cloned(req.query, key) ?? "" }
+
+priv fn bad(status: u16, message: str) -> Fault { Fault { status, message: message.clone() } }
+
+priv fn reason(status: u16) -> str {
+    match status {
+        200 => "OK", 201 => "Created", 206 => "Partial Content", 303 => "See Other", 304 => "Not Modified",
+        400 => "Bad Request", 401 => "Unauthorized", 403 => "Forbidden", 404 => "Not Found", 405 => "Method Not Allowed",
+        412 => "Precondition Failed", 413 => "Content Too Large", 416 => "Range Not Satisfiable", 507 => "Insufficient Storage",
+        _ => if status < 500 { "Refused" } else { "Server Error" },
+    }
+}
+
+/// `extra` is whole header lines, each ending in CRLF. No text from a request goes into it unescaped.
+priv fn response_head(c: Conn, status: u16, content_type: str, len: u64, extra: str) -> std.bytes.Bytes needs { std.sys.Clock } {
+    let h = std.bytes.Bytes.new()
+    h.push_str("HTTP/1.1 $status ${reason(status)}\r\nDate: ${http.format_date(std.sys.Clock.wall())}\r\n")
+    h.push_str("X-Content-Type-Options: nosniff\r\nReferrer-Policy: same-origin\r\nCross-Origin-Resource-Policy: same-origin\r\n")
+    if content_type != "" { h.push_str("Content-Type: $content_type\r\n") }
+    if status != 304 { h.push_str("Content-Length: $len\r\n") }
+    if !c.stays_open() { h.push_str("Connection: close\r\n") }
+    h.push_str(extra)
+    h.push_str("\r\n")
+    h
+}
+
+/// Whether another request can follow. Not after one whose body was left unread.
+pub fn Conn.stays_open(c: Conn) -> bool { c.keep_alive && c.body is .Done }
+
+priv fn reply(mut c: Conn, status: u16, json: str, extra: str = "") needs { std.sys.Clock, std.sys.Net, std.sys.Poll } fails { ConnError } {
+    let out = response_head(c, status, "application/json", json.len(), "Cache-Control: no-store\r\n$extra")
+    if !c.head_only { out.push_str(json) }
+    c.send(out)?
+}
+
+/// Answers one request. Errors become JSON, and only a broken connection is passed on.
+pub fn answer(mut c: Conn, shelf: Shelf, req: Request) needs { std.sys.Fs, std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Random, std.sys.Stdio } fails { ConnError } {
+    let fault: Fault = try {
+        route(mut c, shelf, req)?
+        return
+    } catch {
+        Fault { status, message } => Fault { status, message },
+        NotInLibrary {} => bad(404, "There is no such file or token."),
+        CannotRender {} => bad(404, "This file has no preview."),
+        std.Malformed { .. } => bad(400, "The request isn't valid text."),
+        std.sys.IoError { kind, path } => {
+            std.sys.Stdio.eprintln("coppermind: $kind: $path")
+            // ENOSPC and EDQUOT
+            if kind is .Other { code: 28 } | .Other { code: 122 } { bad(507, "The disk is full.") } else { bad(500, "The storage folder can't be read or written.") }
+        }
+        ConnError.Refused { status } => bad(status, "The request is malformed or too large."),
+        ConnError.Closed => fail .Closed,
+        ConnError.TimedOut => fail .TimedOut,
+    }
+    if req.path.starts_with("/api/") { reply(mut c, fault.status, std.json.encode(Problem { error: fault.message }))? }
+    else { send_html(mut c, fault.status, problem_page(shelf.config.host, fault.message))? }
+}
+
+priv fn route(mut c: Conn, shelf: Shelf, req: Request) needs { std.sys.Fs, std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Random } fails { ConnError, Fault, NotInLibrary, CannotRender, std.Malformed, std.sys.IoError } {
+    let parts: Vec<str> = req.path.split("/").filter { p => p != "" }
+    let reading = req.method is .Get | .Head
+    if !reading && !(req.method is .Post) { fail bad(405, "Use GET or POST.") }
+    if reading && parts.len() == 1 && asset(parts[0]) is .Some(a) {
+        return send_text(mut c, 200, a.content_type, a.text, "Cache-Control: public, max-age=31536000, immutable\r\n")?
+    }
+    let me = who(shelf, req)
+    if parts.len() == 0 || parts[0] != "api" { return pages(mut c, shelf, req, parts, me)? }
+
+    let me = me ?? fail bad(401, "Send a token: Authorization: Bearer cm_…")
+    if me.kind is .Browser && !reading && !same_origin(req) { fail bad(403, "This request came from another site.") }
+    if parts.len() == 2 {
+        match parts[1] {
+            "status" if reading => return send_status(mut c, shelf, req)?,
+            "files" => return if reading { list(mut c, shelf, req)? } else { add(mut c, shelf, req, me)? },
+            _ => {}
+        }
+    }
+    if parts.len() >= 3 && parts[1] == "files" && reading {
+        let id = parts[2].clone()
+        if parts.len() == 3 {
+            let f = shelf.library.with { mut lib => lib.find(id)? }
+            return reply(mut c, 200, std.json.encode(view_of(f, shelf.config, req)))?
+        }
+        if parts.len() == 4 {
+            match parts[3] {
+                "content" => return send_content(mut c, shelf, req, id)?,
+                "thumbnail" => return send_rendition(mut c, shelf, req, id, true)?,
+                "preview" => return send_rendition(mut c, shelf, req, id, false)?,
+                _ => {}
+            }
+        }
+    }
+    fail bad(404, "There is nothing at this address.")
+}
+
+/// Pages and forms. Only a signed-in browser gets past the sign-in page.
+priv fn pages(mut c: Conn, shelf: Shelf, req: Request, parts: Vec<str>, me: Option<Token>) needs { std.sys.Fs, std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Random } fails { ConnError, Fault, NotInLibrary, std.Malformed, std.sys.IoError } {
+    let place = std.text.join(parts, "/")
+    let reading = req.method is .Get | .Head
+    let form: Vec<(str, str)> = if reading { [] } else {
+        if !same_origin(req) { fail bad(403, "This request came from another site.") }
+        http.Form.parse(c.read_small_body()?.to_str()?)
+    }
+    let host = shelf.config.host.clone()
+    if place == "sign-in" {
+        if reading { return send_html(mut c, 200, sign_in_page(host, req.param("code"), ""))? }
+        let code = http.Form.get_cloned(form, "code") ?? ""
+        let secret = shelf.library.with { mut lib => lib.accept_sign_in(code, browser_name(req.header("User-Agent")))? }
+        return match secret {
+            .Some(s) => redirect(mut c, "/", "Set-Cookie: ${cookie(s, YEAR_SECONDS, req, shelf.config)}\r\n")?,
+            .None => send_html(mut c, 403, sign_in_page(host, "", "That link was already used, or is older than $SIGN_IN_MINUTES minutes."))?,
+        }
+    }
+    let me = me ?? return send_html(mut c, 401, sign_in_page(host, "", ""))?
+    if !(me.kind is .Browser) { fail bad(403, "Tokens work under /api only.") }
+    let now = std.sys.Clock.wall()
+    if reading {
+        if place == "" { return send_html(mut c, 200, files_page(host, req.query, page_of(shelf, req, 60)?, shelf.config.dir, now))? }
+        if place == "tokens" {
+            let tokens = shelf.library.with { mut lib => lib.tokens.clone() }
+            return send_html(mut c, 200, tokens_page(host, tokens, me.id, "", now))?
+        }
+        if parts.len() == 2 && parts[0] == "f" {
+            let (f, path, newer, older) = shelf.library.with { mut lib =>
+                let f = lib.find(parts[1])?
+                let (newer, older) = lib.neighbours(f)
+                let path = lib.path_of(f)
+                (f, path, newer, older)
+            }
+            return send_html(mut c, 200, file_page(host, view_of(f, shelf.config, req), path, newer, older, now))?
+        }
+        fail bad(404, "There is nothing at this address.")
+    }
+    if place == "sign-out" {
+        shelf.library.with { mut lib => lib.revoke(me.id)? }
+        return redirect(mut c, "/", "Set-Cookie: ${cookie("", 0, req, shelf.config)}\r\n")?
+    }
+    if place == "tokens" {
+        let name = clean_text(http.Form.get_cloned(form, "name") ?? "", 80).replace("\n", " ")
+        if name == "" { return redirect(mut c, "/tokens")? }
+        let (tokens, secret) = shelf.library.with { mut lib =>
+            let made = lib.issue(name, .Agent)?
+            (lib.tokens.clone(), made.1)
+        }
+        return send_html(mut c, 201, tokens_page(host, tokens, me.id, secret, now))?
+    }
+    if parts.len() == 3 {
+        let id = parts[1].clone()
+        match "${parts[0]}/${parts[2]}" {
+            "tokens/revoke" => {
+                shelf.library.with { mut lib => lib.revoke(id)? }
+                return redirect(mut c, "/tokens")?
+            }
+            "f/details" => {
+                let tags = (http.Form.get_cloned(form, "tags") ?? "").split(",")
+                let _ = shelf.library.with { mut lib => lib.describe(id, http.Form.get_cloned(form, "description") ?? "", tags)? }
+                return redirect(mut c, "/f/$id?saved")?
+            }
+            "f/trash" => {
+                let _ = shelf.library.with { mut lib => lib.trash(id)? }
+                return redirect(mut c, "/f/$id")?
+            }
+            "f/restore" => {
+                let _ = shelf.library.with { mut lib => lib.restore(id)? }
+                return redirect(mut c, "/f/$id")?
+            }
+            "f/delete" => {
+                shelf.library.with { mut lib => lib.purge(id)? }
+                return redirect(mut c, "/?trash=1")?
+            }
+            _ => {}
+        }
+    }
+    fail bad(404, "There is nothing at this address.")
+}
+
+priv fn send_text(mut c: Conn, status: u16, content_type: str, text: str, extra: str) needs { std.sys.Clock, std.sys.Net, std.sys.Poll } fails { ConnError } {
+    let out = response_head(c, status, content_type, text.len(), extra)
+    if !c.head_only { out.push_str(text) }
+    c.send(out)?
+}
+
+priv fn send_html(mut c: Conn, status: u16, page: html.Html) needs { std.sys.Clock, std.sys.Net, std.sys.Poll } fails { ConnError } {
+    send_text(mut c, status, "text/html; charset=utf-8", page.as_str().to_owned(), "Content-Security-Policy: $PAGE_POLICY\r\nCache-Control: no-store\r\n")?
+}
+
+priv fn redirect(mut c: Conn, to: str, extra: str = "") needs { std.sys.Clock, std.sys.Net, std.sys.Poll } fails { ConnError } {
+    c.send(response_head(c, 303, "", 0, "Location: $to\r\n$extra"))?
+}
+
+priv fn who(shelf: Shelf, req: Request) -> Option<Token> needs { std.sys.Fs, std.sys.Clock } {
+    let auth = req.header("Authorization")
+    let (secret, kind) = if auth.starts_with("Bearer ") {
+        (auth[7..].trim(), TokenKind.Agent)
+    } else {
+        (http.Cookie.get(req.header("Cookie"), COOKIE) ?? "", TokenKind.Browser)
+    }
+    if secret == "" { return .None }
+    let t = shelf.library.with { mut lib => lib.authenticate(secret) } ?? return .None
+    if t.kind == kind { .Some(t) } else { .None }
+}
+
+/// `SameSite` leaves out the port, so another program on this machine would count as the same site.
+priv fn same_origin(req: Request) -> bool {
+    let origin = req.header("Origin")
+    let host = req.header("Host")
+    host != "" && (origin == "http://$host" || origin == "https://$host")
+}
+
+priv fn is_https(req: Request, config: Config) -> bool {
+    config.url.starts_with("https://") || req.header("X-Forwarded-Proto") == "https"
+}
+
+priv fn cookie(secret: str, max_age: u64, req: Request, config: Config) -> str {
+    let options = http.CookieOptions { secure: is_https(req, config), same_site: .Lax, max_age: .Some(max_age) }
+    http.Cookie.format(COOKIE, secret, options) ?? ""
+}
+
+priv fn base_url(req: Request, config: Config) -> str {
+    if config.url != "" { return config.url.clone() }
+    "${if is_https(req, config) { "https" } else { "http" }}://${req.header("Host")}"
+}
+
+priv fn view_of(f: FileRecord, config: Config, req: Request) -> FileView {
+    FileView {
+        id: f.id.clone(),
+        url: "${base_url(req, config)}/f/${f.id}",
+        name: f.name.clone(),
+        size: f.size,
+        mime: f.mime.clone(),
+        kind: kind_of(f.mime).name(),
+        added_at: f.added_at.clone(),
+        machine: f.machine.clone(),
+        token: f.token.clone(),
+        description: f.description.clone(),
+        tags: f.tags.clone(),
+        trashed_at: f.trashed_at.clone(),
+        has_thumbnail: rendition_for(f.mime, true).is_some(),
+    }
+}
+
+priv fn send_status(mut c: Conn, shelf: Shelf, req: Request) needs { std.sys.Clock, std.sys.Net, std.sys.Poll } fails { ConnError } {
+    let (files, bytes) = shelf.library.with { mut lib =>
+        let files: u64 = 0
+        let bytes: u64 = 0
+        for f in lib.files {
+            if f.missing || f.trashed_at.is_some() { continue }
+            files += 1
+            bytes += f.size
+        }
+        (files, bytes)
+    }
+    reply(mut c, 200, std.json.encode(Status { host: shelf.config.host.clone(), files, bytes, url: base_url(req, shelf.config) }))?
+}
+
+priv fn group_of(mime: str) -> str {
+    match kind_of(mime) {
+        .Image => "images",
+        .Video | .Audio => "media",
+        .Pdf | .Markdown | .Text => "documents",
+        .Other => "other",
+    }
+}
+
+/// Newest first. `q`, `group`, `trash=1`, `limit` and `after` narrow it down.
+priv fn page_of(shelf: Shelf, req: Request, usual: u64) -> Listing needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { std.sys.IoError } {
+    let query = req.param("q")
+    let group = req.param("group")
+    let after = req.param("after")
+    let trash = req.param("trash") == "1"
+    let limit = std.num.clamp(std.num.parse_u64(req.param("limit")) ?? usual, 1, 500)
+    shelf.library.with { mut lib =>
+        lib.rescan()?
+        let out = Listing { files: [], counts: Counts {}, next: .None }
+        let started = after == ""
+        for i in 0..lib.files.len() {
+            let f = lib.files.get_view(lib.files.len() - 1 - i) ?? break
+            if f.missing || !matches(f, query) { continue }
+            let g = group_of(f.mime)
+            if f.trashed_at.is_some() { out.counts.trash += 1 } else {
+                out.counts.all += 1
+                match g {
+                    "images" => out.counts.images += 1,
+                    "media" => out.counts.media += 1,
+                    "documents" => out.counts.documents += 1,
+                    _ => out.counts.other += 1,
+                }
+            }
+            if !started {
+                started = f.id == after
+                continue
+            }
+            if f.trashed_at.is_some() != trash || (group != "" && g != group) { continue }
+            if out.files.len() < limit { out.files.push(view_of(f, shelf.config, req)) } else if out.next.is_none() {
+                out.next = .Some(out.files[limit - 1].id.clone())
+            }
+        }
+        out
+    }
+}
+
+priv fn list(mut c: Conn, shelf: Shelf, req: Request) needs { std.sys.Fs, std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Random } fails { ConnError, std.sys.IoError } {
+    reply(mut c, 200, std.json.encode(page_of(shelf, req, 100)?))?
+}
+
+priv fn add(mut c: Conn, shelf: Shelf, req: Request, me: Token) needs { std.sys.Fs, std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Random } fails { ConnError, Fault, std.sys.IoError } {
+    if req.param("name") == "" { fail bad(400, "Give the file a name: /api/files?name=notes.txt") }
+    let name = clean_name(req.param("name"))
+    let path = std.path.join(incoming_dir(shelf.config.dir), random_text(10)?)
+    errdefer { std.sys.Fs.remove(path) ?? () }
+    let size: u64 = 0
+    let start: Vec<u8> = []
+    {
+        let out = std.sys.Fs.open(path, .CreateNew)?
+        defer std.sys.Fs.close_quiet(move out)
+        let buf = std.bytes.Bytes.with_capacity(BODY_CHUNK)
+        while c.read_body(mut buf)? {
+            if start.len() < 4096 {
+                start.append_copy(buf.view_of()[0..std.num.min(buf.len(), 4096 - start.len())].to_vec())
+            }
+            std.sys.Fs.write_all(out, buf.view_of())?
+            size += buf.len()
+            buf.clear()
+        }
+        std.sys.Fs.sync(out, .Stable)?
+    }
+    let up = Incoming {
+        path: path.clone(),
+        name: name.clone(),
+        size,
+        mime: media_type(name, start),
+        machine: clean_text(req.header("X-Coppermind-Machine"), 100).replace("\n", " "),
+        token: me.name.clone(),
+        description: clean_text(req.param("description"), 4000),
+        tags: clean_tags([v.clone() for (k, v) in req.query if k == "tag"]),
+    }
+    let f = shelf.library.with { mut lib => lib.add(move up)? }
+    reply(mut c, 201, std.json.encode(view_of(f, shelf.config, req)))?
+}
+
+priv fn send_content(mut c: Conn, shelf: Shelf, req: Request, id: str) needs { std.sys.Fs, std.sys.Clock, std.sys.Net, std.sys.Poll } fails { ConnError, Fault, NotInLibrary, std.sys.IoError } {
+    let (f, path) = shelf.library.with { mut lib =>
+        let f = lib.find(id)?
+        let path = lib.path_of(f)
+        (f, path)
+    }
+    let how = delivery(f.mime)
+    let quoted = ""
+    std.url.encode_component(mut quoted, f.name)
+    let place = if how.inline && req.param("download") != "1" { "inline" } else { "attachment" }
+    let extra = "Content-Disposition: $place; filename*=UTF-8''$quoted\r\nContent-Security-Policy: ${how.policy}\r\nCache-Control: private, no-cache\r\n"
+    send_file_range(mut c, req, path, how.content_type, extra)?
+}
+
+/// Sends a file or the part of it that was asked for.
+priv fn send_file_range(mut c: Conn, req: Request, path: str, content_type: str, extra: str) needs { std.sys.Fs, std.sys.Clock, std.sys.Net, std.sys.Poll } fails { ConnError, Fault, std.sys.IoError } {
+    // A symbolic link put into the folder could lead anywhere, so it isn't followed.
+    let file = std.sys.Fs.open(path, .ReadNonBlockNoFollow)?
+    defer std.sys.Fs.close_quiet(move file)
+    let st = std.sys.Fs.stat_fd(file)?
+    if !(st.kind is .File) { fail bad(404, "This is no longer a file.") }
+    let etag = "\"${st.len}-${st.modified.ns}-${st.inode}\""
+    let extra = "${extra}ETag: $etag\r\nLast-Modified: ${http.format_date(st.modified)}\r\nAccept-Ranges: bytes\r\n"
+    let wire = http.WireRequest { head: req.head.parsed, body: std.bytes.Span { off: 0, len: 0 } }
+    match http.check_conditions(wire, req.head.bytes, .Some(st.modified), .Some(etag.clone())) {
+        .NotModified => return c.send(response_head(c, 304, "", 0, extra))?,
+        .PreconditionFailed => fail bad(412, "The file has changed."),
+        .Proceed => {}
+    }
+    let if_range = req.header("If-Range")
+    let range = if if_range == "" || http.if_range_matches(if_range, .Some(st.modified), .Some(etag)) { req.header("Range") } else { "" }
+    let (status, from, len, extra) = match http.parse_byte_range(range, st.len) {
+        .Satisfied(r) => (206u16, r.start, r.len(), "${extra}Content-Range: bytes ${r.start}-${r.end - 1}/${st.len}\r\n"),
+        .Unsatisfiable => return c.send(response_head(c, 416, "", 0, "${extra}Content-Range: bytes */${st.len}\r\n"))?,
+        .None | .Ignore => (200u16, 0u64, st.len, extra),
+    }
+    c.send(response_head(c, status, content_type, len, extra))?
+    if !(req.method is .Head) { c.send_file(file, from, len)? }
+}
+
+priv fn send_rendition(mut c: Conn, shelf: Shelf, req: Request, id: str, thumbnail: bool) needs { std.sys.Fs, std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Random } fails { ConnError, Fault, NotInLibrary, CannotRender, std.sys.IoError } {
+    let (f, source) = shelf.library.with { mut lib =>
+        let f = lib.find(id)?
+        let path = lib.path_of(f)
+        (f, path)
+    }
+    let what = rendition_for(f.mime, thumbnail) ?? fail CannotRender {}
+    let path = render(shelf.config.dir, f, source, what, shelf.renders)?
+    let (content_type, policy) = if what == .Page { ("text/html; charset=utf-8", SANDBOX_POLICY) } else { ("image/jpeg", "default-src 'none'") }
+    send_file_range(mut c, req, path, content_type, "Content-Security-Policy: $policy\r\nCache-Control: private, max-age=86400\r\n")?
+}
+
+/// Such as `Firefox on Linux`, so that a browser can be recognised in the list of tokens.
+priv fn browser_name(agent: str) -> str {
+    let browser = if agent.contains("Firefox/") { "Firefox" } else if agent.contains("Edg/") { "Edge" } else if agent.contains("Chrome/") { "Chrome" } else if agent.contains("Safari/") { "Safari" } else { "Browser" }
+    let system = if agent.contains("iPhone") { "iPhone" } else if agent.contains("Android") { "Android" } else if agent.contains("Macintosh") { "Mac" } else if agent.contains("Windows") { "Windows" } else if agent.contains("Linux") { "Linux" } else { "" }
+    if system == "" { browser } else { "$browser on $system" }
+}

@@ -1,0 +1,52 @@
+namespace coppermind
+
+test "nothing that could run as a page of this site is sent as one" {
+    for name in ["a.html", "a.htm", "a.xhtml", "a.xml", "a.js", "a.mjs", "a.css", "a.txt", "a.md", "a.json", "a.sh", "a.rss"] {
+        let d = delivery(media_type(name, b"x"))
+        assert !d.inline || d.content_type == "text/plain; charset=utf-8"
+    }
+    for name in ["a.swf", "a.exe", "a.jar", "a.mht", "a.zip", "a.unheard-of", "noending"] {
+        let d = delivery(media_type(name, b"\x00\x01"))
+        assert !d.inline && d.content_type == "application/octet-stream"
+    }
+    let svg = delivery(media_type("a.svg", b"<svg/>"))
+    assert svg.content_type == "image/svg+xml" && svg.policy.starts_with("sandbox ") && !svg.policy.contains("allow-scripts")
+    assert !SANDBOX_POLICY.contains("allow-same-origin")
+}
+
+test "a file without a known ending is told by its first bytes" {
+    assert media_type("Makefile", b"all:\n\tcc") == "text/plain"
+    assert media_type("blob", b"\x7fELF\x00\x01") == "application/octet-stream"
+    assert media_type("empty", b"") == "application/octet-stream"
+    // The first two bytes of a three-byte character.
+    assert media_type("cut", b"price \xe2\x82") == "text/plain"
+    assert media_type("latin1", b"\xff\xfe\xfd\xfc\xfb\xfa") == "application/octet-stream"
+}
+
+test "each kind has the preview it needs" {
+    assert kind_of(media_type("a.PDF", b"")) == .Pdf
+    assert kind_of(media_type("a.md", b"")) == .Markdown
+    assert kind_of(media_type("a.json", b"")) == .Text
+    assert rendition_for("image/svg+xml", true).is_none()
+    assert rendition_for("image/png", false).is_none()
+    assert rendition_for("image/heic", false) == .Some(.Display)
+    assert rendition_for("text/markdown", false) == .Some(.Page)
+    assert rendition_for("application/zip", true).is_none()
+}
+
+test "a chunk size is hex digits and nothing else" {
+    assert chunk_size("0") == .Some(0)
+    assert chunk_size("1aF") == .Some(431)
+    assert chunk_size("10;name=value") == .Some(16)
+    for line in ["", ";x", " 5", "5 ", "+5", "-1", "0x5", "5_0", "ffffffffffffffff", "1g"] { assert chunk_size(line).is_none() }
+}
+
+test "Exif orientation is read in both byte orders, and nonsense counts as upright" {
+    let big = b"\xff\xd8\xff\xe1\x00\x22Exif\x00\x00MM\x00\x2a\x00\x00\x00\x08\x00\x01\x01\x12\x00\x03\x00\x00\x00\x01\x00\x06\x00\x00\x00\x00\x00\x00"
+    let little = b"\xff\xd8\xff\xe1\x00\x22Exif\x00\x00II\x2a\x00\x08\x00\x00\x00\x01\x00\x12\x01\x03\x00\x01\x00\x00\x00\x08\x00\x00\x00\x00\x00\x00\x00"
+    assert exif_orientation(big) == 6
+    assert exif_orientation(little) == 8
+    for n in 0..big.len() { assert exif_orientation(big[0..n]) <= 8 }
+    assert exif_orientation(b"") == 1
+    assert exif_orientation(b"\xff\xd8\xff\xe1\xff\xffExif\x00\x00MM") == 1
+}
